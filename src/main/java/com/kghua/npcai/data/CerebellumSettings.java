@@ -7,7 +7,9 @@ import net.minecraft.resources.ResourceLocation;
  * 小脑设置。
  * 计数规则：3 个勾选框（错杀好人/杀手互杀不含手雷/杀手互杀手雷）。
  * 惩罚内容：6 个修饰符勾选框（诅咒/高大/晕血症/纳税/偏执/沙哑），
- * 玩家达标后待下次成为杀手阵营角色时强制变为强盗并施加勾选的修饰符。
+ * 玩家达标后待下次成为杀手阵营角色时强制变为悍匪并施加勾选的修饰符。
+ * 诅咒：自制小脑诅咒效果（每30s随机发光3s或失明5s），不施加基座 cursed 修饰符，
+ * 别人击杀该玩家不会继承诅咒。
  */
 public class CerebellumSettings {
     private boolean wrongKillInnocentEnabled = true;
@@ -23,8 +25,7 @@ public class CerebellumSettings {
     private boolean paranoidEnabled = false;
     private boolean hoarseEnabled = false;
 
-    /** 惩罚修饰符注册ID（基座mod已注册） */
-    public static final ResourceLocation MOD_CURSED = ResourceLocation.fromNamespaceAndPath("stupid_express", "cursed");
+    /** 惩罚修饰符注册ID（基座mod已注册；诅咒为自制效果不再需要ID，见 DeathEventHandler） */
     public static final ResourceLocation MOD_TALL = ResourceLocation.fromNamespaceAndPath("stupid_express", "tall");
     public static final ResourceLocation MOD_HEMOPHOBIA = ResourceLocation.fromNamespaceAndPath("noellesroles", "hemophobia");
     public static final ResourceLocation MOD_TAXED = ResourceLocation.fromNamespaceAndPath("noellesroles", "taxed");

@@ -13,6 +13,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.ScoreAccess;
@@ -37,13 +39,28 @@ public class DeathEventHandler {
         org.agmas.harpymodloader.events.ModdedRoleAssigned.EVENT.register(DeathEventHandler::onModdedRoleAssigned);
         // 本局已受小脑惩罚的玩家：基座随机分配的修饰符一出现就移除，并补齐缺失的强制修饰符
         org.agmas.harpymodloader.events.ModifierAssigned.EVENT.register(DeathEventHandler::onModifierAssigned);
-        // 持续确保：每 20 tick 检查一次惩罚玩家的修饰符集合 = 勾选集合（覆盖随机分配0个/时序等所有情况）
+        // 持续确保：每 20 tick 检查一次惩罚玩家的修饰符集合 = 勾选集合（覆盖随机分配0个/时序等所有情况），
+        // 并驱动自制小脑诅咒效果（每30s随机发光3s或失明5s，击杀不继承）
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
             if (CEREBELLUM_TRIGGERED_THIS_GAME.isEmpty()) return;
             if (server.getTickCount() % 20 != 0) return;
+            long now = System.currentTimeMillis();
+            boolean curseOn = CerebellumStorage.getSettings().isCursedEnabled();
             for (UUID uuid : CEREBELLUM_TRIGGERED_THIS_GAME) {
                 ServerPlayer sp = server.getPlayerList().getPlayer(uuid);
-                if (sp != null) ensureForcedModifiers(sp);
+                if (sp == null) continue;
+                // 小脑诅咒：每30s随机获得发光3s或失明5s（自制效果，不施加基座 cursed 修饰符）
+                if (curseOn) {
+                    long last = CURSE_LAST_APPLY.getOrDefault(uuid, 0L);
+                    if (now - last >= 30000L) {
+                        CURSE_LAST_APPLY.put(uuid, now);
+                        boolean glow = sp.getRandom().nextBoolean();
+                        sp.addEffect(new MobEffectInstance(
+                            glow ? MobEffects.GLOWING : MobEffects.BLINDNESS,
+                            glow ? 60 : 100, 0));
+                    }
+                }
+                ensureForcedModifiers(sp);
             }
         });
     }
@@ -52,6 +69,8 @@ public class DeathEventHandler {
     private static final java.util.Set<UUID> TEAMMATE_KILLS = java.util.concurrent.ConcurrentHashMap.newKeySet();
     // 一局游戏内已触发小脑惩罚的玩家（防止同局多次角色分配重复消耗惩罚）
     private static final java.util.Set<UUID> CEREBELLUM_TRIGGERED_THIS_GAME = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    // 小脑诅咒（自制效果）：每位惩罚玩家上次触发随机效果的时间戳（每30s一次）
+    private static final java.util.Map<UUID, Long> CURSE_LAST_APPLY = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * 游戏结束时结算小脑惩罚：
@@ -92,6 +111,7 @@ public class DeathEventHandler {
             }
             TEAMMATE_KILLS.clear();
             CEREBELLUM_TRIGGERED_THIS_GAME.clear(); // 下局重新可触发
+            CURSE_LAST_APPLY.clear();
         } catch (Exception e) {
             NpcAiMod.LOGGER.error("Failed to settle cerebellum penalty at game end", e);
         }
@@ -108,8 +128,8 @@ public class DeathEventHandler {
 
     /**
      * 角色分配确认前（addRole/给物品/给修饰符之前）：
-     * 把待执行惩罚玩家的杀手身份在分配表里直接替换成强盗，
-     * 使开局物品/修饰符直接按强盗身份给，不再先给原身份的物品。
+     * 把待执行惩罚玩家的杀手身份在分配表里直接替换成悍匪，
+     * 使开局物品/修饰符直接按悍匪身份给，不再先给原身份的物品。
      * 强制修饰符延后到分配流程结束后施加（基座 assignModifiers 会先清空全部修饰符再按概率随机给）。
      */
     private static void onBeforeAssignRole(net.minecraft.server.level.ServerLevel level,
@@ -129,13 +149,13 @@ public class DeathEventHandler {
                 if (!CEREBELLUM_TRIGGERED_THIS_GAME.add(sp.getUUID())) continue;
 
                 CerebellumStorage.consumePending(sp.getUUID());
-                io.wifi.starrailexpress.api.SRERole bandit = resolveBanditRole();
-                if (bandit != null) {
-                    entry.setValue(bandit); // 分配表直接替换成强盗，后续 addRole/物品按强盗给
-                    NpcAiMod.LOGGER.info("小脑惩罚：{} 分配前直接将身份替换为强盗（原 {}）",
+                io.wifi.starrailexpress.api.SRERole gangster = resolveGangstersRole();
+                if (gangster != null) {
+                    entry.setValue(gangster); // 分配表直接替换成悍匪，后续 addRole/物品按悍匪给
+                    NpcAiMod.LOGGER.info("小脑惩罚：{} 分配前直接将身份替换为悍匪（原 {}）",
                         sp.getName().getString(), role.identifier());
                 } else {
-                    NpcAiMod.LOGGER.warn("小脑惩罚：{} 强盗角色获取失败，本次不替换身份", sp.getName().getString());
+                    NpcAiMod.LOGGER.warn("小脑惩罚：{} 悍匪角色获取失败，本次不替换身份", sp.getName().getString());
                 }
                 // 施加强制修饰符：基座随机修饰符分配（assignModifiers）会先清空全部修饰符再按概率随机给，
                 // 因此延后到分配流程结束后执行（此时清除残留并全量施加勾选的修饰符）
@@ -151,7 +171,7 @@ public class DeathEventHandler {
 
     /**
      * 兜底路径（未走分配确认事件的其他模式，如部分 funny 模式）：
-     * 玩家被分配杀手阵营角色时，立即强制强盗 + 清除已有修饰符 + 施加勾选修饰符。
+     * 玩家被分配杀手阵营角色时，立即强制悍匪 + 清除已有修饰符 + 施加勾选修饰符。
      */
     private static void onModdedRoleAssigned(ServerPlayer player, io.wifi.starrailexpress.api.SRERole role) {
         try {
@@ -173,31 +193,31 @@ public class DeathEventHandler {
                 return;
             }
 
-            // 强制强盗角色（多重兜底获取 + 命令兜底）
-            io.wifi.starrailexpress.api.SRERole bandit = resolveBanditRole();
+            // 强制悍匪角色（多重兜底获取 + 命令兜底）
+            io.wifi.starrailexpress.api.SRERole gangster = resolveGangstersRole();
             boolean roleChanged = false;
-            if (bandit != null) {
+            if (gangster != null) {
                 try {
-                    org.agmas.noellesroles.utils.RoleUtils.changeRole(player, bandit);
+                    org.agmas.noellesroles.utils.RoleUtils.changeRole(player, gangster);
                     roleChanged = true;
-                    NpcAiMod.LOGGER.info("小脑惩罚：{} changeRole -> {}", player.getName().getString(), bandit.identifier());
+                    NpcAiMod.LOGGER.info("小脑惩罚：{} changeRole -> {}", player.getName().getString(), gangster.identifier());
                 } catch (Exception e) {
                     NpcAiMod.LOGGER.error("小脑惩罚：{} changeRole 失败", player.getName().getString(), e);
                 }
             }
             if (!roleChanged) {
-                // 命令兜底（管理端 changeRole <玩家> bandit 同路径）
+                // 命令兜底（管理端 changeRole <玩家> gangsters 同路径）
                 try {
-                    executeCommand(server, "changeRole " + player.getName().getString() + " bandit",
+                    executeCommand(server, "changeRole " + player.getName().getString() + " gangsters",
                         player.getName().getString());
                     roleChanged = true;
-                    NpcAiMod.LOGGER.info("小脑惩罚：{} 通过命令强制强盗成功", player.getName().getString());
+                    NpcAiMod.LOGGER.info("小脑惩罚：{} 通过命令强制悍匪成功", player.getName().getString());
                 } catch (Exception e) {
-                    NpcAiMod.LOGGER.error("小脑惩罚：{} 命令强制强盗失败", player.getName().getString(), e);
+                    NpcAiMod.LOGGER.error("小脑惩罚：{} 命令强制悍匪失败", player.getName().getString(), e);
                 }
             }
             if (!roleChanged) {
-                NpcAiMod.LOGGER.error("小脑惩罚：{} 强盗角色获取与命令均失败，仅施加修饰符", player.getName().getString());
+                NpcAiMod.LOGGER.error("小脑惩罚：{} 悍匪角色获取与命令均失败，仅施加修饰符", player.getName().getString());
             }
 
             // 清除已有修饰符并施加勾选修饰符（延后到分配流程结束后，基座 assignModifiers 会先清空全部修饰符）
@@ -236,7 +256,13 @@ public class DeathEventHandler {
             }
 
             int applied = 0;
-            if (settings.isCursedEnabled() && applyModifier(wmc, player, CerebellumSettings.MOD_CURSED)) applied++;
+            // 小脑诅咒：不施加基座 cursed 修饰符（击杀会继承），改为自制效果——
+            // 每30s随机发光3s或失明5s，由周期 tick 驱动，击杀者不继承
+            if (settings.isCursedEnabled()) {
+                CURSE_LAST_APPLY.put(player.getUUID(), System.currentTimeMillis());
+                applied++;
+                NpcAiMod.LOGGER.info("小脑惩罚：{} 启用自制小脑诅咒（30s周期随机发光/失明）", player.getName().getString());
+            }
             if (settings.isTallEnabled() && applyModifier(wmc, player, CerebellumSettings.MOD_TALL)) applied++;
             if (settings.isHemophobiaEnabled() && applyModifier(wmc, player, CerebellumSettings.MOD_HEMOPHOBIA)) applied++;
             if (settings.isTaxedEnabled() && applyModifier(wmc, player, CerebellumSettings.MOD_TAXED)) applied++;
@@ -296,8 +322,7 @@ public class DeathEventHandler {
                     NpcAiMod.LOGGER.info("小脑惩罚：{} 清理非强制修饰符 {}", sp.getName().getString(), m.identifier());
                 }
             }
-            // 补上缺失的勾选修饰符（全量确保）
-            applyModifier(wmc, sp, CerebellumSettings.MOD_CURSED, settings.isCursedEnabled());
+            // 补上缺失的勾选修饰符（全量确保；诅咒为自制效果，无需 HML 修饰符）
             applyModifier(wmc, sp, CerebellumSettings.MOD_TALL, settings.isTallEnabled());
             applyModifier(wmc, sp, CerebellumSettings.MOD_HEMOPHOBIA, settings.isHemophobiaEnabled());
             applyModifier(wmc, sp, CerebellumSettings.MOD_TAXED, settings.isTaxedEnabled());
@@ -308,11 +333,10 @@ public class DeathEventHandler {
         }
     }
 
-    /** 该修饰符 ID 是否为当前勾选的惩罚修饰符 */
+    /** 该修饰符 ID 是否为当前勾选的惩罚修饰符（诅咒为自制效果，不在 HML 修饰符集合内） */
     private static boolean isForcedModifier(ResourceLocation id) {
         CerebellumSettings settings = CerebellumStorage.getSettings();
-        return (settings.isCursedEnabled() && CerebellumSettings.MOD_CURSED.equals(id))
-            || (settings.isTallEnabled() && CerebellumSettings.MOD_TALL.equals(id))
+        return (settings.isTallEnabled() && CerebellumSettings.MOD_TALL.equals(id))
             || (settings.isHemophobiaEnabled() && CerebellumSettings.MOD_HEMOPHOBIA.equals(id))
             || (settings.isTaxedEnabled() && CerebellumSettings.MOD_TAXED.equals(id))
             || (settings.isParanoidEnabled() && CerebellumSettings.MOD_PARANOID.equals(id))
@@ -337,34 +361,34 @@ public class DeathEventHandler {
     }
 
     /**
-     * 获取强盗角色（多重兜底）：
-     * 1. 注册表按完整 ID 查询（noellesroles:bandit）
-     * 2. 遍历注册表匹配 path 为 bandit 的角色
-     * 3. ModRoles.BANDIT 静态字段（可能被其他 mod 替换，放最后）
+     * 获取悍匪角色（多重兜底）：
+     * 1. 注册表按完整 ID 查询（noellesroles:gangsters）
+     * 2. 遍历注册表匹配 path 为 gangsters 的角色
+     * 3. ModRoles.GANGSTERS 静态字段（可能被其他 mod 替换，放最后）
      */
-    private static io.wifi.starrailexpress.api.SRERole resolveBanditRole() {
+    private static io.wifi.starrailexpress.api.SRERole resolveGangstersRole() {
         try {
             io.wifi.starrailexpress.api.SRERole role = org.agmas.noellesroles.utils.RoleUtils.getRole(
-                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("noellesroles", "bandit"));
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("noellesroles", "gangsters"));
             if (role != null) return role;
         } catch (Exception e) {
-            NpcAiMod.LOGGER.warn("小脑惩罚：注册表查询强盗角色异常", e);
+            NpcAiMod.LOGGER.warn("小脑惩罚：注册表查询悍匪角色异常", e);
         }
         try {
             for (io.wifi.starrailexpress.api.SRERole r : io.wifi.starrailexpress.api.TMMRoles.ROLES.values()) {
                 if (r.identifier() != null
-                    && ("bandit".equalsIgnoreCase(r.identifier().getPath())
-                        || "noellesroles:bandit".equalsIgnoreCase(r.identifier().toString()))) {
+                    && ("gangsters".equalsIgnoreCase(r.identifier().getPath())
+                        || "noellesroles:gangsters".equalsIgnoreCase(r.identifier().toString()))) {
                     return r;
                 }
             }
         } catch (Exception e) {
-            NpcAiMod.LOGGER.warn("小脑惩罚：遍历注册表查找强盗角色异常", e);
+            NpcAiMod.LOGGER.warn("小脑惩罚：遍历注册表查找悍匪角色异常", e);
         }
         try {
-            return org.agmas.noellesroles.role.ModRoles.BANDIT;
+            return org.agmas.noellesroles.role.ModRoles.GANGSTERS;
         } catch (Exception e) {
-            NpcAiMod.LOGGER.warn("小脑惩罚：ModRoles.BANDIT 获取失败", e);
+            NpcAiMod.LOGGER.warn("小脑惩罚：ModRoles.GANGSTERS 获取失败", e);
         }
         return null;
     }
