@@ -35,6 +35,7 @@ public class PlayerManagementScreen extends Screen {
     private Button mapGroupButton;
     private Button confirmMapGroupButton;
     private Button cancelMapGroupButton;
+    private Button titleButton;
 
     private boolean confirmingNpcAdmin = false;
     private boolean confirmingOp = false;
@@ -57,53 +58,58 @@ public class PlayerManagementScreen extends Screen {
         this.addRenderableWidget(new NoShadowButton(px + 8, py + 10, 50, 18,
             Component.literal("← 返回"), btn -> backToParent()));
 
-        this.npcAdminButton = new NoShadowButton(px + 70, py + 136, 120, 20,
+        this.npcAdminButton = new NoShadowButton(px + 70, py + 120, 120, 20,
             Component.literal(npcAdminLabel()), btn -> startConfirmNpcAdmin());
         this.addRenderableWidget(this.npcAdminButton);
 
-        this.confirmNpcAdminButton = new NoShadowButton(px + 70, py + 136, 58, 20,
+        this.confirmNpcAdminButton = new NoShadowButton(px + 70, py + 120, 58, 20,
             Component.literal("确认"), btn -> confirmNpcAdmin());
         this.confirmNpcAdminButton.visible = false;
         this.confirmNpcAdminButton.active = false;
         this.addRenderableWidget(this.confirmNpcAdminButton);
 
-        this.cancelNpcAdminButton = new NoShadowButton(px + 132, py + 136, 58, 20,
+        this.cancelNpcAdminButton = new NoShadowButton(px + 132, py + 120, 58, 20,
             Component.literal("取消"), btn -> cancelConfirmNpcAdmin());
         this.cancelNpcAdminButton.visible = false;
         this.cancelNpcAdminButton.active = false;
         this.addRenderableWidget(this.cancelNpcAdminButton);
 
-        this.opButton = new NoShadowButton(px + 70, py + 160, 120, 20,
+        this.opButton = new NoShadowButton(px + 70, py + 144, 120, 20,
             Component.literal(opLabel()), btn -> startConfirmOp());
         this.addRenderableWidget(this.opButton);
 
-        this.confirmOpButton = new NoShadowButton(px + 70, py + 160, 58, 20,
+        this.confirmOpButton = new NoShadowButton(px + 70, py + 144, 58, 20,
             Component.literal("确认"), btn -> confirmOp());
         this.confirmOpButton.visible = false;
         this.confirmOpButton.active = false;
         this.addRenderableWidget(this.confirmOpButton);
 
-        this.cancelOpButton = new NoShadowButton(px + 132, py + 160, 58, 20,
+        this.cancelOpButton = new NoShadowButton(px + 132, py + 144, 58, 20,
             Component.literal("取消"), btn -> cancelConfirmOp());
         this.cancelOpButton.visible = false;
         this.cancelOpButton.active = false;
         this.addRenderableWidget(this.cancelOpButton);
 
-        this.mapGroupButton = new NoShadowButton(px + 70, py + 184, 120, 20,
+        this.mapGroupButton = new NoShadowButton(px + 70, py + 168, 120, 20,
             Component.literal(mapGroupLabel()), btn -> startConfirmMapGroup());
         this.addRenderableWidget(this.mapGroupButton);
 
-        this.confirmMapGroupButton = new NoShadowButton(px + 70, py + 184, 58, 20,
+        this.confirmMapGroupButton = new NoShadowButton(px + 70, py + 168, 58, 20,
             Component.literal("确认"), btn -> confirmMapGroup());
         this.confirmMapGroupButton.visible = false;
         this.confirmMapGroupButton.active = false;
         this.addRenderableWidget(this.confirmMapGroupButton);
 
-        this.cancelMapGroupButton = new NoShadowButton(px + 132, py + 184, 58, 20,
+        this.cancelMapGroupButton = new NoShadowButton(px + 132, py + 168, 58, 20,
             Component.literal("取消"), btn -> cancelConfirmMapGroup());
         this.cancelMapGroupButton.visible = false;
         this.cancelMapGroupButton.active = false;
         this.addRenderableWidget(this.cancelMapGroupButton);
+
+        // 称号系统入口（最底部，纯导航无确认状态机）
+        this.titleButton = new NoShadowButton(px + 70, py + 192, 120, 20,
+            Component.literal("称号系统"), btn -> this.minecraft.setScreen(new TitleScreen(player, this)));
+        this.addRenderableWidget(this.titleButton);
 
     }
 
@@ -186,6 +192,8 @@ public class PlayerManagementScreen extends Screen {
         opButton.active = idle;
         mapGroupButton.visible = idle;
         mapGroupButton.active = idle;
+        titleButton.visible = idle;
+        titleButton.active = idle;
 
         confirmNpcAdminButton.visible = confirmingNpcAdmin;
         confirmNpcAdminButton.active = confirmingNpcAdmin;
@@ -254,16 +262,17 @@ public class PlayerManagementScreen extends Screen {
             drawBadge(graphics, "地", badgeX, badgeY, 0xFF55FF55, 0xFF00AA00);
         }
 
-        graphics.drawString(this.font, Component.literal("NPC管理"), px + 12, py + 140, 0xFFFFFFFF, false);
-        graphics.drawString(this.font, Component.literal("OP权限"), px + 12, py + 164, 0xFFFFFFFF, false);
-        graphics.drawString(this.font, Component.literal("地图组"), px + 14, py + 188, 0xFFFFFFFF, false);
+        graphics.drawString(this.font, Component.literal("NPC管理"), px + 12, py + 124, 0xFFFFFFFF, false);
+        graphics.drawString(this.font, Component.literal("OP权限"), px + 12, py + 148, 0xFFFFFFFF, false);
+        graphics.drawString(this.font, Component.literal("地图组"), px + 14, py + 172, 0xFFFFFFFF, false);
+        graphics.drawString(this.font, Component.literal("称号系统"), px + 12, py + 196, 0xFFFFFFFF, false);
 
         if (confirmingNpcAdmin) {
-            graphics.drawString(this.font, Component.literal("确认更改NPC管理权限？"), px + 70, py + 240, 0xFFFF6666, false);
+            graphics.drawString(this.font, Component.literal("确认更改NPC管理权限？"), px + 70, py + 232, 0xFFFF6666, false);
         } else if (confirmingOp) {
-            graphics.drawString(this.font, Component.literal("确认更改管理员权限？"), px + 70, py + 240, 0xFFFF6666, false);
+            graphics.drawString(this.font, Component.literal("确认更改管理员权限？"), px + 70, py + 232, 0xFFFF6666, false);
         } else if (confirmingMapGroup) {
-            graphics.drawString(this.font, Component.literal("确认更改地图组成员权限？"), px + 70, py + 240, 0xFFFF6666, false);
+            graphics.drawString(this.font, Component.literal("确认更改地图组成员权限？"), px + 70, py + 232, 0xFFFF6666, false);
         }
 
         super.render(graphics, mouseX, mouseY, delta);

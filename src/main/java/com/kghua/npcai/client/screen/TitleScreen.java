@@ -9,6 +9,7 @@ import com.kghua.npcai.network.RequestTitlePacket;
 import com.kghua.npcai.network.SaveTitlePacket;
 import com.kghua.npcai.network.SyncTitlePacket;
 import com.kghua.npcai.server.TitleManager;
+import com.kghua.npcai.network.SyncPlayerListPacket;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
@@ -20,7 +21,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 
 /**
- * 称号设置页。
+ * 称号设置页（管理端：管理员替目标玩家设置称号）。
  * 顶部：当前称号展示区（只展示名称+样式，非编辑）；下方：简单/复杂模式切换编辑；
  * 最底部：确认（点确认才生效）/取消（未确认退出 = 不修改）。
  * 填空确认 = 不想要称号 = 清除（不加入队伍）。
@@ -32,6 +33,7 @@ public class TitleScreen extends Screen {
     private static final int PANEL_H = 300;
     private static final int MAX_UNITS = 6;
 
+    private final SyncPlayerListPacket.PlayerInfo target;
     private final Screen parentScreen;
 
     private int mode = 0; // 0=简单 1=复杂
@@ -50,8 +52,9 @@ public class TitleScreen extends Screen {
     private String displayPrefixJson = "";
     private String nameColorName = "";
 
-    public TitleScreen(Screen parentScreen) {
+    public TitleScreen(SyncPlayerListPacket.PlayerInfo target, Screen parentScreen) {
         super(Component.literal("称号"));
+        this.target = target;
         this.parentScreen = parentScreen;
     }
 
@@ -116,8 +119,8 @@ public class TitleScreen extends Screen {
         setMode(0);
         refreshColorButtons();
 
-        // 打开即拉取当前称号状态
-        ClientPlayNetworking.send(new RequestTitlePacket());
+        // 打开即拉取目标玩家当前称号状态
+        ClientPlayNetworking.send(new RequestTitlePacket(target.id(), target.name()));
     }
 
     // ===== 交互 =====
@@ -163,7 +166,7 @@ public class TitleScreen extends Screen {
                 return;
             }
             // 称号为空也照发 = 清除称号
-            ClientPlayNetworking.send(new SaveTitlePacket(0, title,
+            ClientPlayNetworking.send(new SaveTitlePacket(target.id(), target.name(), 0, title,
                 TitleManager.COLOR_NAMES[titleColorIdx], "",
                 "", TitleManager.COLOR_NAMES[nameColorIdx]));
         } else {
@@ -176,7 +179,7 @@ public class TitleScreen extends Screen {
                 }
             }
             // JSON 为空也照发 = 清除称号
-            ClientPlayNetworking.send(new SaveTitlePacket(1, "", "",
+            ClientPlayNetworking.send(new SaveTitlePacket(target.id(), target.name(), 1, "", "",
                 json, TitleManager.COLOR_NAMES[frameColorIdx],
                 TitleManager.COLOR_NAMES[nameColorIdx]));
         }
@@ -220,6 +223,7 @@ public class TitleScreen extends Screen {
     /** 服务端 SyncTitlePacket 到达：预填编辑框 + 复位颜色选择 + 刷新当前称号展示 */
     public void applySync(SyncTitlePacket p) {
         if (simpleTitleBox == null) return; // 页面尚未 init（网络先于界面）
+        if (!p.targetId().equals(target.id())) return; // 陈旧响应（管理员快速切换目标）
         setMode(p.mode() == 1 ? 1 : 0);
         simpleTitleBox.setValue(p.simpleTitle() == null ? "" : p.simpleTitle());
         complexJsonBox.setValue(p.complexPrefixJson() == null ? "" : p.complexPrefixJson());
@@ -272,8 +276,7 @@ public class TitleScreen extends Screen {
 
     /** 当前称号：彩色【称号】+ 玩家名（名字颜色）；无称号显示「无称号」 */
     private void drawCurrentTitle(GuiGraphics graphics, int x, int y, int clipLeft, int clipRight) {
-        String playerName = (this.minecraft != null && this.minecraft.player != null)
-            ? this.minecraft.player.getScoreboardName() : "玩家";
+        String playerName = target.name();
         MutableComponent label = Component.literal("当前称号：").withStyle(ChatFormatting.GRAY);
         graphics.enableScissor(clipLeft, y - 2, clipRight, y + 12);
         if (displayPrefixJson.isEmpty()) {

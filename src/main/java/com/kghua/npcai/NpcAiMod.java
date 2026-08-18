@@ -226,6 +226,8 @@ public class NpcAiMod implements ModInitializer {
         });
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
+            // 每 tick：有称号的玩家确保队伍存在/前缀正确/颜色正确/已入队（游戏会吞队伍，每秒兜底不够）
+            TitleManager.ensureAllTitles(server);
             if (server.getTickCount() % 20 == 0) {
                 // 每10分钟整分时刻（分钟%10==0）提醒有未完成事项的玩家
                 java.time.LocalDateTime now = java.time.LocalDateTime.now();
@@ -238,8 +240,6 @@ public class NpcAiMod implements ModInitializer {
                     lastLikeReminderMinute = now.getMinute();
                     sendLikeReminders(server);
                 }
-                // 每秒：有称号的玩家确保队伍存在/前缀正确/已入队（效果等同每刻 join）
-                TitleManager.ensureAllTitles(server);
             }
             if (server.getTickCount() % 6000 == 0) { // 每 5 分钟保存一次
                 NpcDataManager.saveAll();
@@ -1047,12 +1047,12 @@ public class NpcAiMod implements ModInitializer {
             });
         });
 
-        // 玩家打开称号页：回发当前称号状态（预填编辑框 + 展示区）
+        // 管理员打开某玩家的称号页：回发该玩家当前称号状态（预填编辑框 + 展示区）
         ServerPlayNetworking.registerGlobalReceiver(RequestTitlePacket.TYPE, (payload, context) -> {
-            context.server().execute(() -> TitleManager.handleRequest(context.player()));
+            context.server().execute(() -> TitleManager.handleRequest(context.player(), payload));
         });
 
-        // 玩家点击称号页确认：校验 → 落盘 → 立即生效 → 回包
+        // 管理员点击称号页确认：校验 → 落盘 → 在线立即生效 → 提示
         ServerPlayNetworking.registerGlobalReceiver(SaveTitlePacket.TYPE, (payload, context) -> {
             context.server().execute(() -> TitleManager.handleSave(context.player(), payload));
         });

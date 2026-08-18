@@ -6,7 +6,9 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
 import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.data.NpcAdminStorage;
 import com.kghua.npcai.data.TitleStorage;
+import com.kghua.npcai.network.RequestTitlePacket;
 import com.kghua.npcai.network.SaveTitlePacket;
 import com.kghua.npcai.network.SyncTitlePacket;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -134,18 +136,30 @@ public class TitleManager {
 
     // ===== 网络处理 =====
 
-    /** RequestTitlePacket：回发当前完整状态 */
-    public static void handleRequest(ServerPlayer player) {
-        ServerPlayNetworking.send(player, buildSync(player));
+    /** 管理员判断：NPC管理员（非OP）或 OP（hasPermissions(2)），与玩家管理入口一致 */
+    private static boolean isAdmin(ServerPlayer player) {
+        return NpcAdminStorage.isAdmin(player.getUUID()) || player.hasPermissions(2);
     }
 
-    /** SaveTitlePacket：校验 → 落盘 → 立即生效 → 回包 */
-    public static void handleSave(ServerPlayer player, SaveTitlePacket payload) {
-        String name = player.getScoreboardName();
-        UUID uuid = player.getUUID();
-        MinecraftServer server = player.getServer();
+    /** RequestTitlePacket：管理员打开某玩家的称号页，回发该玩家当前完整状态 */
+    public static void handleRequest(ServerPlayer admin, RequestTitlePacket payload) {
+        if (!isAdmin(admin)) return;
+        MinecraftServer server = admin.getServer();
+        if (server == null) return;
+        ServerPlayNetworking.send(admin, buildSync(payload.targetId(), payload.targetName(), server));
+    }
+
+    /** SaveTitlePacket：管理员替目标玩家保存称号。校验 → 落盘 → 在线立即生效，离线落盘等上线 */
+    public static void handleSave(ServerPlayer admin, SaveTitlePacket payload) {
+        if (!isAdmin(admin)) return;
+        MinecraftServer server = admin.getServer();
         if (server == null) return;
         Scoreboard sb = server.getScoreboard();
+        UUID targetId = payload.targetId();
+        // 目标可能离线（列表快照后下线）：计分板操作不需要玩家在线，队名用 payload 里的兜底
+        ServerPlayer target = server.getPlayerList().getPlayer(targetId);
+        String name = target != null ? target.getScoreboardName()
+            : (payload.targetName() == null ? "" : payload.targetName().trim());
 
         int mode = payload.mode();
         if (mode != 0 && mode != 1) return; // 非法模式直接忽略
@@ -154,17 +168,18 @@ public class TitleManager {
         String complex = payload.complexPrefixJson() == null ? "" : payload.complexPrefixJson().trim();
         boolean wantTitle = (mode == 0) ? !simple.isEmpty() : !complex.isEmpty();
 
-        // —— 空 = 用户不想要称号 = 清除 ——
+        // —— 空 = 清除称号 ——
         if (!wantTitle) {
-            clearTitle(player, sb, name, uuid, "§a已清除称号（不再加入队伍）");
+            clearTitle(sb, name, targetId);
+            admin.sendSystemMessage(Component.literal("§a已清除 " + payload.targetName() + " 的称号"));
             return;
         }
 
-        // —— 校验并构建前缀 ——
+        // —— 校验并构建前缀（错误提示发给管理员） ——
         Component prefix;
         if (mode == 0) {
             if (countUnits(simple) > MAX_TITLE_UNITS) {
-                player.sendSystemMessage(Component.literal("§c称号过长（最多6个汉字或12个字母，两个字母或字符算一个字）"));
+                admin.sendSystemMessage(Component.literal("§c称号过长（最多6个汉字或12个字母，两个字母或字符算一个字）"));
                 return;
             }
             ChatFormatting tc = colorByName(payload.titleColor());
@@ -175,7 +190,7 @@ public class TitleManager {
             try {
                 arr = parseFragment(complex);
             } catch (IllegalArgumentException e) {
-                player.sendSystemMessage(Component.literal(e.getMessage()));
+                admin.sendSystemMessage(Component.literal(e.getMessage()));
                 return;
             }
             // 复杂模式字数：对每个 text 片段按同样规则求和（【】不计）
@@ -184,13 +199,13 @@ public class TitleManager {
                 units += countUnits(e.getAsJsonObject().get("text").getAsString());
             }
             if (units > MAX_TITLE_UNITS) {
-                player.sendSystemMessage(Component.literal("§c称号过长（最多6个汉字或12个字母，两个字母或字符算一个字，【】不计）"));
+                admin.sendSystemMessage(Component.literal("§c称号过长（最多6个汉字或12个字母，两个字母或字符算一个字，【】不计）"));
                 return;
             }
             prefix = buildComplexPrefix(arr, payload.frameColor(), server.registryAccess());
         }
 
-        // —— 落盘 + 立即生效（不等每秒兜底） ——
+        // —— 落盘 ——
         TitleStorage.TitleSetting s = new TitleStorage.TitleSetting();
         s.mode = mode == 0 ? "simple" : "complex";
         s.simpleTitle = simple;
@@ -198,39 +213,52 @@ public class TitleManager {
         s.complexPrefixJson = complex;
         s.frameColor = payload.frameColor() == null ? "" : payload.frameColor();
         s.nameColor = payload.nameColor() == null ? "" : payload.nameColor();
-        s.appliedTeamName = null;
-        TitleStorage.put(uuid, s);
+        // 保留旧所有权凭证：离线保存时旧队残留可由 cleanupOrphanTeams/上线改名检测清理
+        TitleStorage.TitleSetting old = TitleStorage.get(targetId);
+        s.appliedTeamName = old != null ? old.appliedTeamName : null;
+        TitleStorage.put(targetId, s);
 
-        applyNow(player, sb, name, s, prefix);
-
-        ServerPlayNetworking.send(player, buildSync(player));
-        player.sendSystemMessage(Component.literal("§a称号已生效！"));
+        // —— 在线立即生效（不等每tick兜底）；离线落盘，上线瞬间 JOIN/每tick 生效 ——
+        if (target != null) {
+            applyNow(sb, name, s, prefix);
+            admin.sendSystemMessage(Component.literal("§a已保存 " + name + " 的称号"));
+        } else {
+            admin.sendSystemMessage(Component.literal("§a已保存 " + payload.targetName() + " 的称号，上线后生效"));
+        }
     }
 
     // ===== 内部工具 =====
 
-    /** 清除称号：移出自己队伍 → 删自己名下空队伍 → 移除存储 */
-    private static void clearTitle(ServerPlayer player, Scoreboard sb, String name, UUID uuid, String msg) {
-        PlayerTeam team = sb.getPlayerTeam(name);
-        if (team != null) {
-            PlayerTeam cur = sb.getPlayersTeam(name);
-            if (cur == team) {
-                sb.removePlayerFromTeam(name, team);
-            }
-            // 只删「自己名下」且已空的队伍（所有权双重校验）
-            TitleStorage.TitleSetting old = TitleStorage.get(uuid);
-            if (team.getPlayers().isEmpty()
-                && old != null && team.getName().equals(old.appliedTeamName)) {
-                sb.removePlayerTeam(team);
-            }
+    /**
+     * 清除称号：移出队伍 → 删名下空队伍 → 移除存储。
+     * 双队名兜底：先清 appliedTeamName 旧队（覆盖离线期间改名边角），再清当前名队。
+     * 离线目标也可完整操作（计分板数据不需要玩家在线）。
+     */
+    private static void clearTitle(Scoreboard sb, String name, UUID uuid) {
+        TitleStorage.TitleSetting old = TitleStorage.get(uuid);
+        if (old != null && old.appliedTeamName != null) {
+            clearTeam(sb, old.appliedTeamName, old);
         }
+        clearTeam(sb, name, old);
         TitleStorage.remove(uuid);
-        ServerPlayNetworking.send(player, buildSync(player));
-        player.sendSystemMessage(Component.literal(msg));
     }
 
-    /** 立即应用（确认/清除时直接调，不等每秒 tick） */
-    private static void applyNow(ServerPlayer player, Scoreboard sb, String name,
+    /** 清理单个队伍：移出玩家 + 只删「名字吻合 appliedTeamName 且空」的队（所有权双重校验） */
+    private static void clearTeam(Scoreboard sb, String teamName, TitleStorage.TitleSetting old) {
+        PlayerTeam team = sb.getPlayerTeam(teamName);
+        if (team == null) return;
+        PlayerTeam cur = sb.getPlayersTeam(teamName);
+        if (cur == team) {
+            sb.removePlayerFromTeam(teamName, team);
+        }
+        if (team.getPlayers().isEmpty()
+            && old != null && team.getName().equals(old.appliedTeamName)) {
+            sb.removePlayerTeam(team);
+        }
+    }
+
+    /** 立即应用（确认保存时直接调，不等每 tick 兜底；在线目标专用） */
+    private static void applyNow(Scoreboard sb, String name,
                                  TitleStorage.TitleSetting s, Component prefix) {
         PlayerTeam team = sb.getPlayerTeam(name);
         if (team == null) {
@@ -256,25 +284,30 @@ public class TitleManager {
     }
 
     /** 构建 SyncTitlePacket：存储状态（预填编辑框）+ 实际队伍 prefix JSON（展示） */
-    private static SyncTitlePacket buildSync(ServerPlayer player) {
-        UUID uuid = player.getUUID();
-        MinecraftServer server = player.getServer();
+    private static SyncTitlePacket buildSync(UUID targetId, String targetName, MinecraftServer server) {
         String prefixJson = "";
         String nameColorName = "";
-        if (server != null) {
-            PlayerTeam team = server.getScoreboard().getPlayerTeam(player.getScoreboardName());
-            if (team != null) {
-                try {
-                    prefixJson = Component.Serializer.toJson(team.getPlayerPrefix(), server.registryAccess());
-                } catch (Exception ignored) {}
-                ChatFormatting c = team.getColor();
-                if (c != null && c.isColor()) {
-                    nameColorName = c.getName();
-                }
+        Scoreboard sb = server.getScoreboard();
+        PlayerTeam team = sb.getPlayerTeam(targetName);
+        if (team == null) {
+            // 改名场景回退：旧名下队伍仍在计分板
+            TitleStorage.TitleSetting st = TitleStorage.get(targetId);
+            if (st != null && st.appliedTeamName != null) {
+                team = sb.getPlayerTeam(st.appliedTeamName);
             }
         }
-        TitleStorage.TitleSetting s = TitleStorage.get(uuid);
+        if (team != null) {
+            try {
+                prefixJson = Component.Serializer.toJson(team.getPlayerPrefix(), server.registryAccess());
+            } catch (Exception ignored) {}
+            ChatFormatting c = team.getColor();
+            if (c != null && c.isColor()) {
+                nameColorName = c.getName();
+            }
+        }
+        TitleStorage.TitleSetting s = TitleStorage.get(targetId);
         return new SyncTitlePacket(
+            targetId,
             s == null ? 0 : (s.isComplex() ? 1 : 0),
             s == null ? "" : s.simpleTitle,
             s == null ? "" : s.titleColor,
