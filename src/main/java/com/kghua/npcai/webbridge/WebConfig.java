@@ -56,6 +56,55 @@ public class WebConfig {
         return o.has("server_address") ? o.get("server_address").getAsString() : "zx2.sjcmc.cn:36197";
     }
 
+    /** 当前配置快照（供线上 config.get 查询；enabled/url 只读展示，token 不回传） */
+    public static JsonObject snapshot() {
+        get();
+        JsonObject r = new JsonObject();
+        r.addProperty("server_id", serverId());
+        r.addProperty("name", serverName());
+        r.addProperty("description", serverDescription());
+        r.addProperty("address", serverAddress());
+        r.addProperty("enabled", enabled());
+        r.addProperty("url", url());
+        return r;
+    }
+
+    /**
+     * 线上修改配置（config.set）：白名单字段 server_name/server_description/server_address。
+     * 更新内存缓存 + 写回 config/npcai-server.json（保留文件其他字段）。
+     * 返回是否成功；enabled/url/token 不可线上改（防断连锁死）。
+     */
+    public static synchronized boolean applyPatch(JsonObject patch) {
+        get(); // 确保已加载/文件已存在
+        if (patch == null) return false;
+        JsonObject wb = new JsonObject();
+        boolean any = false;
+        String[] allowed = {"server_name", "server_description", "server_address"};
+        for (String k : allowed) {
+            if (patch.has(k) && patch.get(k).isJsonPrimitive()) {
+                wb.addProperty(k, patch.get(k).getAsString());
+                any = true;
+            }
+        }
+        if (!any) return false;
+        try {
+            Path path = getConfigPath();
+            String json = Files.readString(path, StandardCharsets.UTF_8);
+            JsonObject obj = JsonParser.parseString(json).getAsJsonObject();
+            JsonObject wbObj = obj.has("web_bridge") && obj.get("web_bridge").isJsonObject()
+                ? obj.getAsJsonObject("web_bridge") : new JsonObject();
+            for (String k : wb.keySet()) {
+                wbObj.add(k, wb.get(k));
+            }
+            obj.add("web_bridge", wbObj);
+            Files.writeString(path, GSON.toJson(obj), StandardCharsets.UTF_8);
+            cached = deepMerge(defaults(), wbObj);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static synchronized JsonObject get() {
         if (loaded) {
             return cached;

@@ -205,6 +205,17 @@ public final class WebBridge {
         }
     }
 
+    /** 配置被线上修改后强制重连：重置退避并断开，onClose/onError 触发的重连约 2s 后发生，
+     *  新 hello 携带最新 server_name/description/address，刷新网站服务器列表 */
+    public static void forceReconnect() {
+        connected = false;
+        reconnectDelayMs.set(0);
+        WebSocketClient c = client;
+        if (c != null) {
+            c.close();
+        }
+    }
+
     /** 网站发言以玩家身份 say 后，抑制 chat.game 回显（避免网站收到重复消息） */
     public static void suppressNextChatEcho() {
         suppressChatEcho = true;

@@ -6,6 +6,7 @@ import com.kghua.npcai.webbridge.handlers.AdminHandler;
 import com.kghua.npcai.webbridge.handlers.CatalogHandler;
 import com.kghua.npcai.webbridge.handlers.CerebellumHandler;
 import com.kghua.npcai.webbridge.handlers.ChatInHandler;
+import com.kghua.npcai.webbridge.handlers.ConfigHandler;
 import com.kghua.npcai.webbridge.handlers.ContributionHandler;
 import com.kghua.npcai.webbridge.handlers.FeedbackHandler;
 import com.kghua.npcai.webbridge.handlers.LotteryHandler;
@@ -31,6 +32,9 @@ public final class CommandDispatcher {
 
     static {
         register("chat.webIn", new ChatInHandler());
+        ConfigHandler config = new ConfigHandler();
+        register("config.get", config);
+        register("config.set", config);
         AdminHandler admin = new AdminHandler();
         register("admin.check", admin);
         register("admin.playerList", admin);
