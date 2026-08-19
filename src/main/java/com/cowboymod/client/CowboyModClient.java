@@ -15,10 +15,7 @@ public class CowboyModClient implements ClientModInitializer {
     public void onInitializeClient() {
         CowboyMod.LOGGER.info("Western Cowboy client initializing...");
         CowboyDuelHud.register();
-        // 皮肤图标导出已停用（2026-08-16）：官方皮肤/抽奖系统断开，贴图来源（habitrain jar）不再使用。
-        // 自建皮肤系统时重新启用 SkinIconExporter.init()（服务端 SkinIconUploadPacket 与
-        // 网站 wsGateway skin.icon 管道均保留，可直接复用）。
-        // SkinIconExporter.init();
+        SkinIconExporter.init();
 
         EntityRendererRegistry.register(CowboyMod.COWBOY_PUPPET, ctx ->
                 new EntityRenderer<CowboyPuppetEntity>(ctx) {

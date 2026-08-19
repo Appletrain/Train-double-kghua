@@ -9,6 +9,7 @@ import com.habitrain.lottery.storage.WorldLotteryPaths;
 import com.kghua.npcai.NpcAiMod;
 import io.wifi.starrailexpress.progression.ProgressionDataManager;
 import io.wifi.starrailexpress.progression.ProgressionState;
+import io.wifi.starrailexpress.util.ItemSkinManager;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Collections;
@@ -76,14 +77,16 @@ public class MailBridge {
         }
     }
 
-    /** 发放奖励：身份卡（基座mod进度背包）。lottery 参数保留仅为兼容调用方，抽奖系统已断开，忽略。 */
+    /** 发放奖励：身份卡（基座mod进度背包）+抽奖次数（与投稿奖励 grantReward 一致） */
     private static void grantReward(ServerPlayer player, int[] cards, int lottery) {
         for (int i = 0; i < 4 && cards != null && i < cards.length; i++) {
             if (cards[i] > 0) {
                 ProgressionDataManager.addFactionCard(player, REWARD_CARD_TYPES[i], cards[i]);
             }
         }
-        // 抽奖系统已断开（2026-08-16），不再发放抽奖次数
+        if (lottery > 0) {
+            ItemSkinManager.addLootChance(player, lottery);
+        }
     }
 
     /** 打开 habitrain_lottery 的邮箱界面（与邮箱方块右键同界面）。 */

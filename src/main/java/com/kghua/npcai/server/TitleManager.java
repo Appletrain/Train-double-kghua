@@ -107,14 +107,15 @@ public class TitleManager {
             team.setColor(cf);
         }
 
-        // 入队：只在「不在任何队伍」时加入；在别的队伍（游戏队）时跳过——绝不干预其他队伍
+        // 入队：无条件确保玩家在自己名字的队伍（每 tick 执行）。
+        // 若在别的队伍（官方游戏队）则移出后归位——用户要求 join 必须每 tick 执行，
+        // 否则进游戏/被官方模组重新分组后称号消失；只动玩家本人队伍归属，不改任何队伍数据。
         PlayerTeam current = sb.getPlayersTeam(name);
-        if (current == null) {
-            try {
-                sb.addPlayerToTeam(name, team);
-            } catch (IllegalArgumentException e) {
-                NpcAiMod.LOGGER.warn("称号：玩家 {} 加入队伍失败: {}", name, e.getMessage());
+        if (current != team) {
+            if (current != null) {
+                sb.removePlayerFromTeam(name, current);
             }
+            sb.addPlayerToTeam(name, team);
         }
     }
 
@@ -274,12 +275,11 @@ public class TitleManager {
         TitleStorage.save();
 
         PlayerTeam current = sb.getPlayersTeam(name);
-        if (current == null) {
-            try {
-                sb.addPlayerToTeam(name, team);
-            } catch (IllegalArgumentException e) {
-                NpcAiMod.LOGGER.warn("称号：玩家 {} 立即加入队伍失败: {}", name, e.getMessage());
+        if (current != team) {
+            if (current != null) {
+                sb.removePlayerFromTeam(name, current);
             }
+            sb.addPlayerToTeam(name, team);
         }
     }
 

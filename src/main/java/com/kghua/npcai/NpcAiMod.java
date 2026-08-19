@@ -10,7 +10,7 @@ import com.kghua.npcai.server.config.NpcAiServerConfig;
 import com.kghua.npcai.webbridge.WebBridge;
 import io.wifi.starrailexpress.progression.ProgressionDataManager;
 import io.wifi.starrailexpress.progression.ProgressionState;
-// import io.wifi.starrailexpress.util.ItemSkinManager; // 已断开（2026-08-16）：抽奖系统停用后无引用
+import io.wifi.starrailexpress.util.ItemSkinManager;
 import io.wifi.starrailexpress.event.OnPlayerDeath;
 import io.wifi.starrailexpress.event.OnPlayerKilledPlayer;
 import net.minecraft.commands.CommandSourceStack;
@@ -1532,11 +1532,13 @@ public class NpcAiMod implements ModInitializer {
                 sb.append(ContributionRewardSettings.CARD_LABELS[i]).append("×").append(cards[i]).append(" ");
             }
         }
-        // 抽奖系统已断开（2026-08-16），不再发放抽奖次数，摘要也不写该文案
+        if (lottery > 0) {
+            sb.append("抽奖次数×").append(lottery);
+        }
         return sb.toString().trim();
     }
 
-    /** 发放奖励：身份卡（基座mod进度背包）。lottery 参数保留仅为兼容调用方，抽奖系统已断开，忽略。 */
+    /** 发放奖励：身份卡（基座mod进度背包）+抽奖次数（与投稿奖励 grantReward 一致） */
     public static void grantReward(ServerPlayer player, int[] cards, int lottery) {
         try {
             for (int i = 0; i < 4 && i < cards.length; i++) {
@@ -1544,7 +1546,9 @@ public class NpcAiMod implements ModInitializer {
                     ProgressionDataManager.addFactionCard(player, REWARD_CARD_TYPES[i], cards[i]);
                 }
             }
-            // 抽奖系统已断开（2026-08-16），不再发放抽奖次数
+            if (lottery > 0) {
+                ItemSkinManager.addLootChance(player, lottery);
+            }
         } catch (Exception e) {
             LOGGER.error("Failed to grant contribution reward to {}", player.getName().getString(), e);
         }
