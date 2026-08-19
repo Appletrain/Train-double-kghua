@@ -5,10 +5,15 @@ import com.kghua.npcai.webbridge.CommandDispatcher;
 import com.kghua.npcai.webbridge.WebBridge;
 import com.kghua.npcai.webbridge.WebException;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
-/** chat.webIn：网站发言 → 以绑定游戏ID身份在游戏内 say（玩家必须在线） */
+/**
+ * chat.webIn：网站发言 → 以绑定游戏ID身份在游戏内发言。
+ * 玩家在线：以玩家身份 say（withSuppressedOutput + permission(4)，展示为真实玩家聊天）；
+ * 玩家离线：系统广播（游戏服在线即可，人不在游戏里也能以自己ID发言）。
+ */
 public class ChatInHandler implements CommandDispatcher.Handler {
     @Override
     public JsonObject handle(MinecraftServer server, String cmd, JsonObject args) throws Exception {
@@ -29,7 +34,13 @@ public class ChatInHandler implements CommandDispatcher.Handler {
 
         ServerPlayer player = server.getPlayerList().getPlayerByName(gameId);
         if (player == null) {
-            throw new WebException("E_OFFLINE", "该玩家不在线，无法发言");
+            // 离线发言：系统广播到游戏聊天栏，玩家不在线也能以自己ID发言
+            server.getPlayerList().broadcastSystemMessage(
+                Component.literal(gameId + ": " + content), true);
+            JsonObject r = new JsonObject();
+            r.addProperty("sent", true);
+            r.addProperty("offline", true);
+            return r;
         }
 
         // 以玩家身份执行 say（withSuppressedOutput + permission(4) 现成模式，展示为真实玩家聊天）

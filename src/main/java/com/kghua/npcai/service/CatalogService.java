@@ -7,8 +7,8 @@ import io.wifi.starrailexpress.game.ShopContent;
 import io.wifi.starrailexpress.index.TMMDescItems;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import io.wifi.starrailexpress.util.ShopEntry;
+import com.kghua.npcai.data.ZhLangResolver;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -89,18 +89,18 @@ public final class CatalogService {
     private static JsonObject roleJson(SRERole role) {
         ResourceLocation id = role.identifier();
         int rt = PlayerRoleWeightManager.getRoleType(role);
-        JsonObject o = baseJson(id.toString(), RoleUtils.getRoleName(role).getString(),
+        JsonObject o = baseJson(id.toString(), ZhLangResolver.zh(RoleUtils.getRoleName(role)),
             role.color() & 0xFFFFFF,
-            role.hasSimpleDescription() ? role.getSimpleDescription().getString() : null,
-            RoleUtils.getRoleDescription(role).getString(), "role", id.getPath());
+            role.hasSimpleDescription() ? ZhLangResolver.zh(role.getSimpleDescription()) : null,
+            ZhLangResolver.zh(RoleUtils.getRoleDescription(role)), "role", id.getPath());
         o.addProperty("roleType", rt);
-        o.addProperty("faction", RoleUtils.getTeamNameWithoutColor(rt).getString());
-        o.addProperty("goal", role.getGoal().getString());
+        o.addProperty("faction", ZhLangResolver.zh(RoleUtils.getTeamNameWithoutColor(rt)));
+        o.addProperty("goal", ZhLangResolver.zh(role.getGoal()));
         o.addProperty("canBeRandomed", role.canBeRandomedDefination());
         if (!role.getFlags().isEmpty()) {
             JsonArray flags = new JsonArray();
             for (String f : role.getFlags()) {
-                flags.add(FlagUtils.getFlagName(f).getString());
+                flags.add(ZhLangResolver.zh(FlagUtils.getFlagName(f)));
             }
             o.add("flags", flags);
         }
@@ -117,7 +117,7 @@ public final class CatalogService {
         for (ShopEntry e : entries) {
             JsonObject o = new JsonObject();
             o.addProperty("itemId", BuiltInRegistries.ITEM.getKey(e.stack().getItem()).toString());
-            o.addProperty("name", e.stack().getHoverName().getString());
+            o.addProperty("name", ZhLangResolver.zh(e.stack().getHoverName()));
             o.addProperty("price", e.price());
             arr.add(o);
         }
@@ -131,7 +131,7 @@ public final class CatalogService {
             if (stack == null || stack.isEmpty()) continue;
             JsonObject o = new JsonObject();
             o.addProperty("itemId", BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
-            o.addProperty("name", stack.getHoverName().getString());
+            o.addProperty("name", ZhLangResolver.zh(stack.getHoverName()));
             arr.add(o);
         }
         return arr;
@@ -153,30 +153,30 @@ public final class CatalogService {
     // ---------- 修饰符 / 道具 ----------
 
     private static JsonObject modifierJson(SREModifier m) {
-        return baseJson(m.identifier().toString(), RoleUtils.getModifierName(m).getString(),
+        return baseJson(m.identifier().toString(), ZhLangResolver.zh(RoleUtils.getModifierName(m)),
             m.color() & 0xFFFFFF,
-            m.hasSimpleDescription() ? m.getSimpleDescription().getString() : null,
-            RoleUtils.getModifierDescription(m).getString(), "modifier", m.identifier().getPath());
+            m.hasSimpleDescription() ? ZhLangResolver.zh(m.getSimpleDescription()) : null,
+            ZhLangResolver.zh(RoleUtils.getModifierDescription(m)), "modifier", m.identifier().getPath());
     }
 
     private static JsonObject itemJson(Item it) {
         String descId = it.getDescriptionId();
         // 道具：小字 <descId>.desc.simple → <descId>.tooltip → 名称；描述 <descId>.desc → tooltip → 名称
         //（与 getRoleOrModifierOrItemSimpleDescription / getRoleOrModifierOrItemDescription 一致）
-        String simple = it.getDescription().getString();
-        if (Language.getInstance().has(descId + ".desc.simple")) {
-            simple = Component.translatable(descId + ".desc.simple").getString();
-        } else if (Language.getInstance().has(descId + ".tooltip")) {
-            simple = Component.translatable(descId + ".tooltip").getString();
+        String simple = ZhLangResolver.zh(it.getDescription());
+        if (ZhLangResolver.has(descId + ".desc.simple")) {
+            simple = ZhLangResolver.zh(Component.translatable(descId + ".desc.simple"));
+        } else if (ZhLangResolver.has(descId + ".tooltip")) {
+            simple = ZhLangResolver.zh(Component.translatable(descId + ".tooltip"));
         }
-        String desc = it.getDescription().getString();
-        if (Language.getInstance().has(descId + ".desc")) {
-            desc = Component.translatable(descId + ".desc").getString();
-        } else if (Language.getInstance().has(descId + ".tooltip")) {
-            desc = Component.translatable(descId + ".tooltip").getString();
+        String desc = ZhLangResolver.zh(it.getDescription());
+        if (ZhLangResolver.has(descId + ".desc")) {
+            desc = ZhLangResolver.zh(Component.translatable(descId + ".desc"));
+        } else if (ZhLangResolver.has(descId + ".tooltip")) {
+            desc = ZhLangResolver.zh(Component.translatable(descId + ".tooltip"));
         }
         JsonObject o = baseJson(BuiltInRegistries.ITEM.getKey(it).toString(),
-            it.getDescription().getString(), 0xFFFFFF, simple, desc, "item",
+            ZhLangResolver.zh(it.getDescription()), 0xFFFFFF, simple, desc, "item",
             BuiltInRegistries.ITEM.getKey(it).toLanguageKey());
         return o;
     }
@@ -202,10 +202,10 @@ public final class CatalogService {
 
     // ---------- 工具 ----------
 
-    /** 翻译键存在才写入（与各页签 isVisible 的 Language.has 判断一致） */
+    /** 翻译键存在才写入（与各页签 isVisible 的判断一致；服务端 has 只认 en_us，改走中文词典） */
     private static void putIfTranslated(JsonObject o, String field, String key) {
-        if (Language.getInstance().has(key)) {
-            o.addProperty(field, Component.translatable(key).getString());
+        if (ZhLangResolver.has(key)) {
+            o.addProperty(field, ZhLangResolver.zh(Component.translatable(key)));
         }
     }
 
@@ -215,7 +215,7 @@ public final class CatalogService {
             try {
                 JsonObject o = new JsonObject();
                 o.addProperty("id", r.identifier().toString());
-                o.addProperty("name", RoleUtils.getRoleName(r).getString());
+                o.addProperty("name", ZhLangResolver.zh(RoleUtils.getRoleName(r)));
                 o.addProperty("color", r.color() & 0xFFFFFF);
                 arr.add(o);
             } catch (Exception ignored) {
@@ -230,7 +230,7 @@ public final class CatalogService {
             try {
                 JsonObject o = new JsonObject();
                 o.addProperty("id", m.identifier().toString());
-                o.addProperty("name", RoleUtils.getModifierName(m).getString());
+                o.addProperty("name", ZhLangResolver.zh(RoleUtils.getModifierName(m)));
                 o.addProperty("color", m.color() & 0xFFFFFF);
                 arr.add(o);
             } catch (Exception ignored) {

@@ -37,6 +37,8 @@ public class PlayerPendingTracker {
     //  in-memory counters for the current game
     private static final Set<UUID> XIAONAO_PENDING = ConcurrentHashMap.newKeySet();
     private static final Map<UUID, Deque<Long>> XIAONAO_RECORDS = new ConcurrentHashMap<>();
+    //  错杀好人最近一次被误杀的好人（killer UUID → 被误杀者名；shot_innocent 处死紧随事件之后，供明细补 victimName）
+    private static final Map<UUID, String> XIAONAO_LAST_VICTIM = new ConcurrentHashMap<>();
 
     private static boolean loaded = false;
 
@@ -44,6 +46,9 @@ public class PlayerPendingTracker {
         OnTeammateKilledTeammate.EVENT.register((victim, killer, isInnocent, deathReason) -> {
             if (!isInnocent) return;
             // 六十秒模式已随新版基座移除（旧版在此判断不记小脑，此处不再需要）
+
+            // 记录被误杀的好人：SRE 处死误杀者（shot_innocent）的死亡事件不带受害者，这里先记下
+            XIAONAO_LAST_VICTIM.put(killer.getUUID(), victim.getName().getString());
 
             long now = System.currentTimeMillis();
             UUID uuid = killer.getUUID();
@@ -66,6 +71,7 @@ public class PlayerPendingTracker {
         OnGameEnd.EVENT.register((serverLevel, gameWorldComponent) -> {
             XIAONAO_PENDING.clear();
             XIAONAO_RECORDS.clear();
+            XIAONAO_LAST_VICTIM.clear();
             NpcAiMod.LOGGER.info("NPC AI: 游戏结束，清空小脑惩罚标记");
         });
     }
@@ -123,6 +129,11 @@ public class PlayerPendingTracker {
     public static void clearXiaoNaoPending(UUID uuid) {
         XIAONAO_PENDING.remove(uuid);
         XIAONAO_RECORDS.remove(uuid);
+    }
+
+    /** 取走错杀好人最近一次被误杀的好人名字（取出即删，供 shot_innocent 处死事件补明细） */
+    public static String takeLastXiaoNaoVictim(UUID killerUuid) {
+        return killerUuid == null ? null : XIAONAO_LAST_VICTIM.remove(killerUuid);
     }
 
     public static Set<UUID> getPendingUuids() {

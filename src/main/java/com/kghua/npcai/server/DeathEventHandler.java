@@ -6,6 +6,7 @@ import com.kghua.npcai.data.CerebellumSettings;
 import com.kghua.npcai.data.CerebellumStorage;
 import com.kghua.npcai.data.CompensationRule;
 import com.kghua.npcai.data.CompensationStorage;
+import com.kghua.npcai.player.PlayerPendingTracker;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.event.OnPlayerDeath;
 import io.wifi.starrailexpress.event.OnPlayerKilledPlayer;
@@ -444,8 +445,10 @@ public class DeathEventHandler {
             && ("noellesroles:shot_innocent".equals(reasonStr) || "starrailexpress:shot_innocent".equals(reasonStr))) {
             CerebellumStorage.incrementDeathCount(serverVictim.getUUID());
             incrementCerebellumScore(server, serverVictim);
+            // 被小脑玩家：OnTeammateKilledTeammate 先于 shot_innocent 处死触发，取其中记录的受害者名
             CerebellumDetailStore.add(serverVictim.getUUID(), serverVictim.getName().getString(),
-                CerebellumDetailStore.KIND_CIVILIAN_SELF_KILL, null);
+                CerebellumDetailStore.KIND_CIVILIAN_SELF_KILL,
+                PlayerPendingTracker.takeLastXiaoNaoVictim(serverVictim.getUUID()));
             NpcAiMod.LOGGER.info("小脑榜：{} 因小脑死亡（shot_innocent），小脑次数 +1", serverVictim.getName().getString());
         } else if (settings.isWrongKillInnocentEnabled() && reasonStr.contains("innocent")) {
             NpcAiMod.LOGGER.info("小脑榜：检测到 innocent 死亡原因但未匹配：{}（victim={}）", reasonStr, serverVictim.getName().getString());
