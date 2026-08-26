@@ -13,6 +13,9 @@ import io.wifi.starrailexpress.util.ItemSkinManager;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Collections;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 邮件桥接层：将 npcai 的邮件业务接入第三方模组 habitrain_lottery 的邮箱系统
@@ -40,23 +43,45 @@ public class MailBridge {
         ProgressionState.FactionCardType.NEUTRAL_FOR_KILLER
     };
 
+    /** 未读数缓存（uuid → [count, checkedAt, failUntil]）：
+     *  NPC 红点/待办检查会高频调用本方法（曾每 tick 读磁盘 JSON 刷屏），
+     *  缓存 2 秒 + 失败冷却 5 秒把磁盘访问降到每秒级并杜绝异常刷屏。 */
+    private static final Map<UUID, long[]> UNREAD_CACHE = new ConcurrentHashMap<>();
+    private static final long UNREAD_CACHE_MS = 2000L;
+    private static final long FAIL_COOLDOWN_MS = 5000L;
+
     /** 未读邮件数（未过期 && 未领取 && 未读）。habitrain 未初始化或异常时安全返回 0。 */
     public static int getUnreadCount(ServerPlayer player) {
+        UUID uuid = player.getUUID();
+        long now = System.currentTimeMillis();
+        long[] cached = UNREAD_CACHE.get(uuid);
+        if (cached != null) {
+            if (now < cached[2]) return 0; // 失败冷却期内直接返回 0，不再尝试
+            if (now - cached[1] < UNREAD_CACHE_MS) return (int) cached[0];
+        }
+        int count = 0;
         try {
             if (!WorldLotteryPaths.ready()) return 0;
-            long now = System.currentTimeMillis();
-            int count = 0;
-            for (MailJson m : LocalMailboxStore.load(player.getUUID())) {
+            for (MailJson m : LocalMailboxStore.load(uuid)) {
                 if (m.claimed) continue;
                 if (m.read) continue;
                 if (m.expiresAt > 0 && now > m.expiresAt) continue;
                 count++;
             }
-            return count;
+            UNREAD_CACHE.put(uuid, new long[]{count, now, 0L});
         } catch (Throwable e) {
-            NpcAiMod.LOGGER.warn("MailBridge: failed to count unread mails for {}", player.getName().getString(), e);
+            // 失败冷却：API 不匹配时不再每 tick 抛异常刷屏（冷却期后自动重试）
+            UNREAD_CACHE.put(uuid, new long[]{0L, now, now + FAIL_COOLDOWN_MS});
+            NpcAiMod.LOGGER.warn("MailBridge: failed to count unread mails for {}（{}s 内不再重试）",
+                player.getName().getString(), FAIL_COOLDOWN_MS / 1000, e);
             return 0;
         }
+        return count;
+    }
+
+    /** 投递成功后清未读缓存，红点立即生效。 */
+    public static void invalidateUnread(UUID uuid) {
+        UNREAD_CACHE.remove(uuid);
     }
 
     /**
@@ -70,7 +95,9 @@ public class MailBridge {
             if (!WorldLotteryPaths.ready()) return false;
             grantReward(target, cards, lottery);
             MailDraft draft = new MailDraft(sender, title, content, expiresAt, Collections.emptyList());
-            return MailService.send(target, draft);
+            boolean ok = MailService.send(target, draft);
+            if (ok) invalidateUnread(target.getUUID());
+            return ok;
         } catch (Throwable e) {
             NpcAiMod.LOGGER.error("MailBridge: failed to send mail '{}' to {}", title, target.getName().getString(), e);
             return false;

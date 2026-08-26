@@ -65,6 +65,11 @@ public class CustomerServiceNpcEntity extends LivingEntity {
     /** 随机跟随模式：当前跟随的玩家 UUID（每 RANDOM_FOLLOW_INTERVAL tick 切换） */
     private UUID randomFollowUuid = null;
     private int randomFollowCooldown = 0;
+    /** 红点目标检查冷却：每 20 tick（1 秒）才遍历一次玩家待办（含未读邮件磁盘读），
+     *  避免 NPC 每 tick 检查造成高频邮箱调用/异常刷屏（曾收到邮箱模组作者反馈）。 */
+    private static final int PENDING_CHECK_INTERVAL = 20;
+    private int pendingCheckCooldown = 0;
+    private ServerPlayer cachedPendingTarget = null;
     private int positionSyncCounter;
 
     public CustomerServiceNpcEntity(EntityType<? extends LivingEntity> type, Level world) {
@@ -345,6 +350,10 @@ public class CustomerServiceNpcEntity extends LivingEntity {
     }
 
     private ServerPlayer findPendingPlayer() {
+        // 冷却期内返回上次结果（最多 1 秒延迟，红点目标切换/玩家离线 1 秒内收敛）
+        if (--pendingCheckCooldown > 0) return cachedPendingTarget;
+        pendingCheckCooldown = PENDING_CHECK_INTERVAL;
+
         if (!(level() instanceof net.minecraft.server.level.ServerLevel serverLevel)) return null;
 
         ServerPlayer target = null;
@@ -358,6 +367,7 @@ public class CustomerServiceNpcEntity extends LivingEntity {
                 target = player;
             }
         }
+        cachedPendingTarget = target;
         return target;
     }
 
