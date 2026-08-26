@@ -33,11 +33,17 @@ public class DeathEventHandler {
         io.wifi.starrailexpress.event.OnGameEnd.EVENT.register(DeathEventHandler::onGameEnd);
         // 游戏初始化（早于游戏状态 ACTIVE，所有模式通用）：清空本局触发守卫
         org.agmas.harpymodloader.events.GameInitializeEvent.EVENT.register(DeathEventHandler::onGameInitialize);
-        // 角色分配确认前（addRole/给物品之前）：把待执行惩罚玩家的杀手身份直接替换成强盗，
-        // 让开局物品/修饰符直接按强盗身份给（标准模式/躲猫猫走此事件）
+        // 角色分配确认前（addRole/给物品之前）：把待执行惩罚玩家【随机到】的杀手身份直接替换成强盗，
+        // 让开局物品/修饰符直接按强盗身份给（标准模式/躲猫猫走此事件）；
+        // 杀手中立角色与身份卡选择（直选/自选/管理员强推）的杀手豁免，不消耗待执行
         org.agmas.harpymodloader.events.OnGamePlayerRolesConfirm.EVENT.register(DeathEventHandler::onBeforeAssignRole);
         // 兜底：未走分配确认事件的其他模式（funny 模式等），在玩家被分配角色时强制强盗 + 修饰符
         org.agmas.harpymodloader.events.ModdedRoleAssigned.EVENT.register(DeathEventHandler::onModdedRoleAssigned);
+        // 小脑变悍匪 → 必须绑定一个钳工生成（镜像正常 occupation：随机到悍匪固定有钳工）：
+        // Path A 在分配表内直接替换（onBeforeAssignRole），Path B 兜底在游戏真正开始后补绑；
+        // 绑定钳工开局获得 50 金币（grantPenaltyFitterCoin），正常刷新生成的钳工不给
+        io.wifi.starrailexpress.event.OnGameTrueStarted.EVENT.register(DeathEventHandler::ensurePenaltyFitter);
+        org.agmas.harpymodloader.events.ModdedRoleAssigned.EVENT.register(DeathEventHandler::grantPenaltyFitterCoin);
         // 本局已受小脑惩罚的玩家：基座随机分配的修饰符一出现就移除，并补齐缺失的强制修饰符
         org.agmas.harpymodloader.events.ModifierAssigned.EVENT.register(DeathEventHandler::onModifierAssigned);
         // 持续确保：每 20 tick 检查一次惩罚玩家的修饰符集合 = 勾选集合（覆盖随机分配0个/时序等所有情况），
@@ -70,8 +76,13 @@ public class DeathEventHandler {
     private static final java.util.Set<UUID> TEAMMATE_KILLS = java.util.concurrent.ConcurrentHashMap.newKeySet();
     // 一局游戏内已触发小脑惩罚的玩家（防止同局多次角色分配重复消耗惩罚）
     private static final java.util.Set<UUID> CEREBELLUM_TRIGGERED_THIS_GAME = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    // 一局游戏内已计小脑次数的玩家（递进模式"连续N局没小脑"判定：本局小脑过 → 不累计干净回合）
+    private static final java.util.Set<UUID> XIAONAO_COUNTED_THIS_GAME = java.util.concurrent.ConcurrentHashMap.newKeySet();
     // 小脑诅咒（自制效果）：每位惩罚玩家上次触发随机效果的时间戳（每30s一次）
     private static final java.util.Map<UUID, Long> CURSE_LAST_APPLY = new java.util.concurrent.ConcurrentHashMap<>();
+    // 小脑惩罚绑定生成的钳工（UUID）：角色分配落定为钳工时发 50 金币（仅一次）。
+    // 正常随机刷新/occupation 绑定的钳工不在其中，不会获得金币。
+    private static final java.util.Set<UUID> PENALTY_FITTERS = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
      * 游戏结束时结算小脑惩罚：
@@ -84,8 +95,9 @@ public class DeathEventHandler {
         try {
             MinecraftServer server = serverLevel.getServer();
             CerebellumSettings settings = CerebellumStorage.getSettings();
-            int required = settings.getRequiredDeaths();
-            if (required <= 0) return;
+            int maxRequired = settings.getRequiredDeaths();
+            if (maxRequired <= 0) return;
+            boolean progressive = settings.isProgressiveEnabled();
 
             Scoreboard scoreboard = server.getScoreboard();
             Objective currentObj = scoreboard.getObjective("kgxnbang");
@@ -94,25 +106,44 @@ public class DeathEventHandler {
 
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 try {
+                    UUID uuid = player.getUUID();
                     ScoreAccess scoreAccess = scoreboard.getOrCreatePlayerScore(player, currentObj);
                     int score = scoreAccess.get();
-                    if (score < required) continue;
-
-                    // 结算：减 required 次，惩罚次数 +1，待执行次数 +1
-                    scoreAccess.set(score - required);
-                    if (punishObj != null) {
-                        ScoreAccess p = scoreboard.getOrCreatePlayerScore(player, punishObj);
-                        p.set(p.get() + 1);
+                    // 递进模式：每人阈值独立（受惩罚递减、连续干净恢复）；正常模式：全员=设置值
+                    int required = progressive
+                        ? CerebellumStorage.getCurrentRequired(uuid, maxRequired)
+                        : maxRequired;
+                    if (score >= required) {
+                        // 结算：减 required 次，惩罚次数 +1，待执行次数 +1
+                        scoreAccess.set(score - required);
+                        if (punishObj != null) {
+                            ScoreAccess p = scoreboard.getOrCreatePlayerScore(player, punishObj);
+                            p.set(p.get() + 1);
+                        }
+                        CerebellumStorage.settlePenalty(uuid, required);
+                        if (progressive) {
+                            // 递进模式：惩罚后阈值递减 1（最低 1），清零连续干净回合
+                            CerebellumStorage.decreaseCurrentRequired(uuid, maxRequired);
+                        }
+                        NpcAiMod.LOGGER.info("小脑惩罚结算：{} 小脑次数 {} -> {}，惩罚次数+1，待执行+1{}",
+                            player.getScoreboardName(), score, score - required,
+                            progressive ? "，递进阈值 -> " + CerebellumStorage.getCurrentRequired(uuid, maxRequired) : "");
+                    } else if (progressive) {
+                        // 递进模式恢复机制：本局没小脑 → 连续干净回合 +1；达到恢复回合数 → 阈值恢复上一级
+                        if (!XIAONAO_COUNTED_THIS_GAME.contains(uuid)) {
+                            CerebellumStorage.tickCleanRound(uuid, maxRequired, settings.getRecoveryRounds());
+                        } else {
+                            CerebellumStorage.resetCleanRounds(uuid); // 本局小脑过：干净回合清零
+                        }
                     }
-                    CerebellumStorage.settlePenalty(player.getUUID(), required);
-                    NpcAiMod.LOGGER.info("小脑惩罚结算：{} 小脑次数 {} -> {}，惩罚次数+1，待执行+1",
-                        player.getScoreboardName(), score, score - required);
                 } catch (Exception ignored) {
                 }
             }
             TEAMMATE_KILLS.clear();
             CEREBELLUM_TRIGGERED_THIS_GAME.clear(); // 下局重新可触发
+            XIAONAO_COUNTED_THIS_GAME.clear(); // 递进模式本局小脑标记，下局重新可触发
             CURSE_LAST_APPLY.clear();
+            PENALTY_FITTERS.clear();
         } catch (Exception e) {
             NpcAiMod.LOGGER.error("Failed to settle cerebellum penalty at game end", e);
         }
@@ -125,6 +156,8 @@ public class DeathEventHandler {
                                          SREGameWorldComponent gameWorldComponent,
                                          java.util.List<ServerPlayer> readyPlayerList) {
         CEREBELLUM_TRIGGERED_THIS_GAME.clear();
+        XIAONAO_COUNTED_THIS_GAME.clear();
+        PENALTY_FITTERS.clear();
     }
 
     /**
@@ -143,8 +176,13 @@ public class DeathEventHandler {
                 net.minecraft.world.entity.player.Player p = entry.getKey();
                 io.wifi.starrailexpress.api.SRERole role = entry.getValue();
                 if (!(p instanceof ServerPlayer sp)) continue;
-                // 仅杀手阵营角色触发（杀手中立/独赢中立不算）
-                if (role == null || !SREGameWorldComponent.isKillerTeamRoleStatic(role)) continue;
+                // 仅"真杀手阵营"角色触发：杀手中立（isNeutralForKiller）与独赢中立不算。
+                // 不用 SRE 的 isKillerTeamRoleStatic——它把杀手中立也算进杀手阵营，且还有 10 处全局调用点不能动。
+                if (role == null || !isRealKillerRole(role)) continue;
+                // 本局身份来自身份卡（直选写 ForcePlayerTeam / 自选写 FORCED_MODDED_ROLE_FLIP，
+                // 管理员 forcerole 共用后者无法区分）：不算"随机到杀手"→ 不变悍匪、不消耗待执行，
+                // 惩罚保留到玩家真正随机到杀手的那一把
+                if (isCardForcedRole(sp.getUUID())) continue;
                 if (CerebellumStorage.getPendingCount(sp.getUUID()) <= 0) continue;
                 // 本局已触发过则跳过
                 if (!CEREBELLUM_TRIGGERED_THIS_GAME.add(sp.getUUID())) continue;
@@ -155,6 +193,8 @@ public class DeathEventHandler {
                     entry.setValue(gangster); // 分配表直接替换成悍匪，后续 addRole/物品按悍匪给
                     NpcAiMod.LOGGER.info("小脑惩罚：{} 分配前直接将身份替换为悍匪（原 {}）",
                         sp.getName().getString(), role.identifier());
+                    // 绑定一个钳工（镜像 occupation 1:1：随机到悍匪固定有钳工；已有钳工则跳过）
+                    bindPenaltyFitterInMap(level, roleMap, sp);
                 } else {
                     NpcAiMod.LOGGER.warn("小脑惩罚：{} 悍匪角色获取失败，本次不替换身份", sp.getName().getString());
                 }
@@ -177,8 +217,11 @@ public class DeathEventHandler {
     private static void onModdedRoleAssigned(ServerPlayer player, io.wifi.starrailexpress.api.SRERole role) {
         try {
             if (player == null || role == null) return;
-            // 仅杀手阵营角色触发（杀手中立/独赢中立不算）
-            if (!SREGameWorldComponent.isKillerTeamRoleStatic(role)) return;
+            // 仅"真杀手阵营"角色触发（杀手中立/独赢中立不算；不用 SRE isKillerTeamRoleStatic，见 onBeforeAssignRole）
+            if (!isRealKillerRole(role)) return;
+            // 本局身份来自身份卡（直选/自选，与管理员的 FORCED_MODDED_ROLE_FLIP 共用表）：
+            // 不算随机到杀手 → 不消耗待执行，惩罚保留
+            if (isCardForcedRole(player.getUUID())) return;
             if (CerebellumStorage.getPendingCount(player.getUUID()) <= 0) return;
             // 本局已触发过则跳过（分配前主路径已处理，或 changeRole 重入本事件）
             if (!CEREBELLUM_TRIGGERED_THIS_GAME.add(player.getUUID())) return;
@@ -362,6 +405,26 @@ public class DeathEventHandler {
     }
 
     /**
+     * 小脑惩罚只对"真杀手阵营"角色生效：canUseKiller 且非对杀手中立。
+     * 杀手中立（isNeutralForKiller，如杀手中立卡指定）与独赢中立都不算——
+     * 不用 SRE 的 isKillerTeamRoleStatic（它把杀手中立也算进杀手阵营，且全局 10 处调用点不能动）。
+     */
+    private static boolean isRealKillerRole(io.wifi.starrailexpress.api.SRERole role) {
+        return role != null && role.canUseKiller() && !role.isNeutralForKiller();
+    }
+
+    /**
+     * 本局身份是否来自身份卡（直选写 ForcePlayerTeam / 自选写 FORCED_MODDED_ROLE_FLIP；
+     * 管理员 /cowboy forcerole 与自选共用 FORCED_MODDED_ROLE_FLIP，技术上无法区分，同样豁免）。
+     * 两张表在 SREMurderGameMode.assignRole 的 L165-168 才清空，本类两个回调（OnGamePlayerRolesConfirm
+     * / 开局 ModdedRoleAssigned）执行时都还能查到；游戏内 changeRole 时表已清空 → 查不到 → 视为随机。
+     */
+    private static boolean isCardForcedRole(UUID uuid) {
+        return org.agmas.harpymodloader.Harpymodloader.FORCED_MODDED_ROLE_FLIP.containsKey(uuid)
+            || org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager.ForcePlayerTeam.containsKey(uuid);
+    }
+
+    /**
      * 获取悍匪角色（多重兜底）：
      * 1. 注册表按完整 ID 查询（noellesroles:gangsters）
      * 2. 遍历注册表匹配 path 为 gangsters 的角色
@@ -392,6 +455,133 @@ public class DeathEventHandler {
             NpcAiMod.LOGGER.warn("小脑惩罚：ModRoles.GANGSTERS 获取失败", e);
         }
         return null;
+    }
+
+    /**
+     * 获取钳工角色（多重兜底）：
+     * 1. 注册表按完整 ID 查询（noellesroles:fitter）
+     * 2. 遍历注册表匹配 path 为 fitter 的角色
+     * 3. ModRoles.FITTER 静态字段（可能被其他 mod 替换，放最后）
+     */
+    private static io.wifi.starrailexpress.api.SRERole resolveFitterRole() {
+        try {
+            io.wifi.starrailexpress.api.SRERole role = org.agmas.noellesroles.utils.RoleUtils.getRole(
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("noellesroles", "fitter"));
+            if (role != null) return role;
+        } catch (Exception e) {
+            NpcAiMod.LOGGER.warn("小脑惩罚：注册表查询钳工角色异常", e);
+        }
+        try {
+            for (io.wifi.starrailexpress.api.SRERole r : io.wifi.starrailexpress.api.TMMRoles.ROLES.values()) {
+                if (r.identifier() != null
+                    && ("fitter".equalsIgnoreCase(r.identifier().getPath())
+                        || "noellesroles:fitter".equalsIgnoreCase(r.identifier().toString()))) {
+                    return r;
+                }
+            }
+        } catch (Exception e) {
+            NpcAiMod.LOGGER.warn("小脑惩罚：遍历注册表查找钳工角色异常", e);
+        }
+        try {
+            return org.agmas.noellesroles.role.ModRoles.FITTER;
+        } catch (Exception e) {
+            NpcAiMod.LOGGER.warn("小脑惩罚：ModRoles.FITTER 获取失败", e);
+        }
+        return null;
+    }
+
+    /**
+     * 小脑变悍匪 → 绑定钳工（Path A：分配表内直接替换一名好人为钳工，保持阵营计数不变）。
+     * 镜像 occupation 1:1 不变式：仅当分配表内钳工数 < 悍匪数 时才绑定——正常随机到悍匪的情形，
+     * 基座已按 occupation 绑过钳工，此处不会重复绑定；绑定钳工由 grantPenaltyFitterCoin 发 50 金币。
+     */
+    private static void bindPenaltyFitterInMap(net.minecraft.server.level.ServerLevel level,
+                                               java.util.Map<net.minecraft.world.entity.player.Player,
+                                                   io.wifi.starrailexpress.api.SRERole> roleMap,
+                                               net.minecraft.server.level.ServerPlayer penalized) {
+        try {
+            int gangsters = 0, fitters = 0;
+            for (io.wifi.starrailexpress.api.SRERole r : roleMap.values()) {
+                if (r == null || r.identifier() == null) continue;
+                String path = r.identifier().getPath();
+                if ("gangsters".equalsIgnoreCase(path)) gangsters++;
+                else if ("fitter".equalsIgnoreCase(path)) fitters++;
+            }
+            if (fitters >= gangsters) return; // 已有匹配钳工（正常 occupation 或已绑定过）
+            io.wifi.starrailexpress.api.SRERole fitter = resolveFitterRole();
+            if (fitter == null) return;
+            java.util.List<net.minecraft.world.entity.player.Player> candidates = new java.util.ArrayList<>();
+            for (var entry : roleMap.entrySet()) {
+                net.minecraft.world.entity.player.Player p = entry.getKey();
+                if (p.equals(penalized)) continue;
+                io.wifi.starrailexpress.api.SRERole role = entry.getValue();
+                if (role == null || role.identifier() == null || !role.isInnocent()) continue;
+                if ("fitter".equalsIgnoreCase(role.identifier().getPath())) continue;
+                candidates.add(p);
+            }
+            if (candidates.isEmpty()) return;
+            net.minecraft.world.entity.player.Player chosen =
+                candidates.get(level.getRandom().nextInt(candidates.size()));
+            roleMap.put(chosen, fitter);
+            PENALTY_FITTERS.add(chosen.getUUID());
+            NpcAiMod.LOGGER.info("小脑惩罚：{} 变悍匪，绑定钳工 {}", penalized.getName().getString(), chosen.getName().getString());
+        } catch (Exception e) {
+            NpcAiMod.LOGGER.error("小脑惩罚：绑定钳工异常", e);
+        }
+    }
+
+    /**
+     * 兜底（Path B：未走分配表确认事件的其他模式，funny 模式等）：小脑惩罚本局已触发且场上无钳工时，
+     * 随机一名好人 changeRole 为钳工并标记（50 金币随后由 grantPenaltyFitterCoin 发放）。
+     */
+    private static void ensurePenaltyFitter(net.minecraft.server.level.ServerLevel level) {
+        try {
+            if (CEREBELLUM_TRIGGERED_THIS_GAME.isEmpty()) return;
+            io.wifi.starrailexpress.cca.SREGameWorldComponent comp =
+                io.wifi.starrailexpress.cca.SREGameWorldComponent.KEY.get(level);
+            for (net.minecraft.server.level.ServerPlayer p : level.getServer().getPlayerList().getPlayers()) {
+                io.wifi.starrailexpress.api.SRERole role = comp.getRole(p);
+                if (role != null && role.identifier() != null
+                    && "fitter".equalsIgnoreCase(role.identifier().getPath())) return;
+            }
+            io.wifi.starrailexpress.api.SRERole fitter = resolveFitterRole();
+            if (fitter == null) return;
+            java.util.List<net.minecraft.server.level.ServerPlayer> candidates = new java.util.ArrayList<>();
+            for (net.minecraft.server.level.ServerPlayer p : level.getServer().getPlayerList().getPlayers()) {
+                if (CEREBELLUM_TRIGGERED_THIS_GAME.contains(p.getUUID())) continue;
+                if (comp.isInnocent(p)) candidates.add(p);
+            }
+            if (candidates.isEmpty()) return;
+            net.minecraft.server.level.ServerPlayer chosen =
+                candidates.get(level.getRandom().nextInt(candidates.size()));
+            org.agmas.noellesroles.utils.RoleUtils.changeRole(chosen, fitter);
+            PENALTY_FITTERS.add(chosen.getUUID());
+            NpcAiMod.LOGGER.info("小脑惩罚：兜底绑定钳工 {}", chosen.getName().getString());
+        } catch (Exception e) {
+            NpcAiMod.LOGGER.error("小脑惩罚：兜底绑定钳工异常", e);
+        }
+    }
+
+    /**
+     * 小脑惩罚绑定生成的钳工：角色分配/变更落定为钳工的一刻发 50 金币（仅一次）。
+     * 正常刷新生成的钳工不在 PENALTY_FITTERS 中，不会获得金币。
+     */
+    private static void grantPenaltyFitterCoin(net.minecraft.server.level.ServerPlayer player,
+                                               io.wifi.starrailexpress.api.SRERole role) {
+        try {
+            if (player == null || role == null || role.identifier() == null) return;
+            if (!PENALTY_FITTERS.contains(player.getUUID())) return;
+            if (!"fitter".equalsIgnoreCase(role.identifier().getPath())) return;
+            PENALTY_FITTERS.remove(player.getUUID());
+            io.wifi.starrailexpress.cca.SREPlayerShopComponent shop =
+                io.wifi.starrailexpress.cca.SREPlayerShopComponent.KEY.get(player);
+            if (shop != null) {
+                shop.addToBalance(50);
+                NpcAiMod.LOGGER.info("小脑惩罚：绑定钳工 {} 开局获得 50 金币", player.getName().getString());
+            }
+        } catch (Exception e) {
+            NpcAiMod.LOGGER.error("小脑惩罚：发放钳工金币异常", e);
+        }
     }
 
     /** 施加单个修饰符（未注册时跳过并记录日志），返回是否成功施加 */
@@ -443,13 +633,29 @@ public class DeathEventHandler {
         CerebellumSettings settings = CerebellumStorage.getSettings();
         if (settings.isWrongKillInnocentEnabled()
             && ("noellesroles:shot_innocent".equals(reasonStr) || "starrailexpress:shot_innocent".equals(reasonStr))) {
-            CerebellumStorage.incrementDeathCount(serverVictim.getUUID());
-            incrementCerebellumScore(server, serverVictim);
-            // 被小脑玩家：OnTeammateKilledTeammate 先于 shot_innocent 处死触发，取其中记录的受害者名
-            CerebellumDetailStore.add(serverVictim.getUUID(), serverVictim.getName().getString(),
-                CerebellumDetailStore.KIND_CIVILIAN_SELF_KILL,
-                PlayerPendingTracker.takeLastXiaoNaoVictim(serverVictim.getUUID()));
-            NpcAiMod.LOGGER.info("小脑榜：{} 因小脑死亡（shot_innocent），小脑次数 +1", serverVictim.getName().getString());
+            // 恋人修饰符豁免：有恋人修饰符者小脑别人不增加次数（恋人"真爱"免罚）
+            if (hasLoverModifier(serverVictim)) {
+                PlayerPendingTracker.takeLastXiaoNaoVictim(serverVictim.getUUID()); // 丢弃待补记录
+                NpcAiMod.LOGGER.info("小脑榜：{} 有恋人修饰符，豁免本次小脑计数", serverVictim.getName().getString());
+            } else {
+                // 被小脑玩家：OnTeammateKilledTeammate 先于 shot_innocent 处死触发，取其中记录的受害者 UUID/名
+                UUID victimUuid = PlayerPendingTracker.takeLastXiaoNaoVictim(serverVictim.getUUID());
+                String victimName = null;
+                if (victimUuid != null) {
+                    ServerPlayer victimPlayer = server.getPlayerList().getPlayer(victimUuid);
+                    victimName = victimPlayer != null ? victimPlayer.getName().getString()
+                        : CerebellumStorage.getBeCerebellumedName(victimUuid);
+                }
+                CerebellumStorage.incrementDeathCount(serverVictim.getUUID());
+                incrementCerebellumScore(server, serverVictim);
+                XIAONAO_COUNTED_THIS_GAME.add(serverVictim.getUUID()); // 递进模式：本局小脑过
+                CerebellumDetailStore.add(serverVictim.getUUID(), serverVictim.getName().getString(),
+                    CerebellumDetailStore.KIND_CIVILIAN_SELF_KILL, victimUuid, victimName);
+                // 被小脑玩家计数 +1（跨局累计，供可怜之人方块与补偿表单）
+                CerebellumStorage.incrementBeCerebellumedCount(victimUuid, victimName);
+                NpcAiMod.LOGGER.info("小脑榜：{} 因小脑死亡（shot_innocent），小脑次数 +1，被小脑玩家={}",
+                    serverVictim.getName().getString(), victimName == null ? "未知" : victimName);
+            }
         } else if (settings.isWrongKillInnocentEnabled() && reasonStr.contains("innocent")) {
             NpcAiMod.LOGGER.info("小脑榜：检测到 innocent 死亡原因但未匹配：{}（victim={}）", reasonStr, serverVictim.getName().getString());
         }
@@ -487,14 +693,22 @@ public class DeathEventHandler {
         }
 
         if (shouldCount) {
-            // 杀手互杀/手雷互杀：击杀者（killer）小脑次数 +1
-            CerebellumStorage.incrementDeathCount(killer.getUUID());
-            incrementCerebellumScore(server, killer);
-            String kind = reason == OnPlayerKilledPlayer.DeathReason.GRENADE
-                ? CerebellumDetailStore.KIND_KILLER_TEAMKILL_GRENADE
-                : CerebellumDetailStore.KIND_KILLER_TEAMKILL;
-            CerebellumDetailStore.add(killer.getUUID(), killer.getName().getString(), kind, victim.getName().getString());
-            NpcAiMod.LOGGER.info("小脑榜：杀手互杀 {} 击杀 {}，killer 小脑 +1", killer.getName().getString(), victim.getName().getString());
+            // 恋人修饰符豁免：有修饰符的杀手击杀队友也不计算
+            if (hasLoverModifier(killer)) {
+                NpcAiMod.LOGGER.info("小脑榜：杀手 {} 有恋人修饰符，豁免本次小脑计数", killer.getName().getString());
+            } else {
+                // 杀手互杀/手雷互杀：击杀者（killer）小脑次数 +1，被小脑玩家=被击杀的队友
+                CerebellumStorage.incrementDeathCount(killer.getUUID());
+                incrementCerebellumScore(server, killer);
+                XIAONAO_COUNTED_THIS_GAME.add(killer.getUUID()); // 递进模式：本局小脑过
+                String kind = reason == OnPlayerKilledPlayer.DeathReason.GRENADE
+                    ? CerebellumDetailStore.KIND_KILLER_TEAMKILL_GRENADE
+                    : CerebellumDetailStore.KIND_KILLER_TEAMKILL;
+                CerebellumDetailStore.add(killer.getUUID(), killer.getName().getString(), kind,
+                    victim.getUUID(), victim.getName().getString());
+                CerebellumStorage.incrementBeCerebellumedCount(victim.getUUID(), victim.getName().getString());
+                NpcAiMod.LOGGER.info("小脑榜：杀手互杀 {} 击杀 {}，killer 小脑 +1", killer.getName().getString(), victim.getName().getString());
+            }
         }
     }
 
@@ -521,6 +735,25 @@ public class DeathEventHandler {
         );
         access.set(access.get() + 1); // 计分板权威：读当前分数 +1，惩罚扣分保留
         // 惩罚次数不动（计分板权威）
+    }
+
+    /**
+     * 恋人修饰符检查：有恋人修饰符者小脑别人不增加次数（含杀手击杀队友）。
+     * 恋人修饰符由基座 mod 注册（identifier 含 lover，如 noellesroles:lover）。
+     */
+    private static boolean hasLoverModifier(ServerPlayer player) {
+        if (player == null || player.level() == null) return false;
+        try {
+            org.agmas.harpymodloader.component.WorldModifierComponent wmc =
+                org.agmas.harpymodloader.component.WorldModifierComponent.KEY.get(player.level());
+            for (org.agmas.harpymodloader.modifiers.SREModifier m : wmc.getModifiers(player.getUUID())) {
+                net.minecraft.resources.ResourceLocation id = m.identifier();
+                if (id != null && id.toString().contains("lover")) return true;
+            }
+        } catch (Exception e) {
+            NpcAiMod.LOGGER.warn("小脑榜：恋人修饰符检查异常（{}）", player.getName().getString(), e);
+        }
+        return false;
     }
 
     private static void executeCommand(MinecraftServer server, String command, String playerName) {

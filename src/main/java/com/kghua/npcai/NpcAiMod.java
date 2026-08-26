@@ -6,6 +6,7 @@ import com.kghua.npcai.data.*;
 import com.kghua.npcai.server.DeathEventHandler;
 import com.kghua.npcai.server.TitleManager;
 import com.kghua.npcai.mailbridge.MailBridge;
+import com.kghua.npcai.server.config.ConfigFileManager;
 import com.kghua.npcai.server.config.NpcAiServerConfig;
 import com.kghua.npcai.webbridge.WebBridge;
 import io.wifi.starrailexpress.progression.ProgressionDataManager;
@@ -87,11 +88,18 @@ public class NpcAiMod implements ModInitializer {
     public static final Block CEREBELLUM_BOARD_MEDIUM_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 5, 7);
     public static final Block CEREBELLUM_BOARD_LARGE_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 7, 9);
     public static final Block CEREBELLUM_BOARD_XL_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 9, 9);
+    // 小脑榜 7×7 格式
+    public static final Block CEREBELLUM_BOARD_7X7_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 7, 7);
+    // 可怜之人系列（2高5宽）：按被脑次数排名各显示 top1/top2/top3
+    public static final Block PITY_BOARD_TOP1_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 5, 2, "最可怜之人");
+    public static final Block PITY_BOARD_TOP2_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 5, 2, "次可怜之人");
+    public static final Block PITY_BOARD_TOP3_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 5, 2, "也可怜之人");
     public static final net.minecraft.world.level.block.entity.BlockEntityType<com.kghua.npcai.block.CerebellumBoardBlockEntity> CEREBELLUM_BOARD_BE =
         net.minecraft.world.level.block.entity.BlockEntityType.Builder.of(
             com.kghua.npcai.block.CerebellumBoardBlockEntity::new,
             CEREBELLUM_BOARD_BLOCK, CEREBELLUM_BOARD_MEDIUM_BLOCK, CEREBELLUM_BOARD_LARGE_BLOCK,
-            CEREBELLUM_BOARD_XL_BLOCK).build(null);
+            CEREBELLUM_BOARD_XL_BLOCK, CEREBELLUM_BOARD_7X7_BLOCK,
+            PITY_BOARD_TOP1_BLOCK, PITY_BOARD_TOP2_BLOCK, PITY_BOARD_TOP3_BLOCK).build(null);
 
     @Override
     public void onInitialize() {
@@ -124,6 +132,18 @@ public class NpcAiMod implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_xl"), CEREBELLUM_BOARD_XL_BLOCK);
         Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_xl"),
             new net.minecraft.world.item.BlockItem(CEREBELLUM_BOARD_XL_BLOCK, new net.minecraft.world.item.Item.Properties()));
+        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_7x7"), CEREBELLUM_BOARD_7X7_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_7x7"),
+            new net.minecraft.world.item.BlockItem(CEREBELLUM_BOARD_7X7_BLOCK, new net.minecraft.world.item.Item.Properties()));
+        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "pity_board_top1"), PITY_BOARD_TOP1_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "pity_board_top1"),
+            new net.minecraft.world.item.BlockItem(PITY_BOARD_TOP1_BLOCK, new net.minecraft.world.item.Item.Properties()));
+        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "pity_board_top2"), PITY_BOARD_TOP2_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "pity_board_top2"),
+            new net.minecraft.world.item.BlockItem(PITY_BOARD_TOP2_BLOCK, new net.minecraft.world.item.Item.Properties()));
+        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "pity_board_top3"), PITY_BOARD_TOP3_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "pity_board_top3"),
+            new net.minecraft.world.item.BlockItem(PITY_BOARD_TOP3_BLOCK, new net.minecraft.world.item.Item.Properties()));
 
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.OP_BLOCKS).register(entries -> {
             entries.accept(NPC_ADMIN_TOOL);
@@ -131,6 +151,10 @@ public class NpcAiMod implements ModInitializer {
             entries.accept(CEREBELLUM_BOARD_MEDIUM_BLOCK);
             entries.accept(CEREBELLUM_BOARD_LARGE_BLOCK);
             entries.accept(CEREBELLUM_BOARD_XL_BLOCK);
+            entries.accept(CEREBELLUM_BOARD_7X7_BLOCK);
+            entries.accept(PITY_BOARD_TOP1_BLOCK);
+            entries.accept(PITY_BOARD_TOP2_BLOCK);
+            entries.accept(PITY_BOARD_TOP3_BLOCK);
         });
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board"), CEREBELLUM_BOARD_BE);
 
@@ -155,7 +179,7 @@ public class NpcAiMod implements ModInitializer {
                 handler.getPlayer().hasPermissions(2)));
             // 同步小脑设置与排行榜数据（小脑榜方块依赖）
             sender.sendPacket(new SyncCerebellumSettingsPacket(
-                CerebellumStorage.getSettings(), buildCerebellumLeaderboard(server)));
+                CerebellumStorage.getSettings(), buildCerebellumLeaderboard(server), buildBeCerebellumed(server)));
 
             // 同步问卷绑定邮箱状态（管理端按钮显示当前绑定问卷）
             MailBindingStorage.Binding mb = MailBindingStorage.get();
@@ -166,6 +190,16 @@ public class NpcAiMod implements ModInitializer {
 
             // 投递未过期且该玩家尚未收到的邮件（含投稿奖励邮箱）
             deliverPendingMailToPlayer(handler.getPlayer());
+
+            // 补发被小脑补偿（管理端补发时玩家离线 → 挂起队列，上线自动发放）
+            ServerPlayer joiningComp = handler.getPlayer();
+            for (CompensationPending cp : CompensationSettingsStore.getPending()) {
+                if (cp.uuid.equals(joiningComp.getUUID())) {
+                    deliverCompensationMail(joiningComp, cp.beCount, cp.cards, cp.lottery);
+                    CompensationSettingsStore.removePending(cp);
+                    LOGGER.info("Delivered pending compensation mail to player {}", cp.playerName);
+                }
+            }
 
             // 补发离线期间获得的投稿奖励（每期前三名：身份卡/抽奖次数需在线发放，邮箱已随上线投递）
             ServerPlayer joining = handler.getPlayer();
@@ -188,8 +222,8 @@ public class NpcAiMod implements ModInitializer {
             TitleStorage.load();
             // 清理称号系统自己名下的空队伍（离线改名残留/崩溃残留；绝不动其他队伍）
             TitleManager.cleanupOrphanTeams(server);
-            // 预加载服务端 AI 配置，确保默认值已就绪
-            NpcAiServerConfig.getDefaultAiApiUrl();
+            // 预加载服务端配置并执行自动迁移（模板补缺写回；早于 SERVER_STARTED 的 WebBridge.start 与玩家 JOIN）
+            ConfigFileManager.migrateIfNeeded();
             // 预加载 NPC 单例数据，避免区块加载时触发磁盘扫描
             NpcDataManager.loadAll();
             // 全局传送点（所有 NPC 共享；首次加载自动从历史 NPC 数据迁移）
@@ -297,7 +331,7 @@ public class NpcAiMod implements ModInitializer {
             lastCerebellumDigest = digest;
 
             SyncCerebellumSettingsPacket sync = new SyncCerebellumSettingsPacket(
-                CerebellumStorage.getSettings(), buildCerebellumLeaderboard(server));
+                CerebellumStorage.getSettings(), buildCerebellumLeaderboard(server), buildBeCerebellumed(server));
             for (ServerPlayer p : server.getPlayerList().getPlayers()) {
                 ServerPlayNetworking.send(p, sync);
             }
@@ -329,6 +363,8 @@ public class NpcAiMod implements ModInitializer {
         PayloadTypeRegistry.playC2S().register(RequestQuestionnairesPacket.TYPE, RequestQuestionnairesPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(HideQuestionnairePacket.TYPE, HideQuestionnairePacket.CODEC);
         PayloadTypeRegistry.playC2S().register(SaveCompensationRulesPacket.TYPE, SaveCompensationRulesPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(SaveCompensationSettingsPacket.TYPE, SaveCompensationSettingsPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(SendCompensationPacket.TYPE, SendCompensationPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(SaveCerebellumSettingsPacket.TYPE, SaveCerebellumSettingsPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(SaveContributionRewardsPacket.TYPE, SaveContributionRewardsPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(DeleteNpcPacket.TYPE, DeleteNpcPacket.CODEC);
@@ -354,6 +390,7 @@ public class NpcAiMod implements ModInitializer {
         PayloadTypeRegistry.playS2C().register(SyncMailsPacket.TYPE, SyncMailsPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(SyncMailBindingPacket.TYPE, SyncMailBindingPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(SyncCompensationRulesPacket.TYPE, SyncCompensationRulesPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(SyncCompensationSettingsPacket.TYPE, SyncCompensationSettingsPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(SyncCerebellumSettingsPacket.TYPE, SyncCerebellumSettingsPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(SyncContributionRewardsPacket.TYPE, SyncContributionRewardsPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(SyncAiConfigPacket.TYPE, SyncAiConfigPacket.CODEC);
@@ -786,6 +823,33 @@ public class NpcAiMod implements ModInitializer {
             });
         });
 
+        // 管理员保存被小脑补偿内容设置（四种身份卡张数+抽奖次数，管理端左侧自动保存）
+        ServerPlayNetworking.registerGlobalReceiver(SaveCompensationSettingsPacket.TYPE, (payload, context) -> {
+            context.server().execute(() -> {
+                CompensationSettingsStore.setSettings(payload.settings());
+                SyncCompensationSettingsPacket sync = new SyncCompensationSettingsPacket(CompensationSettingsStore.getSettings());
+                for (ServerPlayer p : context.server().getPlayerList().getPlayers()) {
+                    ServerPlayNetworking.send(p, sync);
+                }
+            });
+        });
+
+        // 管理员对被小脑玩家补发补偿（在线立即发放，离线排队上线补发）
+        ServerPlayNetworking.registerGlobalReceiver(SendCompensationPacket.TYPE, (payload, context) -> {
+            context.server().execute(() -> {
+                if (payload.beCount() < 1) {
+                    context.player().sendSystemMessage(Component.literal("§c被脑次数无效"));
+                    return;
+                }
+                CompensationSendResult r = sendCompensation(context.server(), payload.playerUuid(), payload.beCount());
+                if (r.ok()) {
+                    context.player().sendSystemMessage(Component.literal("§a已向 " + r.name() + " " + r.message()));
+                } else {
+                    context.player().sendSystemMessage(Component.literal("§c" + r.message()));
+                }
+            });
+        });
+
         // 玩家提交投稿
         ServerPlayNetworking.registerGlobalReceiver(SubmitContributionPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
@@ -1132,7 +1196,7 @@ public class NpcAiMod implements ModInitializer {
                     payload.settings().isParanoidEnabled(), payload.settings().isHoarseEnabled(),
                     payload.settings().getRequiredDeaths());
                 SyncCerebellumSettingsPacket sync = new SyncCerebellumSettingsPacket(
-                    CerebellumStorage.getSettings(), buildCerebellumLeaderboard(context.server()));
+                    CerebellumStorage.getSettings(), buildCerebellumLeaderboard(context.server()), buildBeCerebellumed(context.server()));
                 for (ServerPlayer p : context.server().getPlayerList().getPlayers()) {
                     ServerPlayNetworking.send(p, sync);
                 }
@@ -1474,6 +1538,40 @@ public class NpcAiMod implements ModInitializer {
         }
     }
 
+    /** 被小脑补偿发放结果（游戏内管理端与网站端 webbridge compensation.send 共用） */
+    public record CompensationSendResult(boolean ok, boolean queued, String name, String message) {}
+
+    /**
+     * 发放被小脑补偿：在线 → 立即邮箱发放；离线 → 挂起待发队列（上线 JOIN 自动补发）。
+     * 邮箱标题"被小脑补偿！"，内容"由于您被小脑&lt;次数&gt;次，特此补偿以下奖励。领取期限为永久。"，
+     * expiresAt=0（永久有效）。补偿内容全 0 时拒绝（ok=false）。
+     */
+    public static CompensationSendResult sendCompensation(MinecraftServer server, UUID targetUuid, int beCount) {
+        CompensationSettings s = CompensationSettingsStore.getSettings();
+        if (s.isEmpty()) {
+            return new CompensationSendResult(false, false, "", "补偿内容未设置（身份卡/抽奖次数都为0），请先填写补偿内容");
+        }
+        ServerPlayer target = server.getPlayerList().getPlayer(targetUuid);
+        if (target != null) {
+            deliverCompensationMail(target, beCount, s.toCardsArray(), s.getLottery());
+            return new CompensationSendResult(true, false, target.getName().getString(), "发放被小脑补偿邮件（被脑" + beCount + "次）");
+        }
+        String name = CerebellumStorage.getBeCerebellumedName(targetUuid);
+        if (name == null) name = targetUuid.toString().substring(0, 8);
+        CompensationSettingsStore.addPending(new CompensationPending(targetUuid, name, beCount, s.toCardsArray(), s.getLottery()));
+        return new CompensationSendResult(true, true, name, "不在线，补偿已排队，上线后自动发放");
+    }
+
+    private static void deliverCompensationMail(ServerPlayer target, int beCount, int[] cards, int lottery) {
+        try {
+            MailBridge.sendMail(target, "系统", "被小脑补偿！",
+                "由于您被小脑" + beCount + "次，特此补偿以下奖励。领取期限为永久。",
+                0, cards, lottery);
+        } catch (Throwable e) {
+            NpcAiMod.LOGGER.error("Failed to deliver compensation mail to {}", target.getName().getString(), e);
+        }
+    }
+
     /** 确保小脑榜计分板存在（服务器启动时创建，无需等死亡事件） */
     private static void ensureCerebellumObjectives(MinecraftServer server) {
         try {
@@ -1712,7 +1810,8 @@ public class NpcAiMod implements ModInitializer {
                     uuid, name,
                     currentScores.getOrDefault(name, 0),
                     punishScores.getOrDefault(name, 0),
-                    CerebellumStorage.getPendingCount(uuid)));
+                    CerebellumStorage.getPendingCount(uuid),
+                    CerebellumStorage.getCurrentRequired(uuid, CerebellumStorage.getSettings().getRequiredDeaths())));
             }
             entries.sort((a, b) -> {
                 int cmp = Integer.compare(b.punishmentCount(), a.punishmentCount());
@@ -1722,6 +1821,31 @@ public class NpcAiMod implements ModInitializer {
             return entries;
         } catch (Exception e) {
             LOGGER.error("Failed to build cerebellum leaderboard", e);
+            return new ArrayList<>();
+        }
+    }
+
+    /**
+     * 构建被小脑统计（被脑次数降序，最多 30 条）：
+     * 可怜之人方块（最可怜/次可怜/也可怜，取前 3）与补偿表单（最多 30 人）共用此数据。
+     */
+    private static List<SyncCerebellumSettingsPacket.BeCerebellumedEntry> buildBeCerebellumed(MinecraftServer server) {
+        try {
+            List<SyncCerebellumSettingsPacket.BeCerebellumedEntry> list = new ArrayList<>();
+            for (Map.Entry<UUID, Integer> e : CerebellumStorage.getAllBeCerebellumedCounts().entrySet()) {
+                UUID uuid = e.getKey();
+                String name = CerebellumStorage.getBeCerebellumedName(uuid);
+                if (name == null) {
+                    ServerPlayer sp = server.getPlayerList().getPlayer(uuid);
+                    if (sp != null) name = sp.getName().getString();
+                }
+                if (name == null) continue; // 无名字记录（旧数据）跳过
+                list.add(new SyncCerebellumSettingsPacket.BeCerebellumedEntry(uuid, name, e.getValue()));
+            }
+            list.sort((a, b) -> Integer.compare(b.count(), a.count()));
+            return list.size() > 30 ? new ArrayList<>(list.subList(0, 30)) : list;
+        } catch (Exception e) {
+            LOGGER.error("Failed to build be-cerebellumed stats", e);
             return new ArrayList<>();
         }
     }
@@ -1742,7 +1866,8 @@ public class NpcAiMod implements ModInitializer {
             data.getRoamX(), data.getRoamY(), data.getRoamZ(), data.getRoamRadius()
         ));
         ServerPlayNetworking.send(player, new SyncCompensationRulesPacket(CompensationStorage.getAll()));
+        ServerPlayNetworking.send(player, new SyncCompensationSettingsPacket(CompensationSettingsStore.getSettings()));
         ServerPlayNetworking.send(player, new SyncCerebellumSettingsPacket(
-            CerebellumStorage.getSettings(), buildCerebellumLeaderboard(player.getServer())));
+            CerebellumStorage.getSettings(), buildCerebellumLeaderboard(player.getServer()), buildBeCerebellumed(player.getServer())));
     }
 }

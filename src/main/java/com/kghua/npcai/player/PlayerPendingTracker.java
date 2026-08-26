@@ -37,8 +37,8 @@ public class PlayerPendingTracker {
     //  in-memory counters for the current game
     private static final Set<UUID> XIAONAO_PENDING = ConcurrentHashMap.newKeySet();
     private static final Map<UUID, Deque<Long>> XIAONAO_RECORDS = new ConcurrentHashMap<>();
-    //  错杀好人最近一次被误杀的好人（killer UUID → 被误杀者名；shot_innocent 处死紧随事件之后，供明细补 victimName）
-    private static final Map<UUID, String> XIAONAO_LAST_VICTIM = new ConcurrentHashMap<>();
+    //  错杀好人最近一次被误杀的好人（killer UUID → 被误杀者 UUID；shot_innocent 处死紧随事件之后，供明细补被小脑玩家）
+    private static final Map<UUID, UUID> XIAONAO_LAST_VICTIM = new ConcurrentHashMap<>();
 
     private static boolean loaded = false;
 
@@ -47,8 +47,8 @@ public class PlayerPendingTracker {
             if (!isInnocent) return;
             // 六十秒模式已随新版基座移除（旧版在此判断不记小脑，此处不再需要）
 
-            // 记录被误杀的好人：SRE 处死误杀者（shot_innocent）的死亡事件不带受害者，这里先记下
-            XIAONAO_LAST_VICTIM.put(killer.getUUID(), victim.getName().getString());
+            // 记录被误杀的好人 UUID：SRE 处死误杀者（shot_innocent）的死亡事件不带受害者，这里先记下
+            XIAONAO_LAST_VICTIM.put(killer.getUUID(), victim.getUUID());
 
             long now = System.currentTimeMillis();
             UUID uuid = killer.getUUID();
@@ -131,8 +131,8 @@ public class PlayerPendingTracker {
         XIAONAO_RECORDS.remove(uuid);
     }
 
-    /** 取走错杀好人最近一次被误杀的好人名字（取出即删，供 shot_innocent 处死事件补明细） */
-    public static String takeLastXiaoNaoVictim(UUID killerUuid) {
+    /** 取走错杀好人最近一次被误杀的好人 UUID（取出即删，供 shot_innocent 处死事件补被小脑玩家） */
+    public static UUID takeLastXiaoNaoVictim(UUID killerUuid) {
         return killerUuid == null ? null : XIAONAO_LAST_VICTIM.remove(killerUuid);
     }
 

@@ -1,11 +1,21 @@
 package com.cowboymod;
 
+import com.cowboymod.actor.ActorHandler;
+import com.cowboymod.actor.ActorRole;
+import com.cowboymod.actor.EmperorRole;
+import com.cowboymod.actor.item.ActorItems;
+import com.cowboymod.actor.network.ActorAudiencePayload;
+import com.cowboymod.actor.network.ActorDisguisePayload;
+import com.cowboymod.actor.network.ActorKillerDisguisePayload;
 import com.cowboymod.entity.CowboyPuppetEntity;
 import com.cowboymod.network.CowboyDuelPacket;
 import com.cowboymod.network.SkinIconUploadPacket;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
+import io.wifi.starrailexpress.game.GameConstants;
 import net.fabricmc.api.ModInitializer;
+import org.agmas.noellesroles.role.ModRoles;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
@@ -21,7 +31,7 @@ public class CowboyMod implements ModInitializer {
     public static final ResourceLocation COWBOY_ROLE_ID = ResourceLocation.fromNamespaceAndPath(MOD_ID, "western_cowboy");
     public static final ResourceLocation KILLER_DUELIST_ID = ResourceLocation.fromNamespaceAndPath(MOD_ID, "killer_duelist");
     public static final ResourceLocation NEUTRAL_DUELIST_ID = ResourceLocation.fromNamespaceAndPath(MOD_ID, "neutral_duelist");
-    public static SRERole WESTERN_COWBOY, KILLER_DUELIST, NEUTRAL_DUELIST;
+    public static SRERole WESTERN_COWBOY, KILLER_DUELIST, NEUTRAL_DUELIST, ACTOR, EMPEROR;
 
     public static final EntityType<CowboyPuppetEntity> COWBOY_PUPPET =
         EntityType.Builder.of(CowboyPuppetEntity::new, MobCategory.MISC)
@@ -30,6 +40,10 @@ public class CowboyMod implements ModInitializer {
     @Override
     public void onInitialize() {
         LOGGER.info("Western Cowboy Addon initializing...");
+        // 破法立场效果（牛仔对决中施加，显示名「破法立场」；禁背包/禁技能由 SRE 原生效果承担）
+        Registry.register(BuiltInRegistries.MOB_EFFECT,
+                ResourceLocation.fromNamespaceAndPath(MOD_ID, "spellbreak_stance"),
+                new SpellBreakStanceEffect());
         Registry.register(BuiltInRegistries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cowboy_puppet"), COWBOY_PUPPET);
         FabricDefaultAttributeRegistry.register(COWBOY_PUPPET, CowboyPuppetEntity.createLivingAttributes());
         CowboyDuelPacket.register();
@@ -54,6 +68,30 @@ public class CowboyMod implements ModInitializer {
         NEUTRAL_DUELIST = new WesternCowboyRole(NEUTRAL_DUELIST_ID, 0xFF_888888, false, false, SRERole.MoodType.NONE, -1, false)
             .setDefaultMax(0).setDefaultEnableChance(0).setDefaultEnableNeededPlayerCount(0).setCanBeRandomedByOtherRoles(false);
         TMMRoles.registerRole(NEUTRAL_DUELIST);
+
+        // Actor role（演员，独赢中立）：状态机 + 伪装 S2C
+        ACTOR = TMMRoles.registerRole(new ActorRole());
+        // Emperor role（影帝，独赢中立，紫色）：有演员的对局 10% 概率生成，被演员直接绑定为观众
+        EMPEROR = TMMRoles.registerRole(new EmperorRole());
+        // 演员相关角色：变形者 + 影帝（单向 addRelatedRole，只在演员的角色介绍页「相关角色」分组渲染）
+        // 注：变形者 = ModRoles.MORPHLING（noellesroles:morphling，中文名见其 lang；SKINCRAWLER 是「窃皮者」，勿混淆）
+        ACTOR.addRelatedRole(ModRoles.MORPHLING, EMPEROR);
+        ActorHandler.register();
+        PayloadTypeRegistry.playS2C().register(ActorDisguisePayload.TYPE, ActorDisguisePayload.CODEC);
+
+        // 演员专属武器：玩具枪 / 道具小刀（独立冷却 10s / 20s）。
+        // SRE 冷却按物品查表，必须注册新物品并写入 ITEM_COOLDOWNS
+        // （SRE 的 GameConstants.init 在 mod 初始化期先执行，这里 put 不会被清；开局再补一次防配置重载）
+        ActorItems.register();
+        GameConstants.ITEM_COOLDOWNS.put(ActorItems.ACTOR_REVOLVER, 200); // 10s
+        GameConstants.ITEM_COOLDOWNS.put(ActorItems.ACTOR_KNIFE, 400);    // 20s
+
+        // 观众身份同步（S2C，仅发给演员本人）：右下角 HUD + 灰色高亮
+        PayloadTypeRegistry.playS2C().register(ActorAudiencePayload.TYPE, ActorAudiencePayload.CODEC);
+        // 杀手伪装身份同步（S2C，全员广播）：观众是杀手方时演员的伪装身份
+        PayloadTypeRegistry.playS2C().register(ActorKillerDisguisePayload.TYPE, ActorKillerDisguisePayload.CODEC);
+        // 自家 /cowboy forcerole：修复 SRE 原版 /forceRole 对 western_cowboy:actor 的多重身份 bug
+        com.cowboymod.command.CowboyForceRoleCommand.register();
 
         // Register empty shop entries for duelist roles
         try {
@@ -82,6 +120,15 @@ public class CowboyMod implements ModInitializer {
                 if (comp.isInArena() && comp.isDuelParticipant(shooter.getUUID()))
                     return io.wifi.starrailexpress.util.TrueFalseResult.FALSE;
             }
+            return io.wifi.starrailexpress.util.TrueFalseResult.PASS;
+        });
+
+        // 演员的玩具枪 / 巡警手枪：击杀别的玩家不掉落（死亡时仍正常掉落）
+        io.wifi.starrailexpress.event.AllowShootRevolverDrop.EVENT.register((shooter, target) -> {
+            if (ActorHandler.isActor(shooter)
+                    && (shooter.getMainHandItem().is(ActorItems.ACTOR_REVOLVER)
+                        || shooter.getMainHandItem().is(org.agmas.noellesroles.init.ModItems.PATROLLER_REVOLVER)))
+                return io.wifi.starrailexpress.util.TrueFalseResult.FALSE;
             return io.wifi.starrailexpress.util.TrueFalseResult.PASS;
         });
 

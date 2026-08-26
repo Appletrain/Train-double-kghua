@@ -3,6 +3,7 @@ package com.kghua.npcai.client.renderer;
 import com.kghua.npcai.block.CerebellumBoardBlock;
 import com.kghua.npcai.block.CerebellumBoardBlockEntity;
 import com.kghua.npcai.client.ClientCache;
+import com.kghua.npcai.data.CerebellumSettings;
 import com.kghua.npcai.network.SyncCerebellumSettingsPacket;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
@@ -23,7 +24,9 @@ import java.util.List;
 
 /**
  * 小脑榜方块渲染器（固定尺寸版）。
- * - 方块自带尺寸：3×4 / 5×7 / 7×9 / 9×9，无需拼接检测
+ * - 方块自带尺寸：3×4 / 5×7 / 7×9 / 9×9 / 7×7，无需拼接检测
+ * - 可怜之人系列（5×2）：标题 + 被脑 top1/top2/top3 单行（"<玩家id>  被脑<N>次"）
+ * - 递进模式：列头"小脑次数"（不带阈值），每人显示"当前次数（当前所需次数次）"
  * - 字号由方块宽度约束决定（保持可读大小），数据行数按此字号从顶部向下排满整块方块高度
  * - 显示区域整体平移：向方块方向移动一格 + 向下移动一格（标题位于最顶格方块，整块区域一起移动，行数不变不截断）
  * - 标题在区域最顶端，往下表头+数据行，水平居中左右对称
@@ -41,9 +44,6 @@ public class CerebellumBoardRenderer implements BlockEntityRenderer<CerebellumBo
     @Override
     public void render(CerebellumBoardBlockEntity be, float tickDelta, PoseStack poseStack,
                        MultiBufferSource bufferSource, int light, int overlay) {
-        List<SyncCerebellumSettingsPacket.CerebellumEntry> data = ClientCache.getCerebellumLeaderboard();
-        if (data.isEmpty()) return;
-
         BlockState state = be.getBlockState();
         Block block = state.getBlock();
         if (!(block instanceof CerebellumBoardBlock boardBlock)) return;
@@ -51,49 +51,79 @@ public class CerebellumBoardRenderer implements BlockEntityRenderer<CerebellumBo
 
         int width = boardBlock.width;
         int height = boardBlock.height;
+        String title = boardBlock.title;
+        // 可怜之人系列（标题非"小脑榜"）：显示被脑 top1/top2/top3 单行
+        boolean pityBoard = !"小脑榜".equals(title);
 
         Font font = Minecraft.getInstance().font;
-        int requiredDeaths = ClientCache.getCerebellumSettings().getRequiredDeaths();
+        CerebellumSettings settings = ClientCache.getCerebellumSettings();
+        boolean progressive = settings.isProgressiveEnabled();
+        int maxRequired = settings.getRequiredDeaths();
 
-        // 列宽估算：取前 30 行数据（避免大榜每帧计算全部行）
-        List<SyncCerebellumSettingsPacket.CerebellumEntry> colSample = data.size() > 30
-            ? data.subList(0, 30) : data;
-        int[] colW = new int[4];
-        colW[0] = font.width("序号");
-        colW[1] = font.width("玩家");
-        colW[2] = font.width("小脑次数(" + requiredDeaths + "次)");
-        colW[3] = font.width("惩罚次数");
-        for (SyncCerebellumSettingsPacket.CerebellumEntry e : colSample) {
-            int w1 = font.width(String.valueOf(e.currentCount()));
-            if (w1 > colW[0]) colW[0] = w1;
-            int w2 = font.width(e.playerName());
-            if (w2 > colW[1]) colW[1] = w2;
-            int w3 = font.width(String.valueOf(e.punishmentCount()));
-            if (w3 > colW[2]) colW[2] = w3;
-            int w4 = font.width(String.valueOf(e.pendingCount()));
-            if (w4 > colW[3]) colW[3] = w4;
+        // —— 数据与列宽 ——
+        int[] colW;
+        List<String[]> rows;
+        if (pityBoard) {
+            // 被脑次数 top1/top2/top3（由方块标题决定名次）
+            int rank = switch (title) {
+                case "最可怜之人" -> 1;
+                case "次可怜之人" -> 2;
+                default -> 3;
+            };
+            List<SyncCerebellumSettingsPacket.BeCerebellumedEntry> pity = ClientCache.getBeCerebellumed();
+            SyncCerebellumSettingsPacket.BeCerebellumedEntry entry = pity.size() >= rank ? pity.get(rank - 1) : null;
+            String line = entry != null ? entry.playerName() + "  被脑" + entry.count() + "次" : "暂无记录";
+            colW = new int[]{font.width(line)};
+            rows = new ArrayList<>();
+            rows.add(new String[]{line});
+        } else {
+            List<SyncCerebellumSettingsPacket.CerebellumEntry> data = ClientCache.getCerebellumLeaderboard();
+            if (data.isEmpty()) return;
+
+            // 列宽估算：取前 30 行数据（避免大榜每帧计算全部行）
+            List<SyncCerebellumSettingsPacket.CerebellumEntry> colSample = data.size() > 30
+                ? data.subList(0, 30) : data;
+            String headCurrent = progressive ? "小脑次数" : "小脑次数(" + maxRequired + "次)";
+            colW = new int[4];
+            colW[0] = font.width("序号");
+            colW[1] = font.width("玩家");
+            colW[2] = font.width(headCurrent);
+            colW[3] = font.width("惩罚次数");
+            for (SyncCerebellumSettingsPacket.CerebellumEntry e : colSample) {
+                int w1 = font.width(String.valueOf(e.currentCount()));
+                if (w1 > colW[0]) colW[0] = w1;
+                int w2 = font.width(e.playerName());
+                if (w2 > colW[1]) colW[1] = w2;
+                String currentCell = progressive
+                    ? e.currentCount() + "(" + e.currentRequired() + "次)"
+                    : String.valueOf(e.currentCount());
+                int w3 = font.width(currentCell);
+                if (w3 > colW[2]) colW[2] = w3;
+                int w4 = font.width(String.valueOf(e.punishmentCount()));
+                if (w4 > colW[3]) colW[3] = w4;
+            }
+            int dataRows = computeDataRows(width, height, colW, 4);
+            List<SyncCerebellumSettingsPacket.CerebellumEntry> top = data.size() > dataRows
+                ? data.subList(0, dataRows) : data;
+
+            rows = new ArrayList<>();
+            rows.add(new String[]{"序号", "玩家", headCurrent, "惩罚次数"});
+            for (int i = 0; i < top.size(); i++) {
+                SyncCerebellumSettingsPacket.CerebellumEntry e = top.get(i);
+                String currentCell = progressive
+                    ? e.currentCount() + "(" + e.currentRequired() + "次)"
+                    : String.valueOf(e.currentCount());
+                rows.add(new String[]{String.valueOf(i + 1), e.playerName(), currentCell, String.valueOf(e.punishmentCount())});
+            }
         }
+
         int pad = 8;
-        float totalW = colW[0] + colW[1] + colW[2] + colW[3] + pad * 5;
+        int nCols = colW.length;
+        float totalW = pad * (nCols + 1);
+        for (int w : colW) totalW += w;
 
         // 字号由宽度约束决定（保持当前大小，不随高度压缩）
         float scale = width / totalW;
-
-        // 数据行数：按此字号（行高 = scale×LINE_H）从顶部向下排满整块方块高度
-        // 总像素高度 = 标题上移5 + 标题10 + 间隔2 + 行数×10 → 世界格 = scale × (17 + totalLines×10) ≤ height
-        int totalLines = Math.max(3, (int) Math.floor((height / scale - 17) / LINE_H));
-        int dataRows = totalLines - 2;
-
-        List<SyncCerebellumSettingsPacket.CerebellumEntry> top = data.size() > dataRows
-            ? data.subList(0, dataRows) : data;
-
-        // 表格数据
-        List<String[]> rows = new ArrayList<>();
-        rows.add(new String[]{"序号", "玩家", "小脑次数(" + requiredDeaths + "次)", "惩罚次数"});
-        for (int i = 0; i < top.size(); i++) {
-            SyncCerebellumSettingsPacket.CerebellumEntry e = top.get(i);
-            rows.add(new String[]{String.valueOf(i + 1), e.playerName(), String.valueOf(e.currentCount()), String.valueOf(e.punishmentCount())});
-        }
 
         poseStack.pushPose();
         // 主方块中心
@@ -113,7 +143,6 @@ public class CerebellumBoardRenderer implements BlockEntityRenderer<CerebellumBo
         float topPx = -0.5f / scale;
 
         // 标题：区域最顶端下移3像素，水平居中（金色，大一号）
-        String title = "小脑榜";
         float titleY = topPx + 5;
         float titleScale = 1.15f; // 标题调大一号
         Matrix4f titleMatrix = new Matrix4f(matrix)
@@ -136,11 +165,11 @@ public class CerebellumBoardRenderer implements BlockEntityRenderer<CerebellumBo
             .translate(0, -headerCy, 0);
         for (int r = 0; r < rows.size(); r++) {
             String[] row = rows.get(r);
-            int color = r == 0 ? 0xFFFFFF00 : 0xFFFFFFFF;
-            boolean isHeader = r == 0;
+            boolean isHeader = r == 0 && !pityBoard; // 可怜之人方块无表头
+            int color = isHeader ? 0xFFFFFF00 : 0xFFFFFFFF;
             float x = -totalW / 2.0f;
             float y = startY + r * LINE_H;
-            for (int c = 0; c < 4; c++) {
+            for (int c = 0; c < nCols; c++) {
                 String cell = row[c];
                 int cellW = font.width(cell);
                 float cellX = x + (colW[c] - cellW) / 2.0f + pad;
@@ -163,6 +192,19 @@ public class CerebellumBoardRenderer implements BlockEntityRenderer<CerebellumBo
         }
 
         poseStack.popPose();
+    }
+
+    /**
+     * 数据行数：按此字号（行高 = scale×LINE_H）从顶部向下排满整块方块高度。
+     * 总像素高度 = 标题上移5 + 标题10 + 间隔2 + 行数×10 → 世界格 = scale × (17 + totalLines×10) ≤ height
+     */
+    private static int computeDataRows(int width, int height, int[] colW, int nCols) {
+        int pad = 8;
+        float totalW = pad * (nCols + 1);
+        for (int w : colW) totalW += w;
+        float scale = width / totalW;
+        int totalLines = Math.max(3, (int) Math.floor((height / scale - 17) / LINE_H));
+        return totalLines - 2;
     }
 
     @Override

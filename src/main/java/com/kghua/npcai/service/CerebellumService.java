@@ -38,6 +38,7 @@ public final class CerebellumService {
             o.addProperty("current", e.current);
             o.addProperty("punish", e.punish);
             o.addProperty("pending", e.pending);
+            o.addProperty("currentRequired", e.currentRequired);
             arr.add(o);
         }
         return arr;
@@ -82,15 +83,19 @@ public final class CerebellumService {
     }
 
     private static String exportBoardMarkdown(MinecraftServer server) {
-        int requiredDeaths = CerebellumStorage.getSettings().getRequiredDeaths();
+        boolean progressive = CerebellumStorage.getSettings().isProgressiveEnabled();
+        String headCurrent = progressive ? "小脑次数" : "小脑次数(" + CerebellumStorage.getSettings().getRequiredDeaths() + "次)";
         StringBuilder sb = new StringBuilder();
-        sb.append("# 小脑榜\n\n");
-        sb.append("| 序号 | 玩家 | 小脑次数(").append(requiredDeaths).append("次) | 惩罚次数 | 待执行 |\n");
+        sb.append("# 小脑榜").append(progressive ? "（递进模式）" : "").append("\n\n");
+        sb.append("| 序号 | 玩家 | ").append(headCurrent).append(" | 惩罚次数 | 待执行 |\n");
         sb.append("|---|---|---|---|---|\n");
         int idx = 1;
         for (CerebellumEntry e : entries(server)) {
+            String cellCurrent = progressive
+                ? e.current + "（" + e.currentRequired + "次）"
+                : String.valueOf(e.current);
             sb.append("| ").append(idx++).append(" | ").append(e.name)
-                .append(" | ").append(e.current)
+                .append(" | ").append(cellCurrent)
                 .append(" | ").append(e.punish)
                 .append(" | ").append(e.pending).append(" |\n");
         }
@@ -151,7 +156,8 @@ public final class CerebellumService {
                 result.add(new CerebellumEntry(name, uuid,
                     currentScores.getOrDefault(name, 0),
                     punishScores.getOrDefault(name, 0),
-                    CerebellumStorage.getPendingCount(uuid)));
+                    CerebellumStorage.getPendingCount(uuid),
+                    CerebellumStorage.getCurrentRequired(uuid, CerebellumStorage.getSettings().getRequiredDeaths())));
             }
             result.sort((a, b) -> {
                 int cmp = Integer.compare(b.punish, a.punish);
@@ -164,5 +170,5 @@ public final class CerebellumService {
         return result;
     }
 
-    private record CerebellumEntry(String name, UUID uuid, int current, int punish, int pending) {}
+    private record CerebellumEntry(String name, UUID uuid, int current, int punish, int pending, int currentRequired) {}
 }

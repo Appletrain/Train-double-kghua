@@ -10,7 +10,6 @@ import com.kghua.npcai.player.PlayerPendingTracker;
 import com.mojang.authlib.GameProfile;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -52,19 +51,20 @@ public class CustomerServiceNpcEntity extends LivingEntity {
 
     private static final double FOLLOW_STOP_DISTANCE = 1.5;
     private static final double FOLLOW_SPEED = 0.15;
-    private static final double RANDOM_WALK_SPEED = 0.12;
     private static final float HEAD_TURN_SPEED = 5.0f;
     private static final float BODY_TURN_SPEED = 5.0f;
     private static final float PITCH_TURN_SPEED = 5.0f;
     private static final float MAX_HEAD_YAW = 90.0f;
     private static final float MOVE_ANGLE_THRESHOLD = 15.0f;
-    private static final int RANDOM_WALK_INTERVAL = 40;
+    /** 随机跟随：每 1 分钟（1200 tick ± 10s）随机切换一名玩家跟随 */
+    private static final int RANDOM_FOLLOW_INTERVAL = 1200;
     private static final int POSITION_SYNC_INTERVAL = 20;
 
     private GameProfile skinProfile;
     private ItemStack heldItemStack = ItemStack.EMPTY;
-    private BlockPos randomWalkTarget;
-    private int randomWalkCooldown;
+    /** 随机跟随模式：当前跟随的玩家 UUID（每 RANDOM_FOLLOW_INTERVAL tick 切换） */
+    private UUID randomFollowUuid = null;
+    private int randomFollowCooldown = 0;
     private int positionSyncCounter;
 
     public CustomerServiceNpcEntity(EntityType<? extends LivingEntity> type, Level world) {
@@ -151,7 +151,9 @@ public class CustomerServiceNpcEntity extends LivingEntity {
         NpcData.FollowMode mode = getFollowMode();
         switch (mode) {
             case FIXED -> setDeltaMovement(new Vec3(0, getDeltaMovement().y, 0));
-            case RANDOM_WALK -> tickRandomWalk();
+            // 随机移动已取消：RANDOM_WALK 与 RANDOM_FOLLOW 统一为「每 1 分钟随机切换一名玩家跟随」
+            case RANDOM_WALK -> tickRandomFollow();
+            case RANDOM_FOLLOW -> tickRandomFollow();
             case FOLLOW_RED_DOT -> tickFollowRedDot();
         }
         // 活动范围限制必须在移动逻辑之后：超出半径则强制朝中心走（覆盖所有移动模式）
@@ -179,24 +181,50 @@ public class CustomerServiceNpcEntity extends LivingEntity {
     }
 
     private void tickLook() {
-        if (getViewMode() != NpcData.ViewMode.FOLLOW_NEAREST_PLAYER) return;
-
-        Player target = findNearestPlayer(false);
-        if (target == null) return;
-
-        lookAt(target.getX(), target.getEyeY(), target.getZ(), true);
+        if (getViewMode() == NpcData.ViewMode.FOLLOW_NEAREST_PLAYER) {
+            Player target = findNearestPlayer(false);
+            if (target != null) {
+                lookAt(target.getX(), target.getEyeY(), target.getZ(), true);
+            }
+            return;
+        }
+        // 追随跟随玩家：看向当前跟随目标（随机跟随目标 / 红点目标）
+        if (getViewMode() == NpcData.ViewMode.FOLLOW_FOLLOW_TARGET) {
+            ServerPlayer target = resolveFollowTarget();
+            if (target != null) {
+                lookAt(target.getX(), target.getEyeY(), target.getZ(), true);
+            }
+        }
     }
 
-    private void tickFollowRedDot() {
-        ServerPlayer target = findPendingPlayer();
-        if (target == null) return;
+    /**
+     * 当前模式的跟随目标（用于「追随跟随玩家」视角）：
+     * 随机跟随 → randomFollowUuid 对应的存活玩家；追随红点 → 最近的红点玩家；其余 → null。
+     */
+    private ServerPlayer resolveFollowTarget() {
+        if (!(level() instanceof net.minecraft.server.level.ServerLevel serverLevel)) return null;
+        switch (getFollowMode()) {
+            case RANDOM_FOLLOW, RANDOM_WALK -> {
+                if (randomFollowUuid == null) return null;
+                ServerPlayer p = serverLevel.getServer().getPlayerList().getPlayer(randomFollowUuid);
+                return (p != null && p.isAlive() && !p.isSpectator()) ? p : null;
+            }
+            case FOLLOW_RED_DOT -> {
+                return findPendingPlayer();
+            }
+            default -> {
+                return null;
+            }
+        }
+    }
 
+    /** 朝目标玩家移动：先转向目标；未对准时不前进；贴近后停止（红点跟随与随机跟随共用） */
+    private void moveToward(ServerPlayer target) {
         double dx = target.getX() - getX();
         double dy = target.getY() - getY();
         double dz = target.getZ() - getZ();
         double distHoriz = Math.sqrt(dx * dx + dz * dz);
 
-        // 先转向目标；未对准时不前进
         boolean aligned = rotateBodyTowards(target.getX(), target.getZ(), BODY_TURN_SPEED);
         lookAt(target.getX(), target.getEyeY(), target.getZ(), false);
 
@@ -208,24 +236,45 @@ public class CustomerServiceNpcEntity extends LivingEntity {
         setDeltaMovement(motion);
     }
 
-    private void tickRandomWalk() {
-        if (randomWalkCooldown-- <= 0 || randomWalkTarget == null || blockPosition().equals(randomWalkTarget)) {
-            randomWalkTarget = findRandomWalkTarget();
-            randomWalkCooldown = RANDOM_WALK_INTERVAL + random.nextInt(20);
-        }
-
-        if (randomWalkTarget == null) {
+    private void tickFollowRedDot() {
+        ServerPlayer target = findPendingPlayer();
+        if (target == null) {
             setDeltaMovement(Vec3.ZERO);
             return;
         }
+        moveToward(target);
+    }
 
-        Vec3 targetCenter = Vec3.atBottomCenterOf(randomWalkTarget);
-        boolean aligned = rotateBodyTowards(targetCenter.x, targetCenter.z, BODY_TURN_SPEED);
-        if (aligned) {
-            setDeltaMovement(moveForward(RANDOM_WALK_SPEED));
-        } else {
-            setDeltaMovement(new Vec3(0, getDeltaMovement().y, 0));
+    /** 随机跟随：每 1 分钟随机切换一名存活玩家跟随（随机移动已取消） */
+    private void tickRandomFollow() {
+        if (randomFollowCooldown-- <= 0) {
+            randomFollowCooldown = RANDOM_FOLLOW_INTERVAL + random.nextInt(200); // 60s ± 10s
+            randomFollowUuid = pickRandomFollowTarget();
         }
+        if (randomFollowUuid == null) {
+            setDeltaMovement(Vec3.ZERO);
+            return;
+        }
+        if (!(level() instanceof net.minecraft.server.level.ServerLevel serverLevel)) return;
+        ServerPlayer target = serverLevel.getServer().getPlayerList().getPlayer(randomFollowUuid);
+        if (target == null || !target.isAlive() || target.isSpectator()) {
+            randomFollowUuid = null;
+            setDeltaMovement(Vec3.ZERO);
+            return;
+        }
+        moveToward(target);
+    }
+
+    /** 随机挑选一名存活（非旁观）玩家作为跟随目标；无人可选返回 null */
+    private UUID pickRandomFollowTarget() {
+        if (!(level() instanceof net.minecraft.server.level.ServerLevel serverLevel)) return null;
+        java.util.List<ServerPlayer> candidates = new java.util.ArrayList<>();
+        for (ServerPlayer p : serverLevel.players()) {
+            if (!p.isAlive() || p.isSpectator()) continue;
+            candidates.add(p);
+        }
+        if (candidates.isEmpty()) return null;
+        return candidates.get(random.nextInt(candidates.size())).getUUID();
     }
 
     private void lookAt(double targetX, double targetY, double targetZ, boolean rotateBody) {
@@ -327,32 +376,6 @@ public class CustomerServiceNpcEntity extends LivingEntity {
             }
         }
         return target;
-    }
-
-    private BlockPos findRandomWalkTarget() {
-        BlockPos pos = blockPosition();
-        NpcData data = NpcDataManager.get(getUUID());
-        for (int i = 0; i < 10; i++) {
-            int dx = random.nextInt(10) - 5;
-            int dz = random.nextInt(10) - 5;
-            BlockPos candidate = pos.offset(dx, 0, dz);
-            // 活动范围限制
-            if (data.hasRoamLimit()) {
-                double cdx = candidate.getX() - data.getRoamX();
-                double cdz = candidate.getZ() - data.getRoamZ();
-                if (Math.sqrt(cdx * cdx + cdz * cdz) > data.getRoamRadius()) continue;
-            }
-            // 寻找可站立位置
-            if (level().getBlockState(candidate).isAir() && level().getBlockState(candidate.below()).isSolidRender(level(), candidate.below())) {
-                return candidate;
-            }
-            // 尝试向上找一格
-            BlockPos up = candidate.above();
-            if (level().getBlockState(up).isAir() && level().getBlockState(candidate).isSolidRender(level(), candidate)) {
-                return up;
-            }
-        }
-        return pos;
     }
 
     private float rotateTowards(float current, float target, float maxDelta) {

@@ -2,6 +2,7 @@ package com.kghua.npcai.client;
 
 import com.kghua.npcai.data.CerebellumSettings;
 import com.kghua.npcai.data.CompensationRule;
+import com.kghua.npcai.data.CompensationSettings;
 import com.kghua.npcai.data.ContributionRewardSettings;
 
 import java.util.ArrayList;
@@ -110,5 +111,25 @@ public class ClientCache {
 
     public static void setCerebellumLeaderboard(List<com.kghua.npcai.network.SyncCerebellumSettingsPacket.CerebellumEntry> lb) {
         cerebellumLeaderboard = lb;
+    }
+
+    private static List<com.kghua.npcai.network.SyncCerebellumSettingsPacket.BeCerebellumedEntry> beCerebellumed = new ArrayList<>();
+
+    public static List<com.kghua.npcai.network.SyncCerebellumSettingsPacket.BeCerebellumedEntry> getBeCerebellumed() {
+        return beCerebellumed;
+    }
+
+    public static void setBeCerebellumed(List<com.kghua.npcai.network.SyncCerebellumSettingsPacket.BeCerebellumedEntry> list) {
+        beCerebellumed = list;
+    }
+
+    private static CompensationSettings compensationSettings = new CompensationSettings();
+
+    public static CompensationSettings getCompensationSettings() {
+        return compensationSettings;
+    }
+
+    public static void setCompensationSettings(CompensationSettings settings) {
+        compensationSettings = settings;
     }
 }

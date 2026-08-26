@@ -16,6 +16,9 @@ public class CerebellumSettings {
     private boolean killerTeamKillNoGrenadeEnabled = false;
     private boolean killerTeamKillGrenadeOnlyEnabled = false;
     private int requiredDeaths = 1;
+    /** 递进模式：惩罚所需次数在受惩罚后递减 1（最低 1，requiredDeaths 为最大值）；连续 recoveryRounds 局没小脑则恢复上一级 */
+    private boolean progressiveEnabled = false;
+    private int recoveryRounds = 3;
 
     // 惩罚修饰符开关（6个勾选框）
     private boolean cursedEnabled = false;
@@ -62,6 +65,22 @@ public class CerebellumSettings {
 
     public void setRequiredDeaths(int requiredDeaths) {
         this.requiredDeaths = Math.max(1, requiredDeaths);
+    }
+
+    public boolean isProgressiveEnabled() {
+        return progressiveEnabled;
+    }
+
+    public void setProgressiveEnabled(boolean enabled) {
+        this.progressiveEnabled = enabled;
+    }
+
+    public int getRecoveryRounds() {
+        return recoveryRounds;
+    }
+
+    public void setRecoveryRounds(int rounds) {
+        this.recoveryRounds = Math.max(1, rounds);
     }
 
     public boolean isCursedEnabled() {
@@ -118,6 +137,8 @@ public class CerebellumSettings {
         obj.addProperty("killerTeamKillNoGrenadeEnabled", killerTeamKillNoGrenadeEnabled);
         obj.addProperty("killerTeamKillGrenadeOnlyEnabled", killerTeamKillGrenadeOnlyEnabled);
         obj.addProperty("requiredDeaths", requiredDeaths);
+        obj.addProperty("progressiveEnabled", progressiveEnabled);
+        obj.addProperty("recoveryRounds", recoveryRounds);
         obj.addProperty("cursedEnabled", cursedEnabled);
         obj.addProperty("tallEnabled", tallEnabled);
         obj.addProperty("hemophobiaEnabled", hemophobiaEnabled);
@@ -150,6 +171,8 @@ public class CerebellumSettings {
             settings.killerTeamKillGrenadeOnlyEnabled = obj.get("killerTeamKillGrenadeOnlyEnabled").getAsBoolean();
         }
         settings.requiredDeaths = obj.has("requiredDeaths") ? obj.get("requiredDeaths").getAsInt() : 1;
+        settings.progressiveEnabled = obj.has("progressiveEnabled") && obj.get("progressiveEnabled").getAsBoolean();
+        settings.recoveryRounds = obj.has("recoveryRounds") ? Math.max(1, obj.get("recoveryRounds").getAsInt()) : 3;
         if (obj.has("cursedEnabled")) settings.cursedEnabled = obj.get("cursedEnabled").getAsBoolean();
         if (obj.has("tallEnabled")) settings.tallEnabled = obj.get("tallEnabled").getAsBoolean();
         if (obj.has("hemophobiaEnabled")) settings.hemophobiaEnabled = obj.get("hemophobiaEnabled").getAsBoolean();

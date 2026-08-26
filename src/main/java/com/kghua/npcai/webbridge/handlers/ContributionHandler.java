@@ -36,6 +36,11 @@ public class ContributionHandler implements CommandDispatcher.Handler {
             case "contrib.pending" -> ContributionService.pending(server, gameId);
             case "contrib.export" -> ContributionService.export(server, gameId,
                 HandlerUtil.requireUuid(args, "contributionId"));
+            case "contrib.history" -> {
+                HandlerUtil.requireAdmin(server, gameId);
+                Integer period = args.has("period") ? args.get("period").getAsInt() : null;
+                yield ContributionService.history(server, gameId, period);
+            }
             default -> throw new WebException("E_UNSUPPORTED", "未支持的命令: " + cmd);
         };
     }

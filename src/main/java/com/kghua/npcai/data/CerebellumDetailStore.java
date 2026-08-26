@@ -38,8 +38,8 @@ public class CerebellumDetailStore {
 
     private CerebellumDetailStore() {}
 
-    /** 追加一条明细：小脑玩家 player + 方式 kind + 被小脑玩家 victimName（可为空） */
-    public static synchronized void add(UUID playerUuid, String playerName, String kind, String victimName) {
+    /** 追加一条明细：小脑玩家 player + 方式 kind + 被小脑玩家（victimUuid/victimName 可为空） */
+    public static synchronized void add(UUID playerUuid, String playerName, String kind, UUID victimUuid, String victimName) {
         ensureLoaded();
         JsonObject e = new JsonObject();
         e.addProperty("seq", nextSeq++);
@@ -47,6 +47,7 @@ public class CerebellumDetailStore {
         e.addProperty("playerUuid", playerUuid.toString());
         e.addProperty("playerName", playerName);
         e.addProperty("kind", kind);
+        e.addProperty("victimUuid", victimUuid == null ? "" : victimUuid.toString());
         e.addProperty("victimName", victimName == null ? "" : victimName);
         entries.add(e);
         while (entries.size() > MAX_ENTRIES) {

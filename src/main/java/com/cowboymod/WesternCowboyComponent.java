@@ -97,6 +97,30 @@ public class WesternCowboyComponent {
     private static final int CD = 240*20, CNT = 3*20, TIME = 35*20;
     private static final double DIST = 18.0;
 
+    // ===== 破法立场（决斗中双方：禁背包/禁技能/免失明黑暗） =====
+    private static final net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> SPELLBREAK_STANCE =
+            net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.getHolderOrThrow(
+                    net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.MOB_EFFECT,
+                            ResourceLocation.fromNamespaceAndPath("western_cowboy", "spellbreak_stance")));
+
+    /** 每 tick 维护（5 tick 续期，同 MOVEMENT_SLOWDOWN 模式）：破法立场 + 禁背包 + 禁技能；免疫失明/黑暗 */
+    private static void applyDuelEffects(ServerPlayer p) {
+        if (p == null) return;
+        p.addEffect(new MobEffectInstance(SPELLBREAK_STANCE, 5, 0, false, false, true));
+        p.addEffect(new MobEffectInstance(org.agmas.noellesroles.init.ModEffects.SKILL_BANED, 5, 0, false, false, true));
+        p.addEffect(new MobEffectInstance(org.agmas.noellesroles.init.ModEffects.INVENTORY_BANED, 5, 0, false, false, true));
+        p.removeEffect(MobEffects.BLINDNESS);
+        p.removeEffect(MobEffects.DARKNESS);
+    }
+
+    /** 决斗结束/取消：破法立场及禁止效果立即失效 */
+    private static void clearDuelEffects(ServerPlayer p) {
+        if (p == null) return;
+        p.removeEffect(SPELLBREAK_STANCE);
+        p.removeEffect(org.agmas.noellesroles.init.ModEffects.SKILL_BANED);
+        p.removeEffect(org.agmas.noellesroles.init.ModEffects.INVENTORY_BANED);
+    }
+
     private WesternCowboyComponent(Player p) { this.player = p; }
 
     // ===== Tick =====
@@ -121,10 +145,13 @@ public class WesternCowboyComponent {
             sp.teleportTo(sp.serverLevel(), CowboyConfig.spawnAX, CowboyConfig.spawnAY, CowboyConfig.spawnAZ,
                     Collections.emptySet(), CowboyConfig.spawnAYaw, 0.0f);
             sp.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 5, 255, false, false));
+            // 破法立场：禁背包/禁技能 + 免疫失明/黑暗
+            applyDuelEffects(sp);
             if (tsp != null) {
                 tsp.teleportTo(tsp.serverLevel(), CowboyConfig.spawnBX, CowboyConfig.spawnBY, CowboyConfig.spawnBZ,
                         Collections.emptySet(), CowboyConfig.spawnBYaw, 0.0f);
                 tsp.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 5, 255, false, false));
+                applyDuelEffects(tsp);
             }
             if (countdownTicks <= 0) {
                 duelState = DuelState.FIGHTING;
@@ -136,6 +163,9 @@ public class WesternCowboyComponent {
         if (duelState == DuelState.FIGHTING) {
             duelTimerTicks--;
             ServerPlayer tsp = getTargetPlayer(sp.getServer());
+            // 破法立场持续维护：禁背包/禁技能 + 免疫失明/黑暗
+            applyDuelEffects(sp);
+            if (tsp != null) applyDuelEffects(tsp);
             // Fallback detection: target became spectator or disconnected (death wasn't intercepted by our handler)
             if (tsp != null && (tsp.isSpectator() || !tsp.isAlive())) {
                 if (!duelResolved) resolveDuel(sp, sp.getUUID());
@@ -229,6 +259,8 @@ public class WesternCowboyComponent {
 
     private void cancelDuelLeave(ServerPlayer sp, ServerPlayer tsp) {
         // Someone left the arena (e.g. Fool meeting) — cancel duel, refund, reset CD
+        clearDuelEffects(sp);
+        clearDuelEffects(tsp);
         duelState = DuelState.IDLE;
         duelCooldownTicks = 0; // reset CD
         duelTimerTicks = 0; countdownTicks = 0;
@@ -285,6 +317,9 @@ public class WesternCowboyComponent {
             removeRevolver(sp); restoreInv(sp);
             if (t != null) { removeRevolver(t); restoreInv(t); }
             restoreMods(sp, true); if (t != null) restoreMods(t, false);
+            // 破法立场立即失效
+            clearDuelEffects(sp);
+            if (t != null) clearDuelEffects(t);
 
             // Teleport both back to original puppet positions
             tpBack(sp, cowPos, cowYaw, cowPitch);
@@ -352,6 +387,7 @@ public class WesternCowboyComponent {
             resolveDuel(cowboy, killer.getUUID());
         } else {
             // Fallback: cowboy offline — just reset state
+            clearDuelEffects(victim);
             duelState = DuelState.IDLE;
             duelTargetUuid = null;
             isInArena = false;
@@ -366,6 +402,9 @@ public class WesternCowboyComponent {
         if (server == null) { duelState = DuelState.IDLE; return; }
         ServerPlayer t = (duelTargetUuid != null) ?
                 server.getPlayerList().getPlayer(duelTargetUuid) : null;
+        // 破法立场及禁止效果立即失效
+        clearDuelEffects(sp);
+        if (t != null) clearDuelEffects(t);
 
         // Clear revolvers
         removeRevolver(sp);

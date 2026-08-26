@@ -124,11 +124,13 @@ public class NpcAiClient implements ClientModInitializer {
             });
         });
 
-        ClientPlayNetworking.registerGlobalReceiver(SyncCompensationRulesPacket.TYPE, (payload, context) -> {
+        // 旧死亡补偿规则（死亡原因+指令）已废弃（补偿机制重制为被小脑补偿），不再接收同步
+
+        ClientPlayNetworking.registerGlobalReceiver(SyncCompensationSettingsPacket.TYPE, (payload, context) -> {
             context.client().execute(() -> {
-                ClientCache.setCompensationRules(payload.rules());
+                ClientCache.setCompensationSettings(payload.settings());
                 if (context.client().screen instanceof NpcAdminScreen screen) {
-                    screen.setCompensationRules(payload.rules());
+                    screen.setCompensationSettings(payload.settings());
                 }
             });
         });
@@ -137,9 +139,11 @@ public class NpcAiClient implements ClientModInitializer {
             context.client().execute(() -> {
                 ClientCache.setCerebellumSettings(payload.settings());
                 ClientCache.setCerebellumLeaderboard(payload.leaderboard());
+                ClientCache.setBeCerebellumed(payload.beCerebellumed());
                 if (context.client().screen instanceof NpcAdminScreen screen) {
                     screen.setCerebellumSettings(payload.settings());
                     screen.setCerebellumLeaderboard(payload.leaderboard());
+                    screen.setBeCerebellumed(payload.beCerebellumed());
                 }
             });
         });

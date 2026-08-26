@@ -212,6 +212,29 @@ public final class ContributionService {
         return r;
     }
 
+    /** 管理端往期投稿（已审核，新→旧；period 可选过滤），附已使用期数列表（降序） */
+    public static JsonObject history(MinecraftServer server, String gameId, Integer period) throws WebException {
+        if (!NpcAdminStorage.isAdmin(OfflineUuid.of(gameId))) {
+            throw new WebException("E_PERMISSION", "无权限");
+        }
+        List<Contribution> all = new ArrayList<>(ContributionStorage.loadAll());
+        all.sort((a, b) -> Long.compare(b.getCreatedAt(), a.getCreatedAt()));
+        java.util.TreeSet<Integer> periods = new java.util.TreeSet<>(java.util.Collections.reverseOrder());
+        JsonArray arr = new JsonArray();
+        for (Contribution c : all) {
+            if (!c.isApproved()) continue;
+            if (period != null && c.getPeriod() != period) continue;
+            arr.add(contributionJson(c));
+            periods.add(c.getPeriod());
+        }
+        JsonObject r = new JsonObject();
+        r.add("contributions", arr);
+        JsonArray periodArr = new JsonArray();
+        for (int p : periods) periodArr.add(p);
+        r.add("periods", periodArr);
+        return r;
+    }
+
     // ---------- 工具 ----------
 
     private static JsonObject contributionJson(Contribution c) {

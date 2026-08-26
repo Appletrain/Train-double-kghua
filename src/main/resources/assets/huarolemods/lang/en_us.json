@@ -1,6 +1,6 @@
 {
-  "role.huarolemods.vengeance_agent": "Vengeance Agent",
-  "role.huarolemods.vengeance_agent.description": "Killer Team\nThe Vengeance Agent must purchase contracts to mark two random innocent players as targets. Targets glow purple in normal vision, and killing them grants double rewards.\nThe Vengeance Agent's ability is the Lens, which lets you select and inspect a target's inventory. The Lens must be purchased from the shop before use!\nThe Vengeance Knife is the Vengeance Agent's exclusive blade; its cooldown decreases as player count increases (minimum 10s).",
+  "role.huarolemods.vengeance_agent": "Serial Killer",
+  "role.huarolemods.vengeance_agent.description": "Killer Team\nThe Serial Killer must purchase contracts to mark two random innocent players as targets. Targets glow purple in normal vision, and killing them grants double rewards.\nThe Serial Killer's ability is the Lens, which lets you select and inspect a target's inventory. The Lens must be purchased from the shop before use!\nThe Serial Knife is the Serial Killer's exclusive blade; its cooldown decreases as player count increases (minimum 10s).",
 
   "info.screen.roleid.vengeance_agent": "Killer team role. Purchase contracts to mark targets, killing them grants double rewards. Buy the Lens to inspect target inventories.",
 
@@ -17,13 +17,13 @@
   "role.huarolemods.vengeance_agent.ability.assassination": "Assassination Contract System",
   "role.huarolemods.vengeance_agent.ability.lens": "Lens Vision System",
 
-  "role.huarolemods.vengeance_agent.assassination.desc": "The Vengeance Agent must purchase contracts to mark two random innocent players as targets. Targets glow purple in normal vision, and killing them grants double rewards.",
+  "role.huarolemods.vengeance_agent.assassination.desc": "The Serial Killer must purchase contracts to mark two random innocent players as targets. Targets glow purple in normal vision, and killing them grants double rewards.",
 
   "role.huarolemods.vengeance_agent.reward.self_kill": "$200",
   "role.huarolemods.vengeance_agent.reward.other_kill": "$30",
   "role.huarolemods.vengeance_agent.reward.normal_kill": "$100",
 
-  "role.huarolemods.vengeance_agent.lens.desc": "The Vengeance Agent's ability is the Lens, which lets you select and inspect a target's inventory. The Lens must be purchased from the shop before use!",
+  "role.huarolemods.vengeance_agent.lens.desc": "The Serial Killer's ability is the Lens, which lets you select and inspect a target's inventory. The Lens must be purchased from the shop before use!",
 
   "shop.huarolemods.vengeance_agent.reset_contracts": "Buy Contracts",
   "shop.huarolemods.vengeance_agent.reset_contracts.desc": "Pay $30 to buy new assassination contracts. All previous targets must be dead.",
@@ -44,20 +44,20 @@
   "hud.huarolemods.vengeance_agent.lens_active": "Lens: Active",
   "hud.huarolemods.vengeance_agent.lens_viewing": "Viewing: %s",
 
-  "announcement.star.role.huarolemods.vengeance_agent": "Vengeance Agent",
+  "announcement.star.role.huarolemods.vengeance_agent": "Serial Killer",
   "announcement.star.goals.huarolemods.vengeance_agent": "Complete assassination contracts for huge rewards, use the Lens to inspect your target's backpack!",
 
-  "announcement.star.role.vengeance_agent": "Vengeance Agent",
+  "announcement.star.role.vengeance_agent": "Serial Killer",
   "announcement.star.goals.vengeance_agent": "Complete assassination contracts for huge rewards, use the Lens to inspect your target's backpack!",
 
-  "item.huarolemods.vengeance_knife": "Vengeance Knife",
+  "item.huarolemods.vengeance_knife": "Serial Knife",
   "item.huarolemods.vengeance_knife.desc": "A blade designed for killers; cooldown decreases as player count increases",
   "item.huarolemods.vengeance_lens": "Vengeance Lens",
   "item.huarolemods.vengeance_lens.desc": "Pay $125 to unlock the ability: continuously view a contract target's inventory. Crouch + ability switches target; ability opens the view",
   "item.huarolemods.vengeance_lens.effect": "§cEnable to view contract targets' inventory",
   "item.huarolemods.vengeance_lens.cool": "§7Skill cooldown: 60 seconds",
   "item.huarolemods.reset_contract": "Buy Contracts",
-  "item.huarolemods.robber_pistol": "Vengeance Pistol",
+  "item.huarolemods.robber_pistol": "Serial Pistol",
   "item.huarolemods.robber_pistol.desc": "50% chance to drop after hitting a target",
 
   "screen.huarolemods.lens_view": "Lens Vision - %s",

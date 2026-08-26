@@ -2,7 +2,7 @@ package com.kghua.npcai.client.screen;
 
 import com.kghua.npcai.data.CerebellumSettings;
 import com.kghua.npcai.data.ContributionRewardSettings;
-import com.kghua.npcai.data.CompensationRule;
+import com.kghua.npcai.data.CompensationSettings;
 import com.kghua.npcai.data.FeedbackEntry;
 import com.kghua.npcai.data.MailRecord;
 import com.kghua.npcai.data.NpcData;
@@ -50,17 +50,23 @@ public class NpcAdminScreen extends Screen {
     private final List<Questionnaire> questionnaires = new ArrayList<>();
     private final List<SyncPlayerListPacket.PlayerInfo> players = new ArrayList<>();
     private final List<MailRecord> mails = new ArrayList<>();
-    private final List<CompensationRule> compensationRules = new ArrayList<>();
     private CerebellumSettings cerebellumSettings = new CerebellumSettings();
     private int lastMouseX;
     private int lastMouseY;
     private int cerebellumExportBtnX = -1;
     private int cerebellumExportBtnY = -1;
     private List<com.kghua.npcai.network.SyncCerebellumSettingsPacket.CerebellumEntry> cerebellumLeaderboard = new ArrayList<>();
+    private List<com.kghua.npcai.network.SyncCerebellumSettingsPacket.BeCerebellumedEntry> beCerebellumed = new ArrayList<>();
     private double cerebellumPreviewScroll = 0;
 
     public void setCerebellumLeaderboard(List<com.kghua.npcai.network.SyncCerebellumSettingsPacket.CerebellumEntry> lb) {
         this.cerebellumLeaderboard = lb;
+    }
+
+    public void setBeCerebellumed(List<com.kghua.npcai.network.SyncCerebellumSettingsPacket.BeCerebellumedEntry> list) {
+        this.beCerebellumed = list;
+        // 补偿表单行（每行次数输入框+补发按钮）依赖被脑列表，数据到达时重建
+        if (activeTab == 5) rebuildCompensationWidgets();
     }
 
     private int activeTab = 0; // 0=设置, 1=传送, 2=管理, 3=问卷, 4=邮箱, 5=补偿, 6=小脑, 7=反馈
@@ -152,6 +158,8 @@ public class NpcAdminScreen extends Screen {
     private int contributionSelectedPeriod = com.kghua.npcai.data.Contribution.getCurrentPeriod();
     private boolean contributionPeriodMenuOpen = false;
     private double contributionPeriodScroll = 0;
+    /** 期数按钮（切换期数后立即刷新文字） */
+    private NoShadowButton contributionPeriodButton;
     private int contributionMaxPeriod = com.kghua.npcai.data.Contribution.getCurrentPeriod();
     // 投稿奖励设置（tab7第三子分区：每次投稿 + 每期前三名）
     private ContributionRewardSettings editingContributionRewards = new ContributionRewardSettings();
@@ -179,19 +187,27 @@ public class NpcAdminScreen extends Screen {
     private UUID pendingDeleteMail = null;
     private boolean pendingDeleteNpc = false;
 
-    // 补偿设置内嵌编辑状态
-    private CompensationRule editingCompensationRule = null;
-    private boolean compensationIsAdding = false;
-    private EditBox compensationTitleBox;
-    private Button compensationReasonButton;
-    private EditBox compensationRequiredDeathsBox;
-    private final List<EditBox> compensationCommandNameBoxes = new ArrayList<>();
-    private final List<EditBox> compensationCommandCmdBoxes = new ArrayList<>();
-    private final List<Button> compensationCommandDeleteButtons = new ArrayList<>();
+    // 补偿设置内嵌状态（被小脑补偿：左侧内容设置 + 右侧表单）
+    private CompensationSettings compensationSettings = new CompensationSettings();
+    private EditBox compensationKillerCardsBox;
+    private EditBox compensationCivilianCardsBox;
+    private EditBox compensationNeutralCardsBox;
+    private EditBox compensationNeutralForKillerCardsBox;
+    private EditBox compensationLotteryBox;
+    private final List<EditBox> compensationBeCountBoxes = new ArrayList<>();
+    private final List<Button> compensationSendButtons = new ArrayList<>();
+    private final List<Integer> compensationBeCountBaseYs = new ArrayList<>();
+    private final List<Integer> compensationSendBaseYs = new ArrayList<>();
+    private double compensationFormScroll = 0;
 
     // 小脑设置内嵌编辑状态
     private CerebellumSettings editingCerebellumSettings;
     private EditBox cerebellumRequiredDeathsBox;
+    private EditBox cerebellumRecoveryRoundsBox;
+    private int cerebellumProgressiveCheckboxX = -1;
+    private int cerebellumProgressiveCheckboxY = -1;
+    private int cerebellumProgressiveCheckboxBaseY = -1;
+    private int cerebellumRecoveryBaseY;
     private final int[] cerebellumCheckboxX = new int[3];
     private final int[] cerebellumCheckboxY = new int[3];
     private final int[] cerebellumCheckboxW = new int[3];
@@ -204,15 +220,6 @@ public class NpcAdminScreen extends Screen {
     private final int[] cerebellumModifierCheckboxH = new int[6];
     private final int[] cerebellumModifierCheckboxBaseY = new int[6];
 
-    // 补偿编辑滚动基准位置
-    private int compensationTitleBaseY;
-    private int compensationReasonBaseY;
-    private int compensationRequiredDeathsBaseY;
-    private int compensationAddCommandBaseY;
-    private Button compensationAddCommandButton;
-    private final List<Integer> compensationCommandNameBaseYs = new ArrayList<>();
-    private final List<Integer> compensationCommandCmdBaseYs = new ArrayList<>();
-    private final List<Integer> compensationCommandDeleteBaseYs = new ArrayList<>();
 
     // 小脑编辑滚动基准位置
     private int cerebellumRequiredDeathsBaseY;
@@ -380,17 +387,15 @@ public class NpcAdminScreen extends Screen {
         this.feedbackSelected.clear();
     }
 
-    public void setCompensationRules(List<CompensationRule> rules) {
-        this.compensationRules.clear();
-        this.compensationRules.addAll(rules);
-        if (editingCompensationRule != null && !compensationIsAdding) {
-            for (CompensationRule r : compensationRules) {
-                if (r.getId().equals(editingCompensationRule.getId())) {
-                    editingCompensationRule = r;
-                    break;
-                }
-            }
-        }
+    /** 服务端同步的被小脑补偿内容设置（左侧补偿内容设置显示/预填） */
+    public void setCompensationSettings(CompensationSettings settings) {
+        if (settings == null) return;
+        this.compensationSettings = new CompensationSettings();
+        this.compensationSettings.setKillerCards(settings.getKillerCards());
+        this.compensationSettings.setCivilianCards(settings.getCivilianCards());
+        this.compensationSettings.setNeutralCards(settings.getNeutralCards());
+        this.compensationSettings.setNeutralForKillerCards(settings.getNeutralForKillerCards());
+        this.compensationSettings.setLottery(settings.getLottery());
     }
 
     public void setCerebellumSettings(CerebellumSettings settings) {
@@ -402,6 +407,8 @@ public class NpcAdminScreen extends Screen {
         this.editingCerebellumSettings.setKillerTeamKillNoGrenadeEnabled(settings.isKillerTeamKillNoGrenadeEnabled());
         this.editingCerebellumSettings.setKillerTeamKillGrenadeOnlyEnabled(settings.isKillerTeamKillGrenadeOnlyEnabled());
         this.editingCerebellumSettings.setRequiredDeaths(settings.getRequiredDeaths());
+        this.editingCerebellumSettings.setProgressiveEnabled(settings.isProgressiveEnabled());
+        this.editingCerebellumSettings.setRecoveryRounds(settings.getRecoveryRounds());
         this.editingCerebellumSettings.setCursedEnabled(settings.isCursedEnabled());
         this.editingCerebellumSettings.setTallEnabled(settings.isTallEnabled());
         this.editingCerebellumSettings.setHemophobiaEnabled(settings.isHemophobiaEnabled());
@@ -553,7 +560,7 @@ public class NpcAdminScreen extends Screen {
         } else if (activeTab == 4) {
             rebuildMailEditorWidgets();
         } else if (activeTab == 5) {
-            rebuildCompensationEditorWidgets();
+            rebuildCompensationWidgets();
         } else if (activeTab == 6) {
             scrollOffset = 0;
             rebuildCerebellumEditorWidgets();
@@ -585,11 +592,12 @@ public class NpcAdminScreen extends Screen {
                     rebuildWidgets();
                 }));
             // 期数按钮（子板块右侧）
-            this.addRenderableWidget(new NoShadowButton(startX + 3 * (btnW + gap), subY, btnW, 16,
+            contributionPeriodButton = new NoShadowButton(startX + 3 * (btnW + gap), subY, btnW, 16,
                 Component.literal("第" + contributionSelectedPeriod + "期"), btn -> {
                     contributionPeriodMenuOpen = !contributionPeriodMenuOpen;
                     contributionPeriodScroll = 0;
-                }));
+                });
+            this.addRenderableWidget(contributionPeriodButton);
             if (contributionSubTab == 2) {
                 rebuildContributionRewardWidgets();
             }
@@ -606,15 +614,18 @@ public class NpcAdminScreen extends Screen {
     private String modeLabel() {
         return switch (followMode) {
             case FIXED -> "状态：固定位置";
-            case RANDOM_WALK -> "状态：随机移动";
+            // RANDOM_WALK 仅兼容旧存档（行为与 RANDOM_FOLLOW 相同：每1分钟随机跟随一名玩家）
+            case RANDOM_WALK -> "状态：随机跟随";
+            case RANDOM_FOLLOW -> "状态：随机跟随";
             case FOLLOW_RED_DOT -> "状态：追随红点";
         };
     }
 
     private void toggleMode() {
         followMode = switch (followMode) {
-            case FIXED -> NpcData.FollowMode.RANDOM_WALK;
-            case RANDOM_WALK -> NpcData.FollowMode.FOLLOW_RED_DOT;
+            case FIXED -> NpcData.FollowMode.RANDOM_FOLLOW;
+            case RANDOM_WALK -> NpcData.FollowMode.RANDOM_FOLLOW;
+            case RANDOM_FOLLOW -> NpcData.FollowMode.FOLLOW_RED_DOT;
             case FOLLOW_RED_DOT -> NpcData.FollowMode.FIXED;
         };
         if (modeButton != null) {
@@ -623,13 +634,19 @@ public class NpcAdminScreen extends Screen {
     }
 
     private String viewModeLabel() {
-        return viewMode == NpcData.ViewMode.RANDOM ? "视角：随机" : "视角：跟随最近玩家";
+        return switch (viewMode) {
+            case FOLLOW_NEAREST_PLAYER -> "视角：跟随最近玩家";
+            case FOLLOW_FOLLOW_TARGET -> "视角：追随跟随玩家";
+            default -> "视角：随机";
+        };
     }
 
     private void toggleViewMode() {
-        viewMode = viewMode == NpcData.ViewMode.RANDOM
-            ? NpcData.ViewMode.FOLLOW_NEAREST_PLAYER
-            : NpcData.ViewMode.RANDOM;
+        viewMode = switch (viewMode) {
+            case RANDOM -> NpcData.ViewMode.FOLLOW_NEAREST_PLAYER;
+            case FOLLOW_NEAREST_PLAYER -> NpcData.ViewMode.FOLLOW_FOLLOW_TARGET;
+            case FOLLOW_FOLLOW_TARGET -> NpcData.ViewMode.RANDOM;
+        };
         if (viewModeButton != null) {
             viewModeButton.setMessage(Component.literal(viewModeLabel()));
         }
@@ -802,7 +819,7 @@ public class NpcAdminScreen extends Screen {
             } else if (activeTab == 4) {
                 handleMailClick(mouseX, mouseY, px, py);
             } else if (activeTab == 5) {
-                handleCompensationClick(mouseX, mouseY, px, py);
+                // 补偿表单按钮均为真实 widget，无需手动分发
             } else if (activeTab == 6) {
                 handleCerebellumClick(mouseX, mouseY, px, py);
             } else if (activeTab == 7) {
@@ -1179,17 +1196,50 @@ public class NpcAdminScreen extends Screen {
         }
     }
 
-    // ================== 补偿设置内嵌标签 ==================
+    // ================== 补偿设置内嵌标签（被小脑补偿） ==================
 
     private void renderCompensationTab(GuiGraphics graphics, int px, int py) {
-        if (editingCompensationRule == null) {
-            renderCompensationRuleList(graphics, px + 10, py + 58, PANEL_W - 20, PANEL_H - 68);
-        } else {
-            int scrollTop = py + 52;
-            int scrollBottom = py + PANEL_H - 28;
-            drawScrollLabel(graphics, "标题", px + 10, compensationTitleBaseY + 4, scrollTop, scrollBottom);
-            drawScrollLabel(graphics, "死亡原因", px + 10, compensationReasonBaseY + 4, scrollTop, scrollBottom);
-            drawScrollLabel(graphics, "需要死亡次数", px + 10, compensationRequiredDeathsBaseY + 4, scrollTop, scrollBottom);
+        // 左侧：补偿内容设置（四种身份卡张数 + 抽奖次数，修改自动保存）
+        graphics.drawString(this.font, Component.literal("补偿内容设置（身份卡张数+抽奖次数）"), px + 10, py + 58, 0xFFFFCC00, false);
+        int rowY = py + 76;
+        graphics.drawString(this.font, Component.literal("杀手卡"), px + 10, rowY + 2, 0xFFFFFFFF, false);
+        rowY += 22;
+        graphics.drawString(this.font, Component.literal("平民卡"), px + 10, rowY + 2, 0xFFFFFFFF, false);
+        rowY += 22;
+        graphics.drawString(this.font, Component.literal("独赢中立卡"), px + 10, rowY + 2, 0xFFFFFFFF, false);
+        rowY += 22;
+        graphics.drawString(this.font, Component.literal("杀手中立卡"), px + 10, rowY + 2, 0xFFFFFFFF, false);
+        rowY += 22;
+        graphics.drawString(this.font, Component.literal("抽奖次数"), px + 10, rowY + 2, 0xFFFFFFFF, false);
+        graphics.drawString(this.font, Component.literal("邮箱发放：标题「被小脑补偿！」"), px + 10, py + 196, 0xFFCCCCCC, false);
+        graphics.drawString(this.font, Component.literal("内容：由于您被小脑<N>次，特此补偿以下奖励。"), px + 10, py + 210, 0xFFCCCCCC, false);
+        graphics.drawString(this.font, Component.literal("领取期限为永久。"), px + 10, py + 224, 0xFFCCCCCC, false);
+
+        // 右侧：补偿表单（被小脑玩家，最多30人；次数每行可改，补发按钮在每行右侧）
+        int formX = px + PANEL_W * 3 / 5;
+        int formW = PANEL_W * 2 / 5 - 10;
+        int formY = py + 58;
+        int formH = PANEL_H - 90;
+        graphics.fill(formX, formY, formX + formW, formY + formH, 0xFFFFF0CC);
+        graphics.renderOutline(formX, formY, formW, formH, 0xFFCC9900);
+        graphics.drawString(this.font, Component.literal("补偿表单（被小脑玩家，最多30人）"), formX + 2, formY + 2, 0xFFCC9900, false);
+        graphics.drawString(this.font, Component.literal("序号 玩家     被脑次数"), formX + 2, formY + 16, 0xFF333333, false);
+
+        if (beCerebellumed.isEmpty()) {
+            graphics.drawString(this.font, Component.literal("暂无被小脑记录"), formX + 2, formY + 32, 0xFF666666, false);
+            return;
+        }
+        int rowH = 18;
+        int drawY = formY + 32 - (int) compensationFormScroll;
+        int n = Math.min(beCerebellumed.size(), 30);
+        for (int i = 0; i < n; i++) {
+            SyncCerebellumSettingsPacket.BeCerebellumedEntry entry = beCerebellumed.get(i);
+            if (drawY + rowH < formY || drawY > formY + formH) { drawY += rowH; continue; }
+            graphics.drawString(this.font, Component.literal(String.valueOf(i + 1)), formX + 2, drawY + 1, 0x333333, false);
+            String name = entry.playerName();
+            if (this.font.width(name) > 58) name = this.font.plainSubstrByWidth(name, 58);
+            graphics.drawString(this.font, Component.literal(name), formX + 16, drawY + 1, 0x333333, false);
+            drawY += rowH;
         }
     }
 
@@ -1200,178 +1250,76 @@ public class NpcAdminScreen extends Screen {
         }
     }
 
-    private void renderCompensationRuleList(GuiGraphics graphics, int x, int y, int w, int h) {
-        int totalHeight = compensationRules.size() * (CARD_H + CARD_GAP) + 10;
-        clampScroll(totalHeight, h);
-
-        int currentY = y - (int) scrollOffset;
-        for (int i = 0; i < compensationRules.size(); i++) {
-            CompensationRule rule = compensationRules.get(i);
-            if (currentY + CARD_H >= y && currentY <= y + h) {
-                TrainStyleRenderHelper.renderCard(graphics, x, currentY, w, CARD_H);
-                String title = rule.getTitle().isEmpty() ? "未命名规则" : rule.getTitle();
-                if (this.font.width(title) > w - 12) {
-                    title = this.font.plainSubstrByWidth(title, w - 12) + "...";
-                }
-                graphics.drawString(this.font, Component.literal(title), x + 6, currentY + 6, 0x333333, false);
-                String reason = CompensationSettingsScreen.translateDeathReason(rule.getDeathReason());
-                graphics.drawString(this.font, Component.literal(reason + " / 需 " + rule.getRequiredDeaths() + " 次"),
-                    x + 6, currentY + 22, 0x666666, false);
-            }
-            currentY += CARD_H + CARD_GAP;
-        }
-    }
-
-    private void handleCompensationClick(double mouseX, double mouseY, int px, int py) {
-        if (editingCompensationRule == null) {
-            int contentTop = py + 58;
-            int contentX = px + 10;
-            int contentW = PANEL_W - 20;
-            int currentY = contentTop - (int) scrollOffset;
-            for (int i = 0; i < compensationRules.size(); i++) {
-                if (mouseY >= currentY && mouseY <= currentY + CARD_H
-                    && mouseX >= contentX && mouseX <= contentX + contentW) {
-                    startEditCompensationRule(compensationRules.get(i));
-                    return;
-                }
-                currentY += CARD_H + CARD_GAP;
-            }
-        }
-    }
-
-    private void startAddCompensationRule() {
-        this.editingCompensationRule = new CompensationRule(UUID.randomUUID());
-        this.editingCompensationRule.setTitle("");
-        this.editingCompensationRule.setDeathReason(CompensationSettingsScreen.DEATH_REASONS[0]);
-        this.editingCompensationRule.setRequiredDeaths(1);
-        this.compensationIsAdding = true;
-        this.scrollOffset = 0;
-        rebuildCompensationEditorWidgets();
-    }
-
-    private void startEditCompensationRule(CompensationRule rule) {
-        this.editingCompensationRule = rule;
-        this.compensationIsAdding = false;
-        this.scrollOffset = 0;
-        rebuildCompensationEditorWidgets();
-    }
-
-    private void closeCompensationEditor() {
-        this.editingCompensationRule = null;
-        this.compensationIsAdding = false;
-        this.scrollOffset = 0;
-        rebuildWidgets();
-    }
-
-    private void rebuildCompensationEditorWidgets() {
+    private void rebuildCompensationWidgets() {
         if (activeTab != 5) return;
         clearWidgets();
-        compensationCommandNameBoxes.clear();
-        compensationCommandCmdBoxes.clear();
-        compensationCommandDeleteButtons.clear();
-        compensationCommandNameBaseYs.clear();
-        compensationCommandCmdBaseYs.clear();
-        compensationCommandDeleteBaseYs.clear();
 
         int px = (this.width - PANEL_W) / 2;
         int py = (this.height - PANEL_H) / 2;
+        int fieldX = px + 90;
 
-        if (editingCompensationRule == null) {
-            this.addRenderableWidget(new NoShadowButton(px + PANEL_W - 110, py + 34, 100, 18,
-                Component.literal("+ 添加补偿机制"), btn -> startAddCompensationRule()));
-            return;
-        }
+        // 左侧：补偿内容设置（4种身份卡张数 + 抽奖次数，修改即自动保存）
+        int rowY = py + 76;
+        this.compensationKillerCardsBox = createCompensationNumberBox(fieldX, rowY, compensationSettings.getKillerCards());
+        rowY += 22;
+        this.compensationCivilianCardsBox = createCompensationNumberBox(fieldX, rowY, compensationSettings.getCivilianCards());
+        rowY += 22;
+        this.compensationNeutralCardsBox = createCompensationNumberBox(fieldX, rowY, compensationSettings.getNeutralCards());
+        rowY += 22;
+        this.compensationNeutralForKillerCardsBox = createCompensationNumberBox(fieldX, rowY, compensationSettings.getNeutralForKillerCards());
+        rowY += 22;
+        this.compensationLotteryBox = createCompensationNumberBox(fieldX, rowY, compensationSettings.getLottery());
 
-        this.compensationTitleBox = new EditBox(this.font, px + 90, py + 52, 200, 16, Component.literal(""));
-        this.compensationTitleBox.setMaxLength(64);
-        this.compensationTitleBox.setValue(editingCompensationRule.getTitle());
-        this.addRenderableWidget(this.compensationTitleBox);
-        this.compensationTitleBaseY = this.compensationTitleBox.getY();
+        // 右侧：补偿表单（被小脑玩家最多30人，每行：序号/玩家/被脑次数/补发）
+        int formX = px + PANEL_W * 3 / 5;
+        int formW = PANEL_W * 2 / 5 - 10;
+        this.compensationBeCountBoxes.clear();
+        this.compensationSendButtons.clear();
+        this.compensationBeCountBaseYs.clear();
+        this.compensationSendBaseYs.clear();
 
-        this.compensationReasonButton = new NoShadowButton(px + 90, py + 72, 200, 18,
-            Component.literal(CompensationSettingsScreen.translateDeathReason(editingCompensationRule.getDeathReason())), btn -> cycleCompensationReason());
-        this.addRenderableWidget(this.compensationReasonButton);
-        this.compensationReasonBaseY = this.compensationReasonButton.getY();
+        this.addRenderableWidget(new NoShadowButton(formX + formW - 56, py + 34, 56, 18,
+            Component.literal("全部补发"), btn -> sendAllCompensation()));
 
-        this.compensationRequiredDeathsBox = new EditBox(this.font, px + 140, py + 94, 50, 16, Component.literal(""));
-        this.compensationRequiredDeathsBox.setMaxLength(4);
-        this.compensationRequiredDeathsBox.setValue(String.valueOf(editingCompensationRule.getRequiredDeaths()));
-        this.compensationRequiredDeathsBox.setFilter(s -> s.matches("\\d*"));
-        this.addRenderableWidget(this.compensationRequiredDeathsBox);
-        this.compensationRequiredDeathsBaseY = this.compensationRequiredDeathsBox.getY();
-
-        int cmdY = py + 116;
-        List<CompensationRule.CommandEntry> entries = editingCompensationRule.getCommands();
-        for (int i = 0; i < entries.size(); i++) {
-            CompensationRule.CommandEntry entry = entries.get(i);
-            EditBox nameBox = new EditBox(this.font, px + 10, cmdY, 90, 16, Component.literal(""));
-            nameBox.setMaxLength(64);
-            nameBox.setValue(entry.name);
-            nameBox.setHint(Component.literal("名称"));
-            this.compensationCommandNameBoxes.add(nameBox);
-            this.addRenderableWidget(nameBox);
-            this.compensationCommandNameBaseYs.add(nameBox.getY());
-
-            EditBox cmdBox = new EditBox(this.font, px + 104, cmdY, 230, 16, Component.literal(""));
-            cmdBox.setMaxLength(256);
-            cmdBox.setValue(entry.command);
-            cmdBox.setHint(Component.literal("指令，可用 @p 指代玩家"));
-            this.compensationCommandCmdBoxes.add(cmdBox);
-            this.addRenderableWidget(cmdBox);
-            this.compensationCommandCmdBaseYs.add(cmdBox.getY());
+        int rowStartY = py + 90;
+        int n = Math.min(beCerebellumed.size(), 30);
+        for (int i = 0; i < n; i++) {
+            SyncCerebellumSettingsPacket.BeCerebellumedEntry entry = beCerebellumed.get(i);
+            EditBox countBox = new EditBox(this.font, formX + 78, rowStartY + i * 20, 30, 16, Component.literal(""));
+            countBox.setMaxLength(4);
+            countBox.setValue(String.valueOf(entry.count()));
+            countBox.setFilter(s -> s.matches("\\d*"));
+            this.compensationBeCountBoxes.add(countBox);
+            this.compensationBeCountBaseYs.add(countBox.getY());
+            this.addRenderableWidget(countBox);
 
             final int index = i;
-            Button delBtn = new NoShadowButton(px + 408, cmdY, 18, 16,
-                Component.literal("×"), btn -> deleteCompensationCommand(index));
-            this.compensationCommandDeleteButtons.add(delBtn);
-            this.addRenderableWidget(delBtn);
-            this.compensationCommandDeleteBaseYs.add(delBtn.getY());
-
-            cmdY += 22;
+            this.compensationSendButtons.add(new NoShadowButton(formX + 112, rowStartY + i * 20, 40, 16,
+                Component.literal("补发"), btn -> sendCompensation(index)));
+            this.compensationSendBaseYs.add(rowStartY + i * 20);
+            this.addRenderableWidget(this.compensationSendButtons.get(this.compensationSendButtons.size() - 1));
         }
 
-        this.compensationAddCommandButton = new NoShadowButton(px + 10, cmdY, 80, 18,
-            Component.literal("+ 添加补偿"), btn -> addCompensationCommand());
-        this.addRenderableWidget(this.compensationAddCommandButton);
-        this.compensationAddCommandBaseY = this.compensationAddCommandButton.getY();
-
-        int bottomY = py + PANEL_H - 28;
-        this.addRenderableWidget(new NoShadowButton(px + 60, bottomY, 60, 20,
-            Component.literal("保存"), btn -> saveCompensationRule()));
-        this.addRenderableWidget(new NoShadowButton(px + 130, bottomY, 60, 20,
-            Component.literal("取消"), btn -> closeCompensationEditor()));
-        if (!compensationIsAdding) {
-            this.addRenderableWidget(new NoShadowButton(px + 200, bottomY, 60, 20,
-                Component.literal("删除"), btn -> deleteCompensationRule()));
-        }
-
-        applyCompensationEditorScroll();
+        applyCompensationFormScroll();
     }
 
-    private void applyCompensationEditorScroll() {
-        if (editingCompensationRule == null || compensationTitleBox == null) return;
+    private void applyCompensationFormScroll() {
         int py = (this.height - PANEL_H) / 2;
-        int scrollTop = py + 52;
-        int scrollBottom = py + PANEL_H - 28;
-        int visibleHeight = scrollBottom - scrollTop;
-        int totalHeight = Math.max(0, compensationAddCommandBaseY + 18 - scrollTop);
-
-        if (totalHeight <= visibleHeight) {
-            scrollOffset = 0;
-        } else {
-            scrollOffset = Math.max(0, Math.min(scrollOffset, totalHeight - visibleHeight));
-        }
-
-        setWidgetScroll(compensationTitleBox, compensationTitleBaseY, scrollTop, scrollBottom);
-        setWidgetScroll(compensationReasonButton, compensationReasonBaseY, scrollTop, scrollBottom);
-        setWidgetScroll(compensationRequiredDeathsBox, compensationRequiredDeathsBaseY, scrollTop, scrollBottom);
-        for (int i = 0; i < compensationCommandNameBoxes.size(); i++) {
-            setWidgetScroll(compensationCommandNameBoxes.get(i), compensationCommandNameBaseYs.get(i), scrollTop, scrollBottom);
-            setWidgetScroll(compensationCommandCmdBoxes.get(i), compensationCommandCmdBaseYs.get(i), scrollTop, scrollBottom);
-            setWidgetScroll(compensationCommandDeleteButtons.get(i), compensationCommandDeleteBaseYs.get(i), scrollTop, scrollBottom);
-        }
-        if (this.compensationAddCommandButton != null) {
-            setWidgetScroll(this.compensationAddCommandButton, compensationAddCommandBaseY, scrollTop, scrollBottom);
+        int formY = py + 90;
+        int formBottom = py + PANEL_H - 32;
+        int visibleHeight = formBottom - formY;
+        int n = compensationBeCountBoxes.size();
+        int totalHeight = Math.max(0, n * 20 - visibleHeight);
+        compensationFormScroll = Math.max(0, Math.min(compensationFormScroll, totalHeight));
+        for (int i = 0; i < n; i++) {
+            EditBox box = compensationBeCountBoxes.get(i);
+            int y = compensationBeCountBaseYs.get(i) - (int) compensationFormScroll;
+            box.setY(y);
+            box.visible = y + box.getHeight() > formY && y < formBottom;
+            Button btn = compensationSendButtons.get(i);
+            int by = compensationSendBaseYs.get(i) - (int) compensationFormScroll;
+            btn.setY(by);
+            btn.visible = by + btn.getHeight() > formY && by < formBottom;
         }
     }
 
@@ -1381,72 +1329,73 @@ public class NpcAdminScreen extends Screen {
         widget.visible = y + widget.getHeight() > scrollTop && y < scrollBottom;
     }
 
-    private void cycleCompensationReason() {
-        if (editingCompensationRule == null) return;
-        String current = editingCompensationRule.getDeathReason();
-        int index = 0;
-        for (int i = 0; i < CompensationSettingsScreen.DEATH_REASONS.length; i++) {
-            if (CompensationSettingsScreen.DEATH_REASONS[i].equals(current)) {
-                index = i;
-                break;
-            }
-        }
-        editingCompensationRule.setDeathReason(CompensationSettingsScreen.DEATH_REASONS[(index + 1) % CompensationSettingsScreen.DEATH_REASONS.length]);
-        if (compensationReasonButton != null) {
-            compensationReasonButton.setMessage(Component.literal(CompensationSettingsScreen.translateDeathReason(editingCompensationRule.getDeathReason())));
-        }
+    private EditBox createCompensationNumberBox(int x, int y, int value) {
+        EditBox box = new EditBox(this.font, x, y, 60, 16, Component.literal(""));
+        box.setMaxLength(4);
+        box.setValue(String.valueOf(value));
+        box.setFilter(s -> s.matches("\\d*"));
+        box.setResponder(s -> saveCompensationSettings());
+        this.addRenderableWidget(box);
+        return box;
     }
 
-    private void addCompensationCommand() {
-        if (editingCompensationRule == null) return;
-        editingCompensationRule.getCommands().add(new CompensationRule.CommandEntry());
-        rebuildCompensationEditorWidgets();
+    private void saveCompensationSettings() {
+        if (compensationKillerCardsBox == null || compensationCivilianCardsBox == null
+            || compensationNeutralCardsBox == null || compensationNeutralForKillerCardsBox == null
+            || compensationLotteryBox == null) return;
+        CompensationSettings settings = new CompensationSettings();
+        settings.setKillerCards(parseIntSafe(compensationKillerCardsBox.getValue()));
+        settings.setCivilianCards(parseIntSafe(compensationCivilianCardsBox.getValue()));
+        settings.setNeutralCards(parseIntSafe(compensationNeutralCardsBox.getValue()));
+        settings.setNeutralForKillerCards(parseIntSafe(compensationNeutralForKillerCardsBox.getValue()));
+        settings.setLottery(parseIntSafe(compensationLotteryBox.getValue()));
+        this.compensationSettings = settings;
+        ClientCache.setCompensationSettings(settings);
+        ClientPlayNetworking.send(new SaveCompensationSettingsPacket(settings));
     }
 
-    private void deleteCompensationCommand(int index) {
-        if (editingCompensationRule == null || index < 0 || index >= editingCompensationRule.getCommands().size()) return;
-        editingCompensationRule.getCommands().remove(index);
-        rebuildCompensationEditorWidgets();
-    }
-
-    private void saveCompensationRule() {
-        if (editingCompensationRule == null) return;
-        editingCompensationRule.setTitle(compensationTitleBox.getValue().trim());
+    private static int parseIntSafe(String s) {
         try {
-            editingCompensationRule.setRequiredDeaths(Integer.parseInt(compensationRequiredDeathsBox.getValue().trim()));
+            return Integer.parseInt(s.trim());
         } catch (NumberFormatException ignored) {
-            editingCompensationRule.setRequiredDeaths(1);
+            return 0;
         }
-
-        List<CompensationRule.CommandEntry> entries = editingCompensationRule.getCommands();
-        for (int i = 0; i < entries.size(); i++) {
-            CompensationRule.CommandEntry entry = entries.get(i);
-            entry.name = compensationCommandNameBoxes.get(i).getValue().trim();
-            entry.command = compensationCommandCmdBoxes.get(i).getValue().trim();
-        }
-
-        if (compensationIsAdding) {
-            compensationRules.add(editingCompensationRule);
-        } else {
-            for (int i = 0; i < compensationRules.size(); i++) {
-                if (compensationRules.get(i).getId().equals(editingCompensationRule.getId())) {
-                    compensationRules.set(i, editingCompensationRule);
-                    break;
-                }
-            }
-        }
-
-        ClientPlayNetworking.send(new SaveCompensationRulesPacket(new ArrayList<>(compensationRules)));
-        ClientCache.setCompensationRules(new ArrayList<>(compensationRules));
-        closeCompensationEditor();
     }
 
-    private void deleteCompensationRule() {
-        if (editingCompensationRule == null) return;
-        compensationRules.removeIf(r -> r.getId().equals(editingCompensationRule.getId()));
-        ClientPlayNetworking.send(new SaveCompensationRulesPacket(new ArrayList<>(compensationRules)));
-        ClientCache.setCompensationRules(new ArrayList<>(compensationRules));
-        closeCompensationEditor();
+    private void sendCompensation(int index) {
+        if (index < 0 || index >= beCerebellumed.size()) return;
+        if (compensationSettings.isEmpty()) {
+            sendHint("§c请先填写左侧补偿内容（身份卡/抽奖次数）");
+            return;
+        }
+        SyncCerebellumSettingsPacket.BeCerebellumedEntry entry = beCerebellumed.get(index);
+        int beCount = index < compensationBeCountBoxes.size() ? parseIntSafe(compensationBeCountBoxes.get(index).getValue()) : entry.count();
+        if (beCount < 1) {
+            sendHint("§c该行被脑次数至少为 1");
+            return;
+        }
+        ClientPlayNetworking.send(new SendCompensationPacket(entry.playerUuid(), beCount));
+    }
+
+    private void sendAllCompensation() {
+        if (compensationSettings.isEmpty()) {
+            sendHint("§c请先填写左侧补偿内容（身份卡/抽奖次数）");
+            return;
+        }
+        int sent = 0;
+        int n = Math.min(beCerebellumed.size(), 30);
+        for (int i = 0; i < n; i++) {
+            SyncCerebellumSettingsPacket.BeCerebellumedEntry entry = beCerebellumed.get(i);
+            int beCount = i < compensationBeCountBoxes.size() ? parseIntSafe(compensationBeCountBoxes.get(i).getValue()) : entry.count();
+            if (beCount < 1) continue;
+            ClientPlayNetworking.send(new SendCompensationPacket(entry.playerUuid(), beCount));
+            sent++;
+        }
+        if (sent > 0) {
+            sendHint("§a已全部补发（" + sent + " 人）");
+        } else {
+            sendHint("§c没有可补发的行（请填写被脑次数）");
+        }
     }
 
     // ================== 发布邮箱内嵌标签 ==================
@@ -1833,6 +1782,10 @@ public class NpcAdminScreen extends Screen {
                 contributionSelectedPeriod = p;
                 contributionPeriodMenuOpen = false;
                 contributionScroll = 0;
+                // 期数按钮文字跟随切换
+                if (contributionPeriodButton != null) {
+                    contributionPeriodButton.setMessage(Component.literal("第" + contributionSelectedPeriod + "期"));
+                }
                 return;
             }
         }
@@ -2108,6 +2061,18 @@ public class NpcAdminScreen extends Screen {
         int deathLabelY = cerebellumCheckboxY[2] + 22;
         graphics.drawString(this.font, Component.literal("小脑次数"), px + 10, deathLabelY, 0xFFFFFFFF, false);
 
+        // 递进模式勾选框（受惩罚后阈值递减1，最低1；设置值为最大值）
+        int progY = cerebellumProgressiveCheckboxY;
+        graphics.fill(cerebellumProgressiveCheckboxX, progY, cerebellumProgressiveCheckboxX + 12, progY + 12, 0xFFFFFFFF);
+        graphics.renderOutline(cerebellumProgressiveCheckboxX, progY, 12, 12, TrainStyleRenderHelper.CARD_BORDER);
+        if (editingCerebellumSettings.isProgressiveEnabled()) {
+            graphics.drawString(this.font, Component.literal("✓"), cerebellumProgressiveCheckboxX + 3, progY + 2, TrainStyleRenderHelper.CARD_BORDER, false);
+        }
+        graphics.drawString(this.font, Component.literal("递进模式（受惩罚后阈值递减1，最低1）"),
+            cerebellumProgressiveCheckboxX + 18, progY + 2, 0xFFFFFFFF, false);
+        // 恢复回合输入框（连续N局没小脑 → 阈值恢复上一级）
+        graphics.drawString(this.font, Component.literal("恢复回合"), px + 10, cerebellumRecoveryBaseY + 2, 0xFFFFFFFF, false);
+
         // 惩罚修饰符勾选框（替代原惩罚指令编辑器）
         String[] modLabels = {"惩罚-诅咒", "惩罚-高大", "惩罚-晕血症", "惩罚-纳税", "惩罚-偏执", "惩罚-沙哑"};
         boolean[] modValues = {
@@ -2156,8 +2121,9 @@ public class NpcAdminScreen extends Screen {
 
         int lineH = 12;
         int headerY = y + 18;
-        int reqDeaths = ClientCache.getCerebellumSettings().getRequiredDeaths();
-        graphics.drawString(this.font, Component.literal("玩家 | 小脑次数(" + reqDeaths + "次) | 惩罚次数 | 待执行"), x + 2, headerY, 0xFF333333, false);
+        boolean progressive = ClientCache.getCerebellumSettings().isProgressiveEnabled();
+        String headCurrent = progressive ? "小脑次数" : "小脑次数(" + ClientCache.getCerebellumSettings().getRequiredDeaths() + "次)";
+        graphics.drawString(this.font, Component.literal("玩家 | " + headCurrent + " | 惩罚次数 | 待执行"), x + 2, headerY, 0xFF333333, false);
         int contentY = headerY + lineH + 2;
 
         int totalH = cerebellumLeaderboard.size() * lineH;
@@ -2167,12 +2133,26 @@ public class NpcAdminScreen extends Screen {
         int drawY = contentY - (int) cerebellumPreviewScroll;
         for (SyncCerebellumSettingsPacket.CerebellumEntry e : cerebellumLeaderboard) {
             if (drawY + lineH < y || drawY > y + h) { drawY += lineH; continue; }
-            String line = e.playerName() + " | " + e.currentCount() + " | " + e.punishmentCount() + " | " + e.pendingCount();
+            String currentCell = progressive
+                ? e.currentCount() + "（" + e.currentRequired() + "次）"
+                : String.valueOf(e.currentCount());
+            String line = e.playerName() + " | " + currentCell + " | " + e.punishmentCount() + " | " + e.pendingCount();
             if (this.font.width(line) > w - 4) {
                 line = this.font.plainSubstrByWidth(line, w - 4);
             }
             graphics.drawString(this.font, Component.literal(line), x + 2, drawY, 0x333333, false);
             drawY += lineH;
+        }
+        // 被脑统计（可怜之人方块数据源）：紧凑显示在预览底部
+        if (!beCerebellumed.isEmpty()) {
+            int pityY = y + h - Math.min(12 * beCerebellumed.size(), 60) - 4;
+            graphics.drawString(this.font, Component.literal("被脑统计："), x + 2, pityY - 12, 0xFF999900, false);
+            int dy = pityY;
+            for (int i = 0; i < Math.min(beCerebellumed.size(), 5); i++) {
+                SyncCerebellumSettingsPacket.BeCerebellumedEntry be = beCerebellumed.get(i);
+                graphics.drawString(this.font, Component.literal(be.playerName() + " 被脑" + be.count() + "次"), x + 2, dy, 0x666600, false);
+                dy += 12;
+            }
         }
 
         if (totalH > h - lineH - 2) {
@@ -2216,8 +2196,27 @@ public class NpcAdminScreen extends Screen {
         this.addRenderableWidget(this.cerebellumRequiredDeathsBox);
         this.cerebellumRequiredDeathsBaseY = this.cerebellumRequiredDeathsBox.getY();
 
+        // 递进模式勾选框 + 恢复回合输入框
+        cerebellumProgressiveCheckboxX = px + 12;
+        cerebellumProgressiveCheckboxY = checkY + 28;
+        cerebellumProgressiveCheckboxBaseY = cerebellumProgressiveCheckboxY;
+        this.cerebellumRecoveryRoundsBox = new EditBox(this.font, px + 100, checkY + 50, 50, 16, Component.literal(""));
+        this.cerebellumRecoveryRoundsBox.setMaxLength(4);
+        this.cerebellumRecoveryRoundsBox.setValue(String.valueOf(editingCerebellumSettings.getRecoveryRounds()));
+        this.cerebellumRecoveryRoundsBox.setFilter(s -> s.matches("\\d*"));
+        this.cerebellumRecoveryRoundsBox.setResponder(s -> {
+            try {
+                int val = Integer.parseInt(s);
+                if (val < 1) val = 1;
+                editingCerebellumSettings.setRecoveryRounds(val);
+                saveCerebellumSettings();
+            } catch (NumberFormatException ignored) {}
+        });
+        this.addRenderableWidget(this.cerebellumRecoveryRoundsBox);
+        this.cerebellumRecoveryBaseY = this.cerebellumRecoveryRoundsBox.getY();
+
         // 惩罚修饰符勾选框（诅咒/高大/晕血症/纳税/偏执/沙哑），替代原惩罚指令编辑器
-        int modY = checkY + 30;
+        int modY = checkY + 74;
         for (int i = 0; i < 6; i++) {
             cerebellumModifierCheckboxX[i] = px + 12;
             cerebellumModifierCheckboxY[i] = modY;
@@ -2249,10 +2248,12 @@ public class NpcAdminScreen extends Screen {
         for (int i = 0; i < 3; i++) {
             cerebellumCheckboxY[i] = cerebellumCheckboxBaseY[i] - (int) scrollOffset;
         }
+        cerebellumProgressiveCheckboxY = cerebellumProgressiveCheckboxBaseY - (int) scrollOffset;
         for (int i = 0; i < 6; i++) {
             cerebellumModifierCheckboxY[i] = cerebellumModifierCheckboxBaseY[i] - (int) scrollOffset;
         }
         setWidgetScroll(cerebellumRequiredDeathsBox, cerebellumRequiredDeathsBaseY, scrollTop, scrollBottom);
+        setWidgetScroll(cerebellumRecoveryRoundsBox, cerebellumRecoveryBaseY, scrollTop, scrollBottom);
     }
 
     private void rebuildFeedbackWidgets(int px, int py) {
@@ -2344,6 +2345,7 @@ public class NpcAdminScreen extends Screen {
             case 6 -> editingCerebellumSettings.setTaxedEnabled(!editingCerebellumSettings.isTaxedEnabled());
             case 7 -> editingCerebellumSettings.setParanoidEnabled(!editingCerebellumSettings.isParanoidEnabled());
             case 8 -> editingCerebellumSettings.setHoarseEnabled(!editingCerebellumSettings.isHoarseEnabled());
+            case 9 -> editingCerebellumSettings.setProgressiveEnabled(!editingCerebellumSettings.isProgressiveEnabled());
         }
         saveCerebellumSettings();
         rebuildCerebellumEditorWidgets();
@@ -2355,6 +2357,13 @@ public class NpcAdminScreen extends Screen {
                 editingCerebellumSettings.setRequiredDeaths(Integer.parseInt(cerebellumRequiredDeathsBox.getValue().trim()));
             } catch (NumberFormatException ignored) {
                 editingCerebellumSettings.setRequiredDeaths(1);
+            }
+        }
+        if (cerebellumRecoveryRoundsBox != null) {
+            try {
+                editingCerebellumSettings.setRecoveryRounds(Integer.parseInt(cerebellumRecoveryRoundsBox.getValue().trim()));
+            } catch (NumberFormatException ignored) {
+                editingCerebellumSettings.setRecoveryRounds(3);
             }
         }
 
@@ -2370,6 +2379,8 @@ public class NpcAdminScreen extends Screen {
         editingCerebellumSettings.setKillerTeamKillNoGrenadeEnabled(cerebellumSettings.isKillerTeamKillNoGrenadeEnabled());
         editingCerebellumSettings.setKillerTeamKillGrenadeOnlyEnabled(cerebellumSettings.isKillerTeamKillGrenadeOnlyEnabled());
         editingCerebellumSettings.setRequiredDeaths(cerebellumSettings.getRequiredDeaths());
+        editingCerebellumSettings.setProgressiveEnabled(cerebellumSettings.isProgressiveEnabled());
+        editingCerebellumSettings.setRecoveryRounds(cerebellumSettings.getRecoveryRounds());
         editingCerebellumSettings.setCursedEnabled(cerebellumSettings.isCursedEnabled());
         editingCerebellumSettings.setTallEnabled(cerebellumSettings.isTallEnabled());
         editingCerebellumSettings.setHemophobiaEnabled(cerebellumSettings.isHemophobiaEnabled());
@@ -2384,6 +2395,12 @@ public class NpcAdminScreen extends Screen {
         if (cerebellumExportBtnX >= 0 && cerebellumExportBtnY >= 0
             && isMouseOver(cerebellumExportBtnX, cerebellumExportBtnY, 40, 14, (int) mouseX, (int) mouseY)) {
             ClientPlayNetworking.send(new com.kghua.npcai.network.ExportCerebellumPacket());
+            return;
+        }
+        // 递进模式勾选框
+        if (cerebellumProgressiveCheckboxX >= 0 && cerebellumProgressiveCheckboxY >= 0
+            && isMouseOver(cerebellumProgressiveCheckboxX, cerebellumProgressiveCheckboxY, 12, 12, (int) mouseX, (int) mouseY)) {
+            toggleCerebellumMode(9);
             return;
         }
         for (int i = 0; i < 3; i++) {
@@ -2425,13 +2442,24 @@ public class NpcAdminScreen extends Screen {
                 }
                 return true;
             }
-            if (activeTab == 5 && editingCompensationRule != null) {
+            if (activeTab == 5) {
+                int px = (this.width - PANEL_W) / 2;
                 int py = (this.height - PANEL_H) / 2;
-                int visibleHeight = PANEL_H - 80;
-                int totalHeight = Math.max(0, compensationAddCommandBaseY + 18 - (py + 52));
-                if (totalHeight > visibleHeight) {
-                    scrollOffset -= scrollY * 15;
-                    applyCompensationEditorScroll();
+                // 鼠标在右侧补偿表单内 → 滚动表单列表（被脑玩家行）
+                int formX = px + PANEL_W * 3 / 5;
+                int formW = PANEL_W * 2 / 5 - 10;
+                int formY = py + 90;
+                int formBottom = py + PANEL_H - 32;
+                if (mouseX >= formX && mouseX <= formX + formW
+                    && mouseY >= formY && mouseY <= formBottom) {
+                    int totalH = Math.min(beCerebellumed.size(), 30) * 20;
+                    if (totalH > formBottom - formY) {
+                        compensationFormScroll -= scrollY * 12;
+                        compensationFormScroll = Math.max(0,
+                            Math.min(compensationFormScroll, totalH - (formBottom - formY)));
+                        applyCompensationFormScroll();
+                    }
+                    return true;
                 }
                 return true;
             }
@@ -2475,7 +2503,6 @@ public class NpcAdminScreen extends Screen {
             }
             else if (activeTab == 2) totalHeight = players.size() * 28;
             else if (activeTab == 3) totalHeight = gridRows(questionnaires.size()) * (CARD_H + CARD_GAP);
-            else if (activeTab == 5) totalHeight = compensationRules.size() * (CARD_H + CARD_GAP) + 10;
             else if (activeTab == 7) {
                 // 期数菜单打开时优先滚动期数列表
                 if (contributionPeriodMenuOpen) {

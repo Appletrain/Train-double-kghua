@@ -1,6 +1,7 @@
 package com.cowboymod.client;
 
 import com.cowboymod.CowboyMod;
+import com.cowboymod.actor.client.ActorClient;
 import com.cowboymod.entity.CowboyPuppetEntity;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
@@ -16,6 +17,7 @@ public class CowboyModClient implements ClientModInitializer {
         CowboyMod.LOGGER.info("Western Cowboy client initializing...");
         CowboyDuelHud.register();
         SkinIconExporter.init();
+        ActorClient.register();
 
         EntityRendererRegistry.register(CowboyMod.COWBOY_PUPPET, ctx ->
                 new EntityRenderer<CowboyPuppetEntity>(ctx) {

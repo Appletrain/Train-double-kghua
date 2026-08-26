@@ -12,11 +12,13 @@ import java.util.UUID;
 
 public class NpcData {
     public enum FollowMode {
-        FIXED, RANDOM_WALK, FOLLOW_RED_DOT
+        // RANDOM_WALK 保留枚举值仅为兼容旧存档 NBT（fromNbt valueOf 不炸）；
+        // 行为已替换为 RANDOM_FOLLOW（每 1 分钟随机切换一名玩家跟随），旧数据自动获得新行为
+        FIXED, RANDOM_WALK, FOLLOW_RED_DOT, RANDOM_FOLLOW
     }
 
     public enum ViewMode {
-        RANDOM, FOLLOW_NEAREST_PLAYER
+        RANDOM, FOLLOW_NEAREST_PLAYER, FOLLOW_FOLLOW_TARGET
     }
 
     private final UUID npcUuid;

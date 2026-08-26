@@ -2,12 +2,14 @@ package com.kghua.npcai.command;
 
 import com.kghua.npcai.data.Contribution;
 import com.kghua.npcai.data.ContributionStorage;
+import com.kghua.npcai.data.NpcDataManager;
 import com.kghua.npcai.data.PlayerMapGroupStorage;
 import com.kghua.npcai.data.TeleportPoint;
 import com.kghua.npcai.data.TeleportPointStorage;
 import com.kghua.npcai.entity.CustomerServiceNpcEntity;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -17,6 +19,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -113,6 +116,32 @@ public class PlayNpcCommand {
                                 );
                                 return 1;
                             })))))
+            .then(Commands.literal("remove")
+                .requires(source -> source.hasPermission(2))
+                .then(Commands.argument("npcName", StringArgumentType.greedyString())
+                    .suggests((ctx, builder) -> {
+                        for (CustomerServiceNpcEntity npc : findNpcs(ctx.getSource().getServer())) {
+                            builder.suggest(npc.getNpcName());
+                        }
+                        return builder.buildFuture();
+                    })
+                    .executes(ctx -> {
+                        String npcName = StringArgumentType.getString(ctx, "npcName");
+                        CommandSourceStack source = ctx.getSource();
+                        List<CustomerServiceNpcEntity> matched = findNpcs(source.getServer()).stream()
+                            .filter(npc -> npcName.equals(npc.getNpcName())).toList();
+                        if (matched.isEmpty()) {
+                            source.sendFailure(Component.literal("§c未找到名为 " + npcName + " 的NPC"));
+                            return 0;
+                        }
+                        for (CustomerServiceNpcEntity npc : matched) {
+                            java.util.UUID npcUuid = npc.getUUID();
+                            npc.discard(); // 移除实体（实体不写区块 NBT，随卸载自然消失）
+                            NpcDataManager.delete(npcUuid); // 软删除数据（保留磁盘备份，不再加载）
+                        }
+                        source.sendSuccess(() -> Component.literal("§a已删除NPC：" + npcName + "（" + matched.size() + " 个）"), true);
+                        return 1;
+                    })))
             .then(Commands.literal("list")
                 .executes(ctx -> {
                     CommandSourceStack source = ctx.getSource();
@@ -188,35 +217,51 @@ public class PlayNpcCommand {
                             return 0;
                         })))));
 
-        // /tpnpc <NPC名称>：把执行者传送到指定NPC所在位置（名称自动补全）
+        // /tpnpc <NPC名称> [玩家名称]：把指定玩家（缺省为执行者自己）传送到指定NPC所在位置（名称自动补全）
         dispatcher.register(Commands.literal("tpnpc")
             .requires(source -> source.hasPermission(2))
-            .then(Commands.argument("npcName", StringArgumentType.greedyString())
+            .then(Commands.argument("npcName", StringArgumentType.word())
                 .suggests((ctx, builder) -> {
                     for (CustomerServiceNpcEntity npc : findNpcs(ctx.getSource().getServer())) {
                         builder.suggest(npc.getNpcName());
                     }
                     return builder.buildFuture();
                 })
-                .executes(ctx -> {
-                    String npcName = StringArgumentType.getString(ctx, "npcName");
-                    CommandSourceStack source = ctx.getSource();
-                    if (!(source.getEntity() instanceof ServerPlayer player)) {
+                // 可选玩家参数（贪婪参数必须在最后）：/tpnpc <NPC名称> <玩家名称>
+                .then(Commands.argument("playerName", StringArgumentType.greedyString())
+                    .executes(ctx -> teleportToNpc(ctx, StringArgumentType.getString(ctx, "playerName"))))
+                .executes(ctx -> teleportToNpc(ctx, null))));
+    }
+
+    private static int teleportToNpc(CommandContext<CommandSourceStack> ctx, String playerName) {
+        String npcName = StringArgumentType.getString(ctx, "npcName");
+        CommandSourceStack source = ctx.getSource();
+        for (CustomerServiceNpcEntity npc : findNpcs(source.getServer())) {
+            if (npcName.equals(npc.getNpcName())) {
+                ServerPlayer target;
+                if (playerName != null) {
+                    target = source.getServer().getPlayerList().getPlayerByName(playerName);
+                    if (target == null) {
+                        source.sendFailure(Component.literal("§c未找到玩家 " + playerName));
+                        return 0;
+                    }
+                } else {
+                    if (!(source.getEntity() instanceof ServerPlayer p)) {
                         source.sendFailure(Component.literal("该命令只能由玩家执行"));
                         return 0;
                     }
-                    for (CustomerServiceNpcEntity npc : findNpcs(player.getServer())) {
-                        if (npcName.equals(npc.getNpcName())) {
-                            player.teleportTo((net.minecraft.server.level.ServerLevel) npc.level(),
-                                npc.getX(), npc.getY(), npc.getZ(), player.getYRot(), player.getXRot());
-                            source.sendSuccess(() -> Component.literal("§a已传送到NPC：" + npc.getNpcName()
-                                + "（" + formatCoord(npc.getX()) + ", " + formatCoord(npc.getY()) + ", " + formatCoord(npc.getZ()) + "）"), true);
-                            return 1;
-                        }
-                    }
-                    source.sendFailure(Component.literal("§c未找到名为 " + npcName + " 的NPC"));
-                    return 0;
-                })));
+                    target = p;
+                }
+                target.teleportTo((net.minecraft.server.level.ServerLevel) npc.level(),
+                    npc.getX(), npc.getY(), npc.getZ(), target.getYRot(), target.getXRot());
+                String who = playerName != null ? target.getName().getString() : "你";
+                source.sendSuccess(() -> Component.literal("§a已将 " + who + " 传送到NPC：" + npc.getNpcName()
+                    + "（" + formatCoord(npc.getX()) + ", " + formatCoord(npc.getY()) + ", " + formatCoord(npc.getZ()) + "）"), true);
+                return 1;
+            }
+        }
+        source.sendFailure(Component.literal("§c未找到名为 " + npcName + " 的NPC"));
+        return 0;
     }
 
     /** 查找服务器所有维度中已加载的NPC实体 */

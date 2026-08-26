@@ -1,6 +1,6 @@
 {
-  "role.huarolemods.vengeance_agent": "冤仇代行",
-  "role.huarolemods.vengeance_agent.description": "殺手陣營\n冤仇代行需要購買委託將兩個隨機好人玩家標記為委託目標，委託目標在常規視角中持續發出紫色高亮，擊殺委託目標可以獲得雙倍報酬。\n冤仇代行的技能為晶狀體，可選擇並透視一個委託目標的背包。晶狀體需在商店購買後才可使用！\n冤仇之刃是冤仇代行的專屬刀，冤仇之刃的cd會隨著玩家數量增多而減少（最低為10s）",
+  "role.huarolemods.vengeance_agent": "連環殺手",
+  "role.huarolemods.vengeance_agent.description": "殺手陣營\n連環殺手需要購買委託將兩個隨機好人玩家標記為委託目標，委託目標在常規視角中持續發出紫色高亮，擊殺委託目標可以獲得雙倍報酬。\n連環殺手的技能為晶狀體，可選擇並透視一個委託目標的背包。晶狀體需在商店購買後才可使用！\n連環之刃是連環殺手的專屬刀，連環之刃的cd會隨著玩家數量增多而減少（最低為10s）",
 
   "info.screen.roleid.vengeance_agent": "殺手陣營角色。購買委託標記目標，擊殺獲得雙倍報酬，購買晶狀體後可透視目標背包。",
 
@@ -17,13 +17,13 @@
   "role.huarolemods.vengeance_agent.ability.assassination": "暗殺委託系統",
   "role.huarolemods.vengeance_agent.ability.lens": "晶狀體透視系統",
 
-  "role.huarolemods.vengeance_agent.assassination.desc": "冤仇代行需要購買委託將兩個隨機好人玩家標記為委託目標，委託目標在常規視角中持續發出紫色高亮，擊殺委託目標可以獲得雙倍報酬。",
+  "role.huarolemods.vengeance_agent.assassination.desc": "連環殺手需要購買委託將兩個隨機好人玩家標記為委託目標，委託目標在常規視角中持續發出紫色高亮，擊殺委託目標可以獲得雙倍報酬。",
 
   "role.huarolemods.vengeance_agent.reward.self_kill": "$200",
   "role.huarolemods.vengeance_agent.reward.other_kill": "$30",
   "role.huarolemods.vengeance_agent.reward.normal_kill": "$100",
 
-  "role.huarolemods.vengeance_agent.lens.desc": "冤仇代行的技能為晶狀體，可選擇並透視一個委託目標的背包。晶狀體需在商店購買後才可使用！",
+  "role.huarolemods.vengeance_agent.lens.desc": "連環殺手的技能為晶狀體，可選擇並透視一個委託目標的背包。晶狀體需在商店購買後才可使用！",
 
   "shop.huarolemods.vengeance_agent.reset_contracts": "購買委託",
   "shop.huarolemods.vengeance_agent.reset_contracts.desc": "花費$30購買新的暗殺委託，上一批委託目標必須全部死亡",
@@ -44,20 +44,20 @@
   "hud.huarolemods.vengeance_agent.lens_active": "晶狀體: 已啟用",
   "hud.huarolemods.vengeance_agent.lens_viewing": "查看目標: %s",
 
-  "announcement.star.role.huarolemods.vengeance_agent": "冤仇代行",
+  "announcement.star.role.huarolemods.vengeance_agent": "連環殺手",
   "announcement.star.goals.huarolemods.vengeance_agent": "完成暗殺委託獲得高額報酬，利用晶狀體查看委託對象背包！",
 
-  "announcement.star.role.vengeance_agent": "冤仇代行",
+  "announcement.star.role.vengeance_agent": "連環殺手",
   "announcement.star.goals.vengeance_agent": "完成暗殺委託獲得高額報酬，利用晶狀體查看委託對象背包！",
 
-  "item.huarolemods.vengeance_knife": "冤仇之刃",
+  "item.huarolemods.vengeance_knife": "連環之刃",
   "item.huarolemods.vengeance_knife.desc": "專為殺手設計的利刃，冷卻時間隨遊玩人數增加而減少",
   "item.huarolemods.vengeance_lens": "晶狀體",
   "item.huarolemods.vengeance_lens.desc": "支付$125啟用後解鎖技能：可持續查看委託目標背包；蹲下按技能鍵切換目標，站立按技能鍵打開介面",
   "item.huarolemods.vengeance_lens.effect": "§c啟用後可透視委託目標的背包內容",
   "item.huarolemods.vengeance_lens.cool": "§7技能冷卻: 60秒",
   "item.huarolemods.reset_contract": "購買委託",
-  "item.huarolemods.robber_pistol": "冤仇之槍",
+  "item.huarolemods.robber_pistol": "連環之槍",
   "item.huarolemods.robber_pistol.desc": "擊中後有50%概率掉落",
 
   "screen.huarolemods.lens_view": "晶狀體透視 - %s",

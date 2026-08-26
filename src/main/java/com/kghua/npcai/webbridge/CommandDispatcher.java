@@ -5,6 +5,7 @@ import com.kghua.npcai.NpcAiMod;
 import com.kghua.npcai.webbridge.handlers.AdminHandler;
 import com.kghua.npcai.webbridge.handlers.CatalogHandler;
 import com.kghua.npcai.webbridge.handlers.CerebellumHandler;
+import com.kghua.npcai.webbridge.handlers.CompensationHandler;
 import com.kghua.npcai.webbridge.handlers.ChatInHandler;
 import com.kghua.npcai.webbridge.handlers.ConfigHandler;
 import com.kghua.npcai.webbridge.handlers.ContributionHandler;
@@ -14,6 +15,7 @@ import com.kghua.npcai.webbridge.handlers.MailHandler;
 import com.kghua.npcai.webbridge.handlers.QuestionnaireHandler;
 import com.kghua.npcai.webbridge.handlers.ServerInfoHandler;
 import com.kghua.npcai.webbridge.handlers.StatsHandler;
+import com.kghua.npcai.webbridge.handlers.TradeHandler;
 import net.minecraft.server.MinecraftServer;
 
 import java.util.HashMap;
@@ -47,6 +49,12 @@ public final class CommandDispatcher {
         register("cerebellum.board", cerebellum);
         register("cerebellum.details", cerebellum);
         register("cerebellum.export", cerebellum);
+        register("cerebellum.get", cerebellum);
+        register("cerebellum.set", cerebellum);
+        CompensationHandler compensation = new CompensationHandler();
+        register("compensation.get", compensation);
+        register("compensation.set", compensation);
+        register("compensation.send", compensation);
         CatalogHandler catalog = new CatalogHandler();
         register("catalog.all", catalog);
         ContributionHandler contrib = new ContributionHandler();
@@ -57,6 +65,7 @@ public final class CommandDispatcher {
         register("contrib.approve", contrib);
         register("contrib.pending", contrib);
         register("contrib.export", contrib);
+        register("contrib.history", contrib);
         QuestionnaireHandler questionnaire = new QuestionnaireHandler();
         register("questionnaire.list", questionnaire);
         register("questionnaire.get", questionnaire);
@@ -79,6 +88,10 @@ public final class CommandDispatcher {
         register("lottery.roll", lottery);
         register("lottery.exchange", lottery);
         register("lottery.history", lottery);
+        TradeHandler trade = new TradeHandler();
+        register("trade.create", trade);
+        register("trade.buy", trade);
+        register("trade.myskins", trade);
     }
 
     public static void register(String cmd, Handler handler) {

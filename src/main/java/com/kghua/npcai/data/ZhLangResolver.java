@@ -28,6 +28,8 @@ public final class ZhLangResolver {
         load("/assets/noellesroles/lang/zh_cn.json");
         load("/assets/item_intro/lang/zh_cn.json");
         load("/assets/harpymodloader/lang/zh_cn.json");
+        // 本 mod 自己的中文语言文件（图鉴服务端直读演员等角色条目）
+        load("/assets/western_cowboy/lang/zh_cn.json");
         NpcAiMod.LOGGER.info("[zh-lang] 服务端中文词典加载完成，共 {} 条", TRANSLATIONS.size());
     }
 

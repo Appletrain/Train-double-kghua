@@ -1,0 +1,16 @@
+{
+  "_template_version": 1,
+  "default_ai_api_url": "http://127.0.0.1:8000/api/chat",
+  "lottery_reward_command": "sr give_lottery %1$s %2$d",
+  "_comment": "玩家进入服务器时会将 default_ai_api_url 同步给客户端作为默认 AI 地址；lottery_reward_command 用于邮件奖励抽奖次数，%1$s 为玩家名，%2$d 为次数。此文件由模组启动时自动按模板迁移（只补缺失键、绝不覆盖已有值），请勿手工删除 _template_version。",
+  "web_bridge": {
+    "enabled": false,
+    "url": "ws://127.0.0.1:3000/ws",
+    "token": "dev-bridge-token",
+    "server_id": "habitatrain",
+    "server_name": "残月哈比快车",
+    "server_description": "",
+    "server_address": "zx2.sjcmc.cn:36197",
+    "_comment": "网站互通桥接配置：enabled 是否启用（改 false 后重启模组不再启动桥接，需手动恢复）；url/token 与网站后端 WEB_BRIDGE_TOKEN 对应（token 线上修改重启生效）；server_id/name/description/address 用于网站服务器列表展示（name/description/address 修改即时重连生效）"
+  }
+}

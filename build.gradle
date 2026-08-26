@@ -86,3 +86,17 @@ java {
     withSourcesJar()
 }
 
+// 无 JUnit 测试：test 任务不执行（自测走下方 JavaExec 任务）
+tasks.withType(Test).configureEach {
+    enabled = false
+}
+
+// 配置迁移自测（纯 main，无 JUnit；依赖 processResources 保证模板资源可达）
+tasks.register('configMigrationSelfTest', JavaExec) {
+    dependsOn tasks.processResources
+    group = 'verification'
+    description = 'Run ConfigFileManager migration self-test'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.kghua.npcai.server.config.ConfigMigrationSelfTest'
+}
+
