@@ -101,11 +101,13 @@ public class CompensationHandler implements CommandDispatcher.Handler {
         s.setNeutralCards(base.getNeutralCards());
         s.setNeutralForKillerCards(base.getNeutralForKillerCards());
         s.setLottery(base.getLottery());
+        s.setAutoThreshold(base.getAutoThreshold());
         if (patch.has("killerCards")) s.setKillerCards(patch.get("killerCards").getAsInt());
         if (patch.has("civilianCards")) s.setCivilianCards(patch.get("civilianCards").getAsInt());
         if (patch.has("neutralCards")) s.setNeutralCards(patch.get("neutralCards").getAsInt());
         if (patch.has("neutralForKillerCards")) s.setNeutralForKillerCards(patch.get("neutralForKillerCards").getAsInt());
         if (patch.has("lottery")) s.setLottery(patch.get("lottery").getAsInt());
+        if (patch.has("autoThreshold")) s.setAutoThreshold(patch.get("autoThreshold").getAsInt());
         return s;
     }
 

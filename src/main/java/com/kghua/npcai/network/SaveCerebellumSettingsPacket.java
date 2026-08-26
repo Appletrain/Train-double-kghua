@@ -17,6 +17,9 @@ public record SaveCerebellumSettingsPacket(CerebellumSettings settings) implemen
                 buf.writeBoolean(pkt.settings.isKillerTeamKillNoGrenadeEnabled());
                 buf.writeBoolean(pkt.settings.isKillerTeamKillGrenadeOnlyEnabled());
                 buf.writeVarInt(pkt.settings.getRequiredDeaths());
+                // 递进模式字段（与 SyncCerebellumSettingsPacket 顺序一致；曾漏编解码导致勾选被服务端回弹为 false）
+                buf.writeBoolean(pkt.settings.isProgressiveEnabled());
+                buf.writeVarInt(pkt.settings.getRecoveryRounds());
                 buf.writeBoolean(pkt.settings.isCursedEnabled());
                 buf.writeBoolean(pkt.settings.isTallEnabled());
                 buf.writeBoolean(pkt.settings.isHemophobiaEnabled());
@@ -30,6 +33,8 @@ public record SaveCerebellumSettingsPacket(CerebellumSettings settings) implemen
                 settings.setKillerTeamKillNoGrenadeEnabled(buf.readBoolean());
                 settings.setKillerTeamKillGrenadeOnlyEnabled(buf.readBoolean());
                 settings.setRequiredDeaths(buf.readVarInt());
+                settings.setProgressiveEnabled(buf.readBoolean());
+                settings.setRecoveryRounds(buf.readVarInt());
                 settings.setCursedEnabled(buf.readBoolean());
                 settings.setTallEnabled(buf.readBoolean());
                 settings.setHemophobiaEnabled(buf.readBoolean());

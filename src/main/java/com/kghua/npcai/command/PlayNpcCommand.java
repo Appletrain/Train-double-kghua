@@ -229,6 +229,13 @@ public class PlayNpcCommand {
                 })
                 // 可选玩家参数（贪婪参数必须在最后）：/tpnpc <NPC名称> <玩家名称>
                 .then(Commands.argument("playerName", StringArgumentType.greedyString())
+                    .suggests((ctx, builder) -> {
+                        // Tab 补全在线玩家名（与 npcName 补全同款模式）
+                        for (net.minecraft.server.level.ServerPlayer p : ctx.getSource().getServer().getPlayerList().getPlayers()) {
+                            builder.suggest(p.getName().getString());
+                        }
+                        return builder.buildFuture();
+                    })
                     .executes(ctx -> teleportToNpc(ctx, StringArgumentType.getString(ctx, "playerName"))))
                 .executes(ctx -> teleportToNpc(ctx, null))));
     }
@@ -252,11 +259,14 @@ public class PlayNpcCommand {
                     }
                     target = p;
                 }
-                target.teleportTo((net.minecraft.server.level.ServerLevel) npc.level(),
-                    npc.getX(), npc.getY(), npc.getZ(), target.getYRot(), target.getXRot());
+                // 语义：NPC tp 到玩家处（不是玩家飞 NPC）；7 参 teleportTo（Entity 版）自动处理跨维度，NPC 保持原朝向
+                net.minecraft.server.level.ServerLevel playerLevel = (net.minecraft.server.level.ServerLevel) target.level();
+                npc.teleportTo(playerLevel, target.getX(), target.getY(), target.getZ(),
+                    java.util.Set.of(), npc.getYRot(), npc.getXRot());
                 String who = playerName != null ? target.getName().getString() : "你";
-                source.sendSuccess(() -> Component.literal("§a已将 " + who + " 传送到NPC：" + npc.getNpcName()
-                    + "（" + formatCoord(npc.getX()) + ", " + formatCoord(npc.getY()) + ", " + formatCoord(npc.getZ()) + "）"), true);
+                source.sendSuccess(() -> Component.literal("§a已将NPC：" + npc.getNpcName()
+                    + " 传送到玩家 " + who + " 所在位置（" + formatCoord(target.getX()) + ", " + formatCoord(target.getY())
+                    + ", " + formatCoord(target.getZ()) + "）"), true);
                 return 1;
             }
         }

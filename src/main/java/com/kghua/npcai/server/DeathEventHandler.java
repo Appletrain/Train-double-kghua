@@ -653,6 +653,8 @@ public class DeathEventHandler {
                     CerebellumDetailStore.KIND_CIVILIAN_SELF_KILL, victimUuid, victimName);
                 // 被小脑玩家计数 +1（跨局累计，供可怜之人方块与补偿表单）
                 CerebellumStorage.incrementBeCerebellumedCount(victimUuid, victimName);
+                // 自动补偿：被脑次数达阈值或其倍数自动发补偿邮箱（victimUuid 可能为 null，方法内防空）
+                NpcAiMod.checkAutoCompensation(server, victimUuid);
                 NpcAiMod.LOGGER.info("小脑榜：{} 因小脑死亡（shot_innocent），小脑次数 +1，被小脑玩家={}",
                     serverVictim.getName().getString(), victimName == null ? "未知" : victimName);
             }
@@ -707,6 +709,8 @@ public class DeathEventHandler {
                 CerebellumDetailStore.add(killer.getUUID(), killer.getName().getString(), kind,
                     victim.getUUID(), victim.getName().getString());
                 CerebellumStorage.incrementBeCerebellumedCount(victim.getUUID(), victim.getName().getString());
+                // 自动补偿：被脑（被杀的队友）次数达阈值或其倍数自动发补偿邮箱
+                NpcAiMod.checkAutoCompensation(server, victim.getUUID());
                 NpcAiMod.LOGGER.info("小脑榜：杀手互杀 {} 击杀 {}，killer 小脑 +1", killer.getName().getString(), victim.getName().getString());
             }
         }

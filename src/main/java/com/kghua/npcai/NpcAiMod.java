@@ -90,10 +90,10 @@ public class NpcAiMod implements ModInitializer {
     public static final Block CEREBELLUM_BOARD_XL_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 9, 9);
     // 小脑榜 7×7 格式
     public static final Block CEREBELLUM_BOARD_7X7_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 7, 7);
-    // 可怜之人系列（2高5宽）：按被脑次数排名各显示 top1/top2/top3
-    public static final Block PITY_BOARD_TOP1_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 5, 2, "最可怜之人");
-    public static final Block PITY_BOARD_TOP2_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 5, 2, "次可怜之人");
-    public static final Block PITY_BOARD_TOP3_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 5, 2, "也可怜之人");
+    // 可怜之人系列（3宽1高）：按被脑次数排名各显示 top1/top2/top3
+    public static final Block PITY_BOARD_TOP1_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 3, 1, "最可怜之人");
+    public static final Block PITY_BOARD_TOP2_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 3, 1, "次可怜之人");
+    public static final Block PITY_BOARD_TOP3_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 3, 1, "也可怜之人");
     public static final net.minecraft.world.level.block.entity.BlockEntityType<com.kghua.npcai.block.CerebellumBoardBlockEntity> CEREBELLUM_BOARD_BE =
         net.minecraft.world.level.block.entity.BlockEntityType.Builder.of(
             com.kghua.npcai.block.CerebellumBoardBlockEntity::new,
@@ -200,6 +200,8 @@ public class NpcAiMod implements ModInitializer {
                     LOGGER.info("Delivered pending compensation mail to player {}", cp.playerName);
                 }
             }
+            // 自动补偿兜底：阈值中途改小、已过倍数但玩家未再被脑时，上线检查一次（幂等，已发倍数不重复发）
+            checkAutoCompensation(server, joiningComp.getUUID());
 
             // 补发离线期间获得的投稿奖励（每期前三名：身份卡/抽奖次数需在线发放，邮箱已随上线投递）
             ServerPlayer joining = handler.getPlayer();
@@ -1560,6 +1562,27 @@ public class NpcAiMod implements ModInitializer {
         if (name == null) name = targetUuid.toString().substring(0, 8);
         CompensationSettingsStore.addPending(new CompensationPending(targetUuid, name, beCount, s.toCardsArray(), s.getLottery()));
         return new CompensationSendResult(true, true, name, "不在线，补偿已排队，上线后自动发放");
+    }
+
+    /**
+     * 自动补偿检查：被脑次数达到阈值（如 5）或其倍数（5/10/15...）自动发补偿邮件。
+     * 计数不清零，已发倍数水位线记录在 deliveredMultiples（发过不重复）；阈值 &lt;=0 关闭自动发放。
+     * 被脑计数写入点（DeathEventHandler 两处 + JOIN 兜底）调用，幂等。
+     */
+    public static void checkAutoCompensation(MinecraftServer server, UUID uuid) {
+        if (uuid == null || server == null) return;
+        int threshold = CompensationSettingsStore.getSettings().getAutoThreshold();
+        if (threshold <= 0) return;
+        int count = CerebellumStorage.getBeCerebellumedCount(uuid);
+        if (count <= 0) return;
+        int multiple = count / threshold;
+        if (multiple <= 0 || multiple <= CompensationSettingsStore.getDeliveredMultiple(uuid)) return;
+        CompensationSendResult r = sendCompensation(server, uuid, count);
+        if (r.ok()) {
+            CompensationSettingsStore.setDeliveredMultiple(uuid, multiple);
+            LOGGER.info("自动补偿：{} 被脑 {} 次（阈值 {}，倍数 {}）已发补偿邮件",
+                r.name(), count, threshold, multiple);
+        }
     }
 
     private static void deliverCompensationMail(ServerPlayer target, int beCount, int[] cards, int lottery) {

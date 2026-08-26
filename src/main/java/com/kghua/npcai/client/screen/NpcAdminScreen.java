@@ -187,17 +187,14 @@ public class NpcAdminScreen extends Screen {
     private UUID pendingDeleteMail = null;
     private boolean pendingDeleteNpc = false;
 
-    // 补偿设置内嵌状态（被小脑补偿：左侧内容设置 + 右侧表单）
+    // 补偿设置内嵌状态（被小脑补偿：左侧内容设置 + 右侧只读表单）
     private CompensationSettings compensationSettings = new CompensationSettings();
     private EditBox compensationKillerCardsBox;
     private EditBox compensationCivilianCardsBox;
     private EditBox compensationNeutralCardsBox;
     private EditBox compensationNeutralForKillerCardsBox;
     private EditBox compensationLotteryBox;
-    private final List<EditBox> compensationBeCountBoxes = new ArrayList<>();
-    private final List<Button> compensationSendButtons = new ArrayList<>();
-    private final List<Integer> compensationBeCountBaseYs = new ArrayList<>();
-    private final List<Integer> compensationSendBaseYs = new ArrayList<>();
+    private EditBox compensationAutoThresholdBox;
     private double compensationFormScroll = 0;
 
     // 小脑设置内嵌编辑状态
@@ -396,6 +393,7 @@ public class NpcAdminScreen extends Screen {
         this.compensationSettings.setNeutralCards(settings.getNeutralCards());
         this.compensationSettings.setNeutralForKillerCards(settings.getNeutralForKillerCards());
         this.compensationSettings.setLottery(settings.getLottery());
+        this.compensationSettings.setAutoThreshold(settings.getAutoThreshold());
     }
 
     public void setCerebellumSettings(CerebellumSettings settings) {
@@ -1211,11 +1209,14 @@ public class NpcAdminScreen extends Screen {
         graphics.drawString(this.font, Component.literal("杀手中立卡"), px + 10, rowY + 2, 0xFFFFFFFF, false);
         rowY += 22;
         graphics.drawString(this.font, Component.literal("抽奖次数"), px + 10, rowY + 2, 0xFFFFFFFF, false);
-        graphics.drawString(this.font, Component.literal("邮箱发放：标题「被小脑补偿！」"), px + 10, py + 196, 0xFFCCCCCC, false);
-        graphics.drawString(this.font, Component.literal("内容：由于您被小脑<N>次，特此补偿以下奖励。"), px + 10, py + 210, 0xFFCCCCCC, false);
-        graphics.drawString(this.font, Component.literal("领取期限为永久。"), px + 10, py + 224, 0xFFCCCCCC, false);
+        rowY += 22;
+        graphics.drawString(this.font, Component.literal("自动发放被脑次数"), px + 10, rowY + 2, 0xFFFFFFFF, false);
+        graphics.drawString(this.font, Component.literal("（0=关闭；达阈值或其倍数自动发补偿邮箱）"), px + 10, py + 218, 0xFFCCCCCC, false);
+        graphics.drawString(this.font, Component.literal("邮箱发放：标题「被小脑补偿！」"), px + 10, py + 232, 0xFFCCCCCC, false);
+        graphics.drawString(this.font, Component.literal("内容：由于您被小脑<N>次，特此补偿以下奖励。"), px + 10, py + 246, 0xFFCCCCCC, false);
+        graphics.drawString(this.font, Component.literal("领取期限为永久。"), px + 10, py + 260, 0xFFCCCCCC, false);
 
-        // 右侧：补偿表单（被小脑玩家，最多30人；次数每行可改，补发按钮在每行右侧）
+        // 右侧：补偿表单（被小脑玩家，最多30人；自动发放，仅展示）
         int formX = px + PANEL_W * 3 / 5;
         int formW = PANEL_W * 2 / 5 - 10;
         int formY = py + 58;
@@ -1229,7 +1230,7 @@ public class NpcAdminScreen extends Screen {
             graphics.drawString(this.font, Component.literal("暂无被小脑记录"), formX + 2, formY + 32, 0xFF666666, false);
             return;
         }
-        int rowH = 18;
+        int rowH = 20;
         int drawY = formY + 32 - (int) compensationFormScroll;
         int n = Math.min(beCerebellumed.size(), 30);
         for (int i = 0; i < n; i++) {
@@ -1239,6 +1240,7 @@ public class NpcAdminScreen extends Screen {
             String name = entry.playerName();
             if (this.font.width(name) > 58) name = this.font.plainSubstrByWidth(name, 58);
             graphics.drawString(this.font, Component.literal(name), formX + 16, drawY + 1, 0x333333, false);
+            graphics.drawString(this.font, Component.literal(String.valueOf(entry.count())), formX + 78, drawY + 1, 0x333333, false);
             drawY += rowH;
         }
     }
@@ -1258,7 +1260,7 @@ public class NpcAdminScreen extends Screen {
         int py = (this.height - PANEL_H) / 2;
         int fieldX = px + 90;
 
-        // 左侧：补偿内容设置（4种身份卡张数 + 抽奖次数，修改即自动保存）
+        // 左侧：补偿内容设置（4种身份卡张数 + 抽奖次数 + 自动发放阈值，修改即自动保存）
         int rowY = py + 76;
         this.compensationKillerCardsBox = createCompensationNumberBox(fieldX, rowY, compensationSettings.getKillerCards());
         rowY += 22;
@@ -1269,58 +1271,9 @@ public class NpcAdminScreen extends Screen {
         this.compensationNeutralForKillerCardsBox = createCompensationNumberBox(fieldX, rowY, compensationSettings.getNeutralForKillerCards());
         rowY += 22;
         this.compensationLotteryBox = createCompensationNumberBox(fieldX, rowY, compensationSettings.getLottery());
-
-        // 右侧：补偿表单（被小脑玩家最多30人，每行：序号/玩家/被脑次数/补发）
-        int formX = px + PANEL_W * 3 / 5;
-        int formW = PANEL_W * 2 / 5 - 10;
-        this.compensationBeCountBoxes.clear();
-        this.compensationSendButtons.clear();
-        this.compensationBeCountBaseYs.clear();
-        this.compensationSendBaseYs.clear();
-
-        this.addRenderableWidget(new NoShadowButton(formX + formW - 56, py + 34, 56, 18,
-            Component.literal("全部补发"), btn -> sendAllCompensation()));
-
-        int rowStartY = py + 90;
-        int n = Math.min(beCerebellumed.size(), 30);
-        for (int i = 0; i < n; i++) {
-            SyncCerebellumSettingsPacket.BeCerebellumedEntry entry = beCerebellumed.get(i);
-            EditBox countBox = new EditBox(this.font, formX + 78, rowStartY + i * 20, 30, 16, Component.literal(""));
-            countBox.setMaxLength(4);
-            countBox.setValue(String.valueOf(entry.count()));
-            countBox.setFilter(s -> s.matches("\\d*"));
-            this.compensationBeCountBoxes.add(countBox);
-            this.compensationBeCountBaseYs.add(countBox.getY());
-            this.addRenderableWidget(countBox);
-
-            final int index = i;
-            this.compensationSendButtons.add(new NoShadowButton(formX + 112, rowStartY + i * 20, 40, 16,
-                Component.literal("补发"), btn -> sendCompensation(index)));
-            this.compensationSendBaseYs.add(rowStartY + i * 20);
-            this.addRenderableWidget(this.compensationSendButtons.get(this.compensationSendButtons.size() - 1));
-        }
-
-        applyCompensationFormScroll();
-    }
-
-    private void applyCompensationFormScroll() {
-        int py = (this.height - PANEL_H) / 2;
-        int formY = py + 90;
-        int formBottom = py + PANEL_H - 32;
-        int visibleHeight = formBottom - formY;
-        int n = compensationBeCountBoxes.size();
-        int totalHeight = Math.max(0, n * 20 - visibleHeight);
-        compensationFormScroll = Math.max(0, Math.min(compensationFormScroll, totalHeight));
-        for (int i = 0; i < n; i++) {
-            EditBox box = compensationBeCountBoxes.get(i);
-            int y = compensationBeCountBaseYs.get(i) - (int) compensationFormScroll;
-            box.setY(y);
-            box.visible = y + box.getHeight() > formY && y < formBottom;
-            Button btn = compensationSendButtons.get(i);
-            int by = compensationSendBaseYs.get(i) - (int) compensationFormScroll;
-            btn.setY(by);
-            btn.visible = by + btn.getHeight() > formY && by < formBottom;
-        }
+        rowY += 22;
+        this.compensationAutoThresholdBox = createCompensationNumberBox(fieldX, rowY, compensationSettings.getAutoThreshold());
+        // 右侧补偿表单为纯展示（自动发放，无按钮/输入），渲染在 renderCompensationTab
     }
 
     private void setWidgetScroll(AbstractWidget widget, int baseY, int scrollTop, int scrollBottom) {
@@ -1342,13 +1295,14 @@ public class NpcAdminScreen extends Screen {
     private void saveCompensationSettings() {
         if (compensationKillerCardsBox == null || compensationCivilianCardsBox == null
             || compensationNeutralCardsBox == null || compensationNeutralForKillerCardsBox == null
-            || compensationLotteryBox == null) return;
+            || compensationLotteryBox == null || compensationAutoThresholdBox == null) return;
         CompensationSettings settings = new CompensationSettings();
         settings.setKillerCards(parseIntSafe(compensationKillerCardsBox.getValue()));
         settings.setCivilianCards(parseIntSafe(compensationCivilianCardsBox.getValue()));
         settings.setNeutralCards(parseIntSafe(compensationNeutralCardsBox.getValue()));
         settings.setNeutralForKillerCards(parseIntSafe(compensationNeutralForKillerCardsBox.getValue()));
         settings.setLottery(parseIntSafe(compensationLotteryBox.getValue()));
+        settings.setAutoThreshold(parseIntSafe(compensationAutoThresholdBox.getValue()));
         this.compensationSettings = settings;
         ClientCache.setCompensationSettings(settings);
         ClientPlayNetworking.send(new SaveCompensationSettingsPacket(settings));
@@ -1359,42 +1313,6 @@ public class NpcAdminScreen extends Screen {
             return Integer.parseInt(s.trim());
         } catch (NumberFormatException ignored) {
             return 0;
-        }
-    }
-
-    private void sendCompensation(int index) {
-        if (index < 0 || index >= beCerebellumed.size()) return;
-        if (compensationSettings.isEmpty()) {
-            sendHint("§c请先填写左侧补偿内容（身份卡/抽奖次数）");
-            return;
-        }
-        SyncCerebellumSettingsPacket.BeCerebellumedEntry entry = beCerebellumed.get(index);
-        int beCount = index < compensationBeCountBoxes.size() ? parseIntSafe(compensationBeCountBoxes.get(index).getValue()) : entry.count();
-        if (beCount < 1) {
-            sendHint("§c该行被脑次数至少为 1");
-            return;
-        }
-        ClientPlayNetworking.send(new SendCompensationPacket(entry.playerUuid(), beCount));
-    }
-
-    private void sendAllCompensation() {
-        if (compensationSettings.isEmpty()) {
-            sendHint("§c请先填写左侧补偿内容（身份卡/抽奖次数）");
-            return;
-        }
-        int sent = 0;
-        int n = Math.min(beCerebellumed.size(), 30);
-        for (int i = 0; i < n; i++) {
-            SyncCerebellumSettingsPacket.BeCerebellumedEntry entry = beCerebellumed.get(i);
-            int beCount = i < compensationBeCountBoxes.size() ? parseIntSafe(compensationBeCountBoxes.get(i).getValue()) : entry.count();
-            if (beCount < 1) continue;
-            ClientPlayNetworking.send(new SendCompensationPacket(entry.playerUuid(), beCount));
-            sent++;
-        }
-        if (sent > 0) {
-            sendHint("§a已全部补发（" + sent + " 人）");
-        } else {
-            sendHint("§c没有可补发的行（请填写被脑次数）");
         }
     }
 
@@ -2457,7 +2375,6 @@ public class NpcAdminScreen extends Screen {
                         compensationFormScroll -= scrollY * 12;
                         compensationFormScroll = Math.max(0,
                             Math.min(compensationFormScroll, totalH - (formBottom - formY)));
-                        applyCompensationFormScroll();
                     }
                     return true;
                 }

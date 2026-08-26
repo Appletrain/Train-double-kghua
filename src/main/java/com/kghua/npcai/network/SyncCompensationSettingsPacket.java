@@ -21,6 +21,7 @@ public record SyncCompensationSettingsPacket(CompensationSettings settings) impl
                 buf.writeVarInt(pkt.settings.getNeutralCards());
                 buf.writeVarInt(pkt.settings.getNeutralForKillerCards());
                 buf.writeVarInt(pkt.settings.getLottery());
+                buf.writeVarInt(pkt.settings.getAutoThreshold());
             },
             buf -> {
                 CompensationSettings s = new CompensationSettings();
@@ -29,6 +30,7 @@ public record SyncCompensationSettingsPacket(CompensationSettings settings) impl
                 s.setNeutralCards(buf.readVarInt());
                 s.setNeutralForKillerCards(buf.readVarInt());
                 s.setLottery(buf.readVarInt());
+                s.setAutoThreshold(buf.readVarInt());
                 return new SyncCompensationSettingsPacket(s);
             }
         );

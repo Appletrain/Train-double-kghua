@@ -44,11 +44,12 @@ public class MailBridge {
     };
 
     /** 未读数缓存（uuid → [count, checkedAt, failUntil]）：
-     *  NPC 红点/待办检查会高频调用本方法（曾每 tick 读磁盘 JSON 刷屏），
-     *  缓存 2 秒 + 失败冷却 5 秒把磁盘访问降到每秒级并杜绝异常刷屏。 */
+     *  NPC 红点/待办检查会高频调用本方法（曾每 tick 读磁盘 JSON 刷屏），缓存 2 秒降频；
+     *  异常时 failUntil=Long.MAX_VALUE → 本会话内该玩家永久返回 0，不再逐次打日志刷屏。
+     *  恢复途径：服务器重启，或 sendMail 成功时 invalidateUnread 清缓存后自动重试。
+     *  注意：!WorldLotteryPaths.ready() 属启动期正常状态（try 内 return 0），不触发失败降级。 */
     private static final Map<UUID, long[]> UNREAD_CACHE = new ConcurrentHashMap<>();
     private static final long UNREAD_CACHE_MS = 2000L;
-    private static final long FAIL_COOLDOWN_MS = 5000L;
 
     /** 未读邮件数（未过期 && 未领取 && 未读）。habitrain 未初始化或异常时安全返回 0。 */
     public static int getUnreadCount(ServerPlayer player) {
@@ -70,10 +71,11 @@ public class MailBridge {
             }
             UNREAD_CACHE.put(uuid, new long[]{count, now, 0L});
         } catch (Throwable e) {
-            // 失败冷却：API 不匹配时不再每 tick 抛异常刷屏（冷却期后自动重试）
-            UNREAD_CACHE.put(uuid, new long[]{0L, now, now + FAIL_COOLDOWN_MS});
-            NpcAiMod.LOGGER.warn("MailBridge: failed to count unread mails for {}（{}s 内不再重试）",
-                player.getName().getString(), FAIL_COOLDOWN_MS / 1000, e);
+            // 永久降级（本会话）：不再每调用打 warn+完整堆栈刷屏（曾每 5s 冷却到期即重试）；
+            // 重启或 sendMail 成功后 invalidateUnread 清缓存自动恢复
+            UNREAD_CACHE.put(uuid, new long[]{0L, now, Long.MAX_VALUE});
+            NpcAiMod.LOGGER.debug("MailBridge: failed to count unread mails for {}, unread check disabled for this session",
+                player.getName().getString(), e);
             return 0;
         }
         return count;
