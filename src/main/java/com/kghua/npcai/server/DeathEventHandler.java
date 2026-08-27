@@ -684,6 +684,16 @@ public class DeathEventHandler {
             TEAMMATE_KILLS.add(victim.getUUID());
         }
 
+        // 好人互脑（脑人击杀被脑好人）：被脑玩家计数需等击杀者小脑死亡（shot_innocent 处死）确认后
+        // 在 onPlayerDeath 计入——这里先记录击杀者→被击杀者。必须在 onPlayerKilledPlayer 记录：
+        // 本事件先于 SRE 的 OnTeammateKilledTeammate 触发，而 SRE XiaoNaoHandler 注册更早，
+        // 其处死可能先于 OnTeammateKilledTeammate 里的记录执行，不提前记录则处死时取不到被脑玩家。
+        if (killerIsInnocent && victimIsInnocent) {
+            PlayerPendingTracker.recordXiaoNaoVictim(killer.getUUID(), victim.getUUID());
+            NpcAiMod.LOGGER.info("小脑榜：好人互脑 {} 击杀 {}，待击杀者小脑死亡后计被脑玩家",
+                killer.getName().getString(), victim.getName().getString());
+        }
+
         if (!killerIsKiller || !victimIsKiller) return;
 
         boolean shouldCount = false;

@@ -136,6 +136,15 @@ public class PlayerPendingTracker {
         return killerUuid == null ? null : XIAONAO_LAST_VICTIM.remove(killerUuid);
     }
 
+    /** 记录错杀好人最近一次被误杀的好人（killer UUID → 被误杀者 UUID）。
+     * 在 onPlayerKilledPlayer（先于 SRE 的 OnTeammateKilledTeammate 触发）中调用：
+     * SRE 的 XiaoNaoHandler 注册早于本 mod，其 shot_innocent 处死可能先于本事件的
+     * OnTeammateKilledTeammate 记录执行，这里提前记录保证处死时可取到被脑玩家。 */
+    public static void recordXiaoNaoVictim(UUID killerUuid, UUID victimUuid) {
+        if (killerUuid == null || victimUuid == null) return;
+        XIAONAO_LAST_VICTIM.put(killerUuid, victimUuid);
+    }
+
     public static Set<UUID> getPendingUuids() {
         loadIfNeeded();
         Set<UUID> result = new HashSet<>(XIAONAO_PENDING);
