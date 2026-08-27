@@ -2061,18 +2061,6 @@ public class NpcAdminScreen extends Screen {
             graphics.drawString(this.font, Component.literal(line), x + 2, drawY, 0x333333, false);
             drawY += lineH;
         }
-        // 被脑统计（可怜之人方块数据源）：紧凑显示在预览底部
-        if (!beCerebellumed.isEmpty()) {
-            int pityY = y + h - Math.min(12 * beCerebellumed.size(), 60) - 4;
-            graphics.drawString(this.font, Component.literal("被脑统计："), x + 2, pityY - 12, 0xFF999900, false);
-            int dy = pityY;
-            for (int i = 0; i < Math.min(beCerebellumed.size(), 5); i++) {
-                SyncCerebellumSettingsPacket.BeCerebellumedEntry be = beCerebellumed.get(i);
-                graphics.drawString(this.font, Component.literal(be.playerName() + " 被脑" + be.count() + "次"), x + 2, dy, 0x666600, false);
-                dy += 12;
-            }
-        }
-
         if (totalH > h - lineH - 2) {
             int scrollBarX = x + w - 4;
             int thumbH = Math.max(8, (h - lineH - 2) * (h - lineH - 2) / totalH);
