@@ -7,7 +7,9 @@ import com.kghua.npcai.webbridge.handlers.CatalogHandler;
 import com.kghua.npcai.webbridge.handlers.CerebellumHandler;
 import com.kghua.npcai.webbridge.handlers.CompensationHandler;
 import com.kghua.npcai.webbridge.handlers.ChatInHandler;
+import com.kghua.npcai.webbridge.handlers.ChatNotifyHandler;
 import com.kghua.npcai.webbridge.handlers.ConfigHandler;
+import com.kghua.npcai.webbridge.handlers.EconomyHandler;
 import com.kghua.npcai.webbridge.handlers.ContributionHandler;
 import com.kghua.npcai.webbridge.handlers.FeedbackHandler;
 import com.kghua.npcai.webbridge.handlers.GameHandler;
@@ -95,6 +97,9 @@ public final class CommandDispatcher {
         register("trade.myskins", trade);
         register("trade.orders", trade);
         register("game.state", new GameHandler());
+        // 休息区（08-28）：economy.add 由网站游戏服务内部调用（玩家不可达）；chat.notify 面向邀请/招募/强关通知
+        register("economy.add", new EconomyHandler());
+        register("chat.notify", new ChatNotifyHandler());
     }
 
     public static void register(String cmd, Handler handler) {
