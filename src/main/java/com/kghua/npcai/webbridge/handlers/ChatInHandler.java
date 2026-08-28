@@ -34,9 +34,12 @@ public class ChatInHandler implements CommandDispatcher.Handler {
 
         ServerPlayer player = server.getPlayerList().getPlayerByName(gameId);
         if (player == null) {
-            // 离线发言：系统广播到游戏聊天栏，玩家不在线也能以自己ID发言
+            // 离线发言：系统广播到游戏聊天栏，玩家不在线也能以自己ID发言。
+            // 注意第二参数必须 false：yarn PlayerManager.broadcast 把它透传给
+            // sendMessageToClient(overlay)，true = actionbar（物品栏上方浮字 3 秒消失，08-28 用户反馈），
+            // false = 聊天栏常驻显示。
             server.getPlayerList().broadcastSystemMessage(
-                Component.literal(gameId + ": " + content), true);
+                Component.literal(gameId + ": " + content), false);
             JsonObject r = new JsonObject();
             r.addProperty("sent", true);
             r.addProperty("offline", true);
