@@ -59,28 +59,45 @@ public final class TradeService {
      */
     public static JsonObject buy(MinecraftServer server, String buyerGameId, String sellerGameId,
             String type, String skin, long price) throws WebException {
-        return buyInternal(server, buyerGameId, sellerGameId, type, skin, price, true);
+        UUID buyerUuid = OfflineUuid.of(buyerGameId);
+        UUID sellerUuid = OfflineUuid.of(sellerGameId);
+        preflight(type, skin, price, buyerUuid, sellerUuid);
+
+        ServerPlayer buyer = server.getPlayerList().getPlayerByName(buyerGameId);
+        // 买家离线：不立即改落盘，入队等买家上线（JOIN）后走在线路径执行
+        if (buyer == null) {
+            PendingTradeQueue.enqueueBuy(buyerGameId, sellerGameId, type, skin, price);
+            JsonObject q = new JsonObject();
+            q.addProperty("queued", true);
+            q.addProperty("message", "交易已排队，玩家上线后自动完成");
+            return q;
+        }
+        return transfer(server, buyer, buyerUuid, sellerGameId, sellerUuid, type, skin, price, true);
     }
 
     /**
-     * 队列结算专用（PendingTradeQueue.flushPlayer 调用）：执行转移但不新增历史记录，
-     * 由队列自行把条目标记为 done/failed，避免重复记两条。
+     * 队列结算专用（PendingTradeQueue.flushPlayer 调用）：买家必在线（JOIN 事件传入的玩家对象），
+     * 直接走在线转移；不新增历史记录，由队列自行把条目标记为 done/failed。
+     * ⚠ 绝不能再 getPlayerByName 按名重查买家：ServerPlayConnectionEvents.JOIN 触发时玩家尚未
+     * 注册进 PlayerList，按名查询恒返回 null → 走入队分支 → 循环内结构性修改 ENTRIES → 增强 for
+     * 迭代器抛 ConcurrentModificationException 炸断 JOIN 事件 → 该买家"连接中断"进不去（08-28 事故根因）。
      */
-    static JsonObject buyForQueue(MinecraftServer server, String buyerGameId, String sellerGameId,
+    static JsonObject buyForQueue(MinecraftServer server, ServerPlayer buyer, String sellerGameId,
             String type, String skin, long price) throws WebException {
-        return buyInternal(server, buyerGameId, sellerGameId, type, skin, price, false);
+        UUID buyerUuid = OfflineUuid.of(buyer.getName().getString());
+        UUID sellerUuid = OfflineUuid.of(sellerGameId);
+        preflight(type, skin, price, buyerUuid, sellerUuid);
+        return transfer(server, buyer, buyerUuid, sellerGameId, sellerUuid, type, skin, price, false);
     }
 
-    private static JsonObject buyInternal(MinecraftServer server, String buyerGameId, String sellerGameId,
-            String type, String skin, long price, boolean record) throws WebException {
+    /** 前置校验（经济接管 + 卖家持有 + 买家已有 + 买家金币）；入队分支与在线分支共用 */
+    private static void preflight(String type, String skin, long price, UUID buyerUuid, UUID sellerUuid)
+            throws WebException {
         requireTradeReady(type, skin, price);
         if (!PlayerLotteryStore.get().isTakeoverActive()) {
             throw new WebException("E_VALIDATION", "经济系统尚未就绪");
         }
         PlayerLotteryStore store = PlayerLotteryStore.get();
-        UUID buyerUuid = OfflineUuid.of(buyerGameId);
-        UUID sellerUuid = OfflineUuid.of(sellerGameId);
-
         // 卖家仍持有（防止两个买家并发购买同一挂牌）
         if (!store.isSkinUnlocked(sellerUuid, type, skin)) {
             throw new WebException("E_NOT_FOUND", "该皮肤已被售出");
@@ -93,19 +110,13 @@ public final class TradeService {
         if (store.getCoinNum(buyerUuid) < price) {
             throw new WebException("E_NO_MONEY", "您的金币不足！");
         }
+    }
 
-        ServerPlayer buyer = server.getPlayerList().getPlayerByName(buyerGameId);
-        ServerPlayer seller = server.getPlayerList().getPlayerByName(sellerGameId);
-
-        // 买家离线：不立即改落盘，入队等买家上线（JOIN）后走在线路径执行
-        if (buyer == null) {
-            PendingTradeQueue.enqueueBuy(buyerGameId, sellerGameId, type, skin, price);
-            JsonObject q = new JsonObject();
-            q.addProperty("queued", true);
-            q.addProperty("message", "交易已排队，玩家上线后自动完成");
-            return q;
-        }
-
+    /** 在线转移核心：买家扣款+解锁（在线 SRE 双写）；卖家收 95% + 移除皮肤（卖家离线走 store + flush） */
+    private static JsonObject transfer(MinecraftServer server, ServerPlayer buyer, UUID buyerUuid,
+            String sellerGameId, UUID sellerUuid, String type, String skin, long price, boolean record)
+            throws WebException {
+        PlayerLotteryStore store = PlayerLotteryStore.get();
         long earned = (long) (price * 0.95);
 
         // ---- 买家：扣款 + 解锁（买家必在线；SRE API 自动双写 store + 落盘 + 回写）----
@@ -113,6 +124,7 @@ public final class TradeService {
         PlayerEconomyManager.unlockSkinForItemType(buyer, type, skin);
 
         // ---- 卖家：收 95% + 移除皮肤（若正装备该皮肤则重置 default）----
+        ServerPlayer seller = server.getPlayerList().getPlayerByName(sellerGameId);
         if (seller != null) {
             if (skin.equals(PlayerEconomyManager.getEquippedSkinForItemType(seller, type))) {
                 PlayerEconomyManager.setEquippedSkinForItemType(seller, type, "default");
@@ -130,7 +142,7 @@ public final class TradeService {
 
         // 在线直接成交 → 补一条已完成历史（买家离线分支已提前 return，不会走到这里）
         if (record) {
-            PendingTradeQueue.recordDone(buyerGameId, sellerGameId, type, skin, price);
+            PendingTradeQueue.recordDone(buyer.getName().getString(), sellerGameId, type, skin, price);
         }
 
         JsonObject r = new JsonObject();

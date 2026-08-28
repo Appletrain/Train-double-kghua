@@ -97,11 +97,21 @@ public final class PendingTradeQueue {
         if (ENTRIES.isEmpty()) return;
         String buyerGameId = buyer.getName().getString();
         boolean changed = false;
-        for (PendingEntry e : ENTRIES) { // 只改字段、不结构性增删，增强 for 安全
+        // 快照迭代：循环体内 buyForQueue 可能结构性修改 ENTRIES（08-28 事故：JOIN 事件里
+        // getPlayerByName 查不到玩家 → 入队分支 ENTRIES.add → 增强 for 迭代器抛 CME 炸断
+        // JOIN → 买家"连接中断"）。快照免疫 CME，循环内对 e 的字段修改引用同一对象仍生效。
+        for (PendingEntry e : new ArrayList<>(ENTRIES)) {
             if (!buyerGameId.equals(e.buyerGameId)) continue;
             if (e.status != null && !"queued".equals(e.status)) continue; // done/failed 跳过
             try {
-                TradeService.buyForQueue(server, e.buyerGameId, e.sellerGameId, e.type, e.skin, e.price);
+                JsonObject r = TradeService.buyForQueue(server, buyer, e.sellerGameId, e.type, e.skin, e.price);
+                if (r != null && r.has("queued")) {
+                    // 防御：buyForQueue 已改为传玩家对象（JOIN 必在线），正常走不到；若返回 queued
+                    // 说明未执行转移，保持 queued 等下次上线再试，绝不假标记 done
+                    NpcAiMod.LOGGER.warn("离线交易结算跳过（未进入转移）：{} 购买 {} 的 {}:{}",
+                        e.buyerGameId, e.sellerGameId, e.type, e.skin);
+                    continue;
+                }
                 e.status = "done";
                 e.reason = null;
                 e.settledAt = System.currentTimeMillis();
