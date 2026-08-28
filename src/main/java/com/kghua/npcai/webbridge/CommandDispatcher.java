@@ -10,6 +10,7 @@ import com.kghua.npcai.webbridge.handlers.ChatInHandler;
 import com.kghua.npcai.webbridge.handlers.ConfigHandler;
 import com.kghua.npcai.webbridge.handlers.ContributionHandler;
 import com.kghua.npcai.webbridge.handlers.FeedbackHandler;
+import com.kghua.npcai.webbridge.handlers.GameHandler;
 import com.kghua.npcai.webbridge.handlers.LotteryHandler;
 import com.kghua.npcai.webbridge.handlers.MailHandler;
 import com.kghua.npcai.webbridge.handlers.QuestionnaireHandler;
@@ -93,6 +94,7 @@ public final class CommandDispatcher {
         register("trade.buy", trade);
         register("trade.myskins", trade);
         register("trade.orders", trade);
+        register("game.state", new GameHandler());
     }
 
     public static void register(String cmd, Handler handler) {

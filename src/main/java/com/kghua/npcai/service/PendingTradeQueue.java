@@ -116,6 +116,18 @@ public final class PendingTradeQueue {
                 e.reason = null;
                 e.settledAt = System.currentTimeMillis();
                 changed = true;
+                // 同买家同款的其他排队条目：已在前一笔完成，标记 failed（不重复扣款/给皮肤），
+                // 避免买卖双方看到一堆"您已有该皮肤"的重复失败噪音（08-28 重复购买放大因素）
+                for (PendingEntry dup : ENTRIES) {
+                    if (dup == e) continue;
+                    if (e.buyerGameId.equals(dup.buyerGameId) && e.type.equals(dup.type) && e.skin.equals(dup.skin)
+                            && (dup.status == null || "queued".equals(dup.status))) {
+                        dup.status = "failed";
+                        dup.reason = "重复排队，已在前一笔完成（未重复扣款）";
+                        dup.settledAt = System.currentTimeMillis();
+                        changed = true;
+                    }
+                }
                 buyer.sendSystemMessage(Component.literal(
                     "§a您在网站上排队的交易已完成：" + e.type + ":" + e.skin + " 已到账！"));
                 NpcAiMod.LOGGER.info("离线交易结算完成：{} 购买 {} 的 {}:{}", e.buyerGameId, e.sellerGameId, e.type, e.skin);
