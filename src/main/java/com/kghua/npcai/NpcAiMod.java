@@ -725,6 +725,16 @@ public class NpcAiMod implements ModInitializer {
                     case "role" -> {
                         String roleName = payload.value().trim();
                         String roleId = RoleRepository.getEnglishId(roleName);
+                        // 补全命名空间：按 path 反查注册表拿完整 ID（SRE 角色为 noellesroles:，牛仔为 western_cowboy:，
+                        // 不能硬编码；修复后的基座要求带命名空间精确匹配，裸 path 会歧义/匹配失败）
+                        if (!roleId.contains(":")) {
+                            for (var r : io.wifi.starrailexpress.api.TMMRoles.ROLES.values()) {
+                                if (r.identifier().getPath().equals(roleId)) {
+                                    roleId = r.identifier().toString();
+                                    break;
+                                }
+                            }
+                        }
                         executeCommand(admin.getServer(), "changeRole " + target.getName().getString() + " " + roleId);
                         admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§a已给予身份 " + roleName + "(" + roleId + ")，下回合生效"));
                     }
