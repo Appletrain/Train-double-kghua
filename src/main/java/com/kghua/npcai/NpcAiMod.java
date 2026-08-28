@@ -19,6 +19,7 @@ import com.kghua.npcai.entity.CustomerServiceNpcEntity;
 import com.kghua.npcai.item.NpcAdminToolItem;
 import com.kghua.npcai.network.*;
 import com.kghua.npcai.player.PlayerPendingTracker;
+import com.kghua.npcai.service.PendingTradeQueue;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
@@ -202,6 +203,9 @@ public class NpcAiMod implements ModInitializer {
             }
             // 自动补偿兜底：阈值中途改小、已过倍数但玩家未再被脑时，上线检查一次（幂等，已发倍数不重复发）
             checkAutoCompensation(server, joiningComp.getUUID());
+
+            // 执行离线排队交易（网站发起的 buy 在买家离线时入队，上线后走在线路径完成）
+            PendingTradeQueue.flushPlayer(joiningComp, server);
 
             // 补发离线期间获得的投稿奖励（每期前三名：身份卡/抽奖次数需在线发放，邮箱已随上线投递）
             ServerPlayer joining = handler.getPlayer();

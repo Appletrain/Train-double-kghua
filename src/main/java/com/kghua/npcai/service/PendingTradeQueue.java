@@ -1,0 +1,219 @@
+package com.kghua.npcai.service;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.reflect.TypeToken;
+import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.webbridge.WebException;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.io.IOException;
+import java.lang.reflect.Type;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 交易订单存储（落盘 npctalltome/pending_trades.json）：
+ * - 买家离线购买 → 入队 status=queued（交易中），等买家上线（JOIN）后结算
+ * - 买家在线直接成交 → 直接记一条 status=done 历史（TradeService.buy）
+ * - 结算成功 → 条目标记 done（已完成）；失败 → 标记 failed + 中文原因（网站红字展示）
+ * 网站通过 trade.orders 拉取"我参与"（买家或卖家）的全部记录；历史上限 500 条防膨胀。
+ */
+public final class PendingTradeQueue {
+
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Path FILE = FabricLoader.getInstance()
+        .getGameDir().resolve("npctalltome").resolve("pending_trades.json");
+    /** 全局历史上限（含交易中+已完成），超出优先裁剪最旧已结算 */
+    private static final int MAX_ENTRIES = 500;
+
+    /** 一条交易记录（字段名即 JSON 键；旧格式条目无 status，反序列化为 null 视为 queued） */
+    public static final class PendingEntry {
+        public String buyerGameId;
+        public String sellerGameId;
+        public String type;
+        public String skin;
+        public long price;
+        public long ts;
+        public String status;    // null/"queued" = 交易中；"done" = 已完成；"failed" = 失败
+        public String reason;    // 仅 failed 非空（中文原因）；done/queued 为 null
+        public long settledAt;   // done/failed 的结算时间戳；queued/旧条目为 0
+    }
+
+    private static final List<PendingEntry> ENTRIES = new ArrayList<>();
+    private static boolean loaded = false;
+
+    private PendingTradeQueue() {}
+
+    /** 买家离线时入队（前置校验已在 TradeService.buy 通过，落盘数据为准） */
+    public static synchronized void enqueueBuy(String buyerGameId, String sellerGameId,
+            String type, String skin, long price) {
+        loadIfNeeded();
+        PendingEntry e = new PendingEntry();
+        e.buyerGameId = buyerGameId;
+        e.sellerGameId = sellerGameId;
+        e.type = type;
+        e.skin = skin;
+        e.price = price;
+        e.ts = System.currentTimeMillis();
+        e.status = "queued";
+        appendEntry(e);
+        NpcAiMod.LOGGER.info("离线交易入队：{} 购买 {} 的 {}:{}", buyerGameId, sellerGameId, type, skin);
+    }
+
+    /** 买家在线直接成交：补一条已完成历史（TradeService.buy 在线路径调用） */
+    public static synchronized void recordDone(String buyerGameId, String sellerGameId,
+            String type, String skin, long price) {
+        loadIfNeeded();
+        PendingEntry e = new PendingEntry();
+        e.buyerGameId = buyerGameId;
+        e.sellerGameId = sellerGameId;
+        e.type = type;
+        e.skin = skin;
+        e.price = price;
+        e.ts = System.currentTimeMillis();
+        e.status = "done";
+        e.settledAt = e.ts;
+        appendEntry(e);
+        NpcAiMod.LOGGER.info("在线交易完成记录：{} 购买 {} 的 {}:{}", buyerGameId, sellerGameId, type, skin);
+    }
+
+    /**
+     * 玩家上线：结算该玩家队列中的交易中条目（复用 buy 在线路径）。
+     * 成功 → 标记 done；失败 → 标记 failed + 中文原因。已结算条目跳过（重入防护）。
+     */
+    public static synchronized void flushPlayer(ServerPlayer buyer, MinecraftServer server) {
+        loadIfNeeded();
+        if (ENTRIES.isEmpty()) return;
+        String buyerGameId = buyer.getName().getString();
+        boolean changed = false;
+        for (PendingEntry e : ENTRIES) { // 只改字段、不结构性增删，增强 for 安全
+            if (!buyerGameId.equals(e.buyerGameId)) continue;
+            if (e.status != null && !"queued".equals(e.status)) continue; // done/failed 跳过
+            try {
+                TradeService.buyForQueue(server, e.buyerGameId, e.sellerGameId, e.type, e.skin, e.price);
+                e.status = "done";
+                e.reason = null;
+                e.settledAt = System.currentTimeMillis();
+                changed = true;
+                buyer.sendSystemMessage(Component.literal(
+                    "§a您在网站上排队的交易已完成：" + e.type + ":" + e.skin + " 已到账！"));
+                NpcAiMod.LOGGER.info("离线交易结算完成：{} 购买 {} 的 {}:{}", e.buyerGameId, e.sellerGameId, e.type, e.skin);
+            } catch (WebException ex) {
+                e.status = "failed";
+                e.reason = ex.getMessage() == null ? "结算异常" : ex.getMessage();
+                e.settledAt = System.currentTimeMillis();
+                changed = true;
+                buyer.sendSystemMessage(Component.literal(
+                    "§c您在网站上排队的交易失败：" + e.type + ":" + e.skin + "，" + e.reason));
+                NpcAiMod.LOGGER.warn("离线交易结算失败：{} 购买 {} 的 {}:{} → {}", e.buyerGameId, e.sellerGameId, e.type, e.skin, e.reason);
+            } catch (Exception ex) {
+                e.status = "failed";
+                e.reason = "结算异常";
+                e.settledAt = System.currentTimeMillis();
+                changed = true;
+                NpcAiMod.LOGGER.warn("离线交易结算异常：{} 购买 {} 的 {}:{}", e.buyerGameId, e.sellerGameId, e.type, e.skin, ex);
+            }
+        }
+        trimIfNeeded();
+        if (changed) save();
+    }
+
+    /** 订单查询：该玩家（买家或卖家）参与的全部记录；交易中按 ts 升序在前，已完成按结算时间倒序在后 */
+    public static synchronized JsonObject orders(String gameId) {
+        loadIfNeeded();
+        List<PendingEntry> queued = new ArrayList<>();
+        List<PendingEntry> settled = new ArrayList<>();
+        for (PendingEntry e : ENTRIES) {
+            if (!e.buyerGameId.equals(gameId) && !e.sellerGameId.equals(gameId)) continue;
+            if (e.status == null || "queued".equals(e.status)) queued.add(e);
+            else settled.add(e);
+        }
+        queued.sort(Comparator.comparingLong((PendingEntry e) -> e.ts));
+        settled.sort(Comparator.comparingLong((PendingEntry e) -> e.settledAt != 0 ? e.settledAt : e.ts).reversed());
+
+        JsonArray arr = new JsonArray();
+        for (PendingEntry e : queued) {
+            arr.add(toJson(e, "queued"));
+        }
+        for (PendingEntry e : settled) {
+            arr.add(toJson(e, e.status));
+        }
+        JsonObject r = new JsonObject();
+        r.add("orders", arr);
+        return r;
+    }
+
+    // ---------- 内部 ----------
+
+    private static JsonObject toJson(PendingEntry e, String status) {
+        JsonObject o = new JsonObject();
+        o.addProperty("buyerGameId", e.buyerGameId);
+        o.addProperty("sellerGameId", e.sellerGameId);
+        o.addProperty("type", e.type);
+        o.addProperty("skin", e.skin);
+        o.addProperty("price", e.price);
+        o.addProperty("status", status);
+        if ("failed".equals(status) && e.reason != null) o.addProperty("reason", e.reason);
+        if (!"queued".equals(status)) o.addProperty("settledAt", e.settledAt);
+        o.addProperty("ts", e.ts);
+        return o;
+    }
+
+    /** 统一写入入口：入队/记 done/结算更新后都可用 */
+    private static void appendEntry(PendingEntry e) {
+        ENTRIES.add(e);
+        trimIfNeeded();
+        save();
+    }
+
+    /** 超上限裁剪：优先删最旧已结算（done/failed），全部未结算才删最旧 queued */
+    private static void trimIfNeeded() {
+        while (ENTRIES.size() > MAX_ENTRIES) {
+            PendingEntry oldestSettled = null;
+            PendingEntry oldestAny = null;
+            for (PendingEntry e : ENTRIES) {
+                boolean settled = e.status != null && !"queued".equals(e.status);
+                if (oldestAny == null || e.ts < oldestAny.ts) oldestAny = e;
+                if (settled && (oldestSettled == null || e.settledAt < oldestSettled.settledAt)) {
+                    oldestSettled = e;
+                }
+            }
+            ENTRIES.remove(oldestSettled != null ? oldestSettled : oldestAny);
+        }
+    }
+
+    private static void loadIfNeeded() {
+        if (loaded) return;
+        loaded = true;
+        try {
+            if (!Files.exists(FILE)) return;
+            String json = Files.readString(FILE, StandardCharsets.UTF_8);
+            Type type = new TypeToken<List<PendingEntry>>() {}.getType();
+            List<PendingEntry> list = GSON.fromJson(json, type);
+            ENTRIES.clear();
+            if (list != null) ENTRIES.addAll(list);
+        } catch (IOException | RuntimeException e) {
+            NpcAiMod.LOGGER.error("Failed to load pending trades", e);
+        }
+    }
+
+    private static void save() {
+        try {
+            Files.createDirectories(FILE.getParent());
+            Files.writeString(FILE, GSON.toJson(ENTRIES), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            NpcAiMod.LOGGER.error("Failed to save pending trades", e);
+        }
+    }
+}

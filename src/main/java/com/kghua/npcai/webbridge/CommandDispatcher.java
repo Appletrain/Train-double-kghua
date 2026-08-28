@@ -92,6 +92,7 @@ public final class CommandDispatcher {
         register("trade.create", trade);
         register("trade.buy", trade);
         register("trade.myskins", trade);
+        register("trade.orders", trade);
     }
 
     public static void register(String cmd, Handler handler) {
@@ -116,6 +117,10 @@ public final class CommandDispatcher {
             resp(reqId, false, null, e.code, e.getMessage());
         } catch (Exception e) {
             NpcAiMod.LOGGER.error("[webbridge] 命令 {} 处理失败", cmd, e);
+            resp(reqId, false, null, "E_INTERNAL", "服务器内部错误");
+        } catch (Throwable t) {
+            // 致命错误兜底（NoSuchMethodError 等 API 漂移/类加载错乱）：只报错绝不崩 tick 循环
+            NpcAiMod.LOGGER.error("[webbridge] 命令 {} 触发致命错误", cmd, t);
             resp(reqId, false, null, "E_INTERNAL", "服务器内部错误");
         }
     }

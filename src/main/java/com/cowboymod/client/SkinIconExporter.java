@@ -11,6 +11,9 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,6 +22,8 @@ import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+
+import javax.imageio.ImageIO;
 
 /**
  * 皮肤图标导出（客户端，2D 贴图版）：
@@ -124,7 +129,8 @@ public final class SkinIconExporter {
             String skin = entry.substring(slash + 1);
             String dir = TYPE_DIR.get(type);
 
-            byte[] png = readPng(mc, "starrailexpress:textures/item/" + dir + "/" + skin + ".png");
+            String resPath = "starrailexpress:textures/item/" + dir + "/" + skin + ".png";
+            byte[] png = readPng(mc, resPath);
             if (png == null) {
                 // 个别皮肤没有贴图文件 → 用该类型基础贴图兜底（游戏内也这么显示）
                 png = readPng(mc, FALLBACK.get(type));
@@ -133,6 +139,9 @@ public final class SkinIconExporter {
                 fail++;
                 continue;
             }
+            // 动画贴图（带 .mcmeta）是 W x N*W 的多帧竖排图，整张上传会被网站显示成"同一皮肤复制 N 份"；
+            // 裁剪取第一帧（顶部 WxW）再上传，与游戏内动画首帧一致
+            png = cropAnimatedFrame(mc, resPath, png);
             ClientPlayNetworking.send(new SkinIconUploadPacket(type + "_" + skin + ".png", png));
         }
         if (QUEUE.isEmpty() && !done) {
@@ -151,6 +160,34 @@ public final class SkinIconExporter {
             }
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /**
+     * 动画贴图裁剪：资源包内动画贴图（带同名 .mcmeta，如残月刃/深蓝等 5 张）是
+     * W x N*W 的多帧竖排图，整张上传到网站会显示成"同一皮肤复制 N 份"；
+     * 有 .mcmeta 且 高为宽的整数倍 → 裁剪取第一帧（顶部 WxW）再上传。
+     * 非动画贴图（含普通长条物品图如 30x32）原样返回，绝不误伤。
+     * 裁剪失败回退原图（至少保证有图可看）。
+     */
+    private static byte[] cropAnimatedFrame(Minecraft mc, String path, byte[] png) {
+        try {
+            var meta = mc.getResourceManager().getResource(ResourceLocation.parse(path + ".mcmeta"));
+            if (meta.isEmpty()) return png; // 无 mcmeta = 非动画贴图，原样上传
+            BufferedImage img = ImageIO.read(new ByteArrayInputStream(png));
+            if (img == null) return png;
+            int w = img.getWidth();
+            int h = img.getHeight();
+            if (w <= 0 || h <= 0 || h % w != 0) return png; // 只裁竖排多帧（高为宽整数倍）
+            BufferedImage frame = new BufferedImage(w, w, BufferedImage.TYPE_INT_ARGB);
+            frame.getGraphics().drawImage(img.getSubimage(0, 0, w, w), 0, 0, null);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ImageIO.write(frame, "png", out);
+            CowboyMod.LOGGER.info("[skin-icon] 动画贴图已裁剪首帧: {} ({}x{} → {}x{})", path, w, h, w, w);
+            return out.toByteArray();
+        } catch (Exception e) {
+            CowboyMod.LOGGER.warn("[skin-icon] 动画贴图裁剪失败，回退原图: {}", e.toString());
+            return png;
         }
     }
 

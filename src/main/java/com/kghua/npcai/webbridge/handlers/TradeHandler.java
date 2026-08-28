@@ -28,6 +28,7 @@ public class TradeHandler implements CommandDispatcher.Handler {
                 args.has("skin") ? args.get("skin").getAsString() : "",
                 HandlerUtil.optLong(args, "price", 0));
             case "trade.myskins" -> TradeService.mySkins(server, gameId);
+            case "trade.orders" -> TradeService.orders(server, gameId);
             default -> throw new WebException("E_UNSUPPORTED", "未支持的命令: " + cmd);
         };
     }

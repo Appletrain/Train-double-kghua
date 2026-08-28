@@ -53,10 +53,26 @@ public final class TradeService {
     /**
      * 购买（顺序严格按需求）：
      * 1) 经济就绪 + 参数合法  2) 卖家仍持有（并发兜底）  3) 买家已有 →「您已有该皮肤！」
-     * 4) 买家金币不足 →「您的金币不足！」  5) 转移：买家扣款+解锁；卖家锁定+收 95%。
+     * 4) 买家金币不足 →「您的金币不足！」  5) 买家离线 → 入队等玩家上线执行
+     * 6) 转移：买家扣款+解锁（在线 SRE 双写）；卖家锁定+收 95%（离线走 store + flush）。
+     * 在线直接成交 → 记一条已完成历史（PendingTradeQueue.recordDone）。
      */
     public static JsonObject buy(MinecraftServer server, String buyerGameId, String sellerGameId,
             String type, String skin, long price) throws WebException {
+        return buyInternal(server, buyerGameId, sellerGameId, type, skin, price, true);
+    }
+
+    /**
+     * 队列结算专用（PendingTradeQueue.flushPlayer 调用）：执行转移但不新增历史记录，
+     * 由队列自行把条目标记为 done/failed，避免重复记两条。
+     */
+    static JsonObject buyForQueue(MinecraftServer server, String buyerGameId, String sellerGameId,
+            String type, String skin, long price) throws WebException {
+        return buyInternal(server, buyerGameId, sellerGameId, type, skin, price, false);
+    }
+
+    private static JsonObject buyInternal(MinecraftServer server, String buyerGameId, String sellerGameId,
+            String type, String skin, long price, boolean record) throws WebException {
         requireTradeReady(type, skin, price);
         if (!PlayerLotteryStore.get().isTakeoverActive()) {
             throw new WebException("E_VALIDATION", "经济系统尚未就绪");
@@ -80,17 +96,21 @@ public final class TradeService {
 
         ServerPlayer buyer = server.getPlayerList().getPlayerByName(buyerGameId);
         ServerPlayer seller = server.getPlayerList().getPlayerByName(sellerGameId);
+
+        // 买家离线：不立即改落盘，入队等买家上线（JOIN）后走在线路径执行
+        if (buyer == null) {
+            PendingTradeQueue.enqueueBuy(buyerGameId, sellerGameId, type, skin, price);
+            JsonObject q = new JsonObject();
+            q.addProperty("queued", true);
+            q.addProperty("message", "交易已排队，玩家上线后自动完成");
+            return q;
+        }
+
         long earned = (long) (price * 0.95);
 
-        // ---- 买家：扣款 + 解锁（在线走 SRE API 自动双写，离线走 store + flush）----
-        if (buyer != null) {
-            PlayerEconomyManager.addCoinNum(buyer, (int) -price);
-            PlayerEconomyManager.unlockSkinForItemType(buyer, type, skin);
-        } else {
-            store.addCoinNum(buyerUuid, (int) -price);
-            store.unlockSkin(buyerUuid, type, skin);
-            store.flush(buyerUuid);
-        }
+        // ---- 买家：扣款 + 解锁（买家必在线；SRE API 自动双写 store + 落盘 + 回写）----
+        PlayerEconomyManager.addCoinNum(buyer, (int) -price);
+        PlayerEconomyManager.unlockSkinForItemType(buyer, type, skin);
 
         // ---- 卖家：收 95% + 移除皮肤（若正装备该皮肤则重置 default）----
         if (seller != null) {
@@ -106,6 +126,11 @@ public final class TradeService {
             store.addCoinNum(sellerUuid, (int) earned);
             store.lockSkin(sellerUuid, type, skin);
             store.flush(sellerUuid);
+        }
+
+        // 在线直接成交 → 补一条已完成历史（买家离线分支已提前 return，不会走到这里）
+        if (record) {
+            PendingTradeQueue.recordDone(buyerGameId, sellerGameId, type, skin, price);
         }
 
         JsonObject r = new JsonObject();
@@ -139,6 +164,11 @@ public final class TradeService {
         JsonObject r = new JsonObject();
         r.add("skins", arr);
         return r;
+    }
+
+    /** 我的交易订单（交易中+已完成）：买家或卖家参与的全部记录，mod 落盘权威 */
+    public static JsonObject orders(MinecraftServer server, String gameId) {
+        return PendingTradeQueue.orders(gameId);
     }
 
     // ---------- 工具 ----------

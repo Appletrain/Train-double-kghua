@@ -2,9 +2,10 @@ package com.kghua.npcai.service;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.habitrain.lottery.storage.PlayerLotteryData;
+import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.kghua.npcai.data.CerebellumStorage;
 import com.kghua.npcai.webbridge.OfflineUuid;
-import io.wifi.starrailexpress.data.PlayerEconomyManager;
 import io.wifi.starrailexpress.progression.ProgressionDataManager;
 import io.wifi.starrailexpress.progression.ProgressionState;
 import io.wifi.starrailexpress.util.ItemSkinManager;
@@ -20,7 +21,8 @@ import java.util.UUID;
 /**
  * 个人数据聚合（网站 stats.mine/skins.mine）：
  * 战绩 + 小脑（计分板权威）+ 4 身份卡 + 金币/抽奖次数 + 四类皮肤。
- * 战绩与小脑离线可读；身份卡/金币/皮肤依赖在线内存态，离线时缺省。
+ * 战绩/小脑/金币/皮肤离线可读（habitrain 落盘即权威快照：上线 onPlayerJoin 同步、下线 onPlayerQuit
+ * 保存，网站随时读到最近一次在线状态）；身份卡依赖 SRE 在线内存态，离线时缺省。
  */
 public final class PlayerDataService {
     private static final String[] SKIN_TYPES = {"knife", "revolver", "bat", "grenade"};
@@ -43,24 +45,24 @@ public final class PlayerDataService {
         cer.addProperty("pending", CerebellumStorage.getPendingCount(OfflineUuid.of(gameId)));
         r.add("cerebellum", cer);
 
+        // 身份卡：仅在线（SRE 进度数据无落盘）
         if (player != null) {
             r.add("cards", cardsOf(player));
-            JsonObject eco = new JsonObject();
-            eco.addProperty("coins", PlayerEconomyManager.getCoinNum(player));
-            eco.addProperty("draws", PlayerEconomyManager.getLootChance(player));
-            r.add("economy", eco);
-            r.add("skins", skinsOf(player));
         }
+        // 金币/抽数/皮肤：habitrain 落盘离线可读（上线 onPlayerJoin 同步、下线 onPlayerQuit 保存）
+        UUID uuid = uuidOf(gameId);
+        PlayerLotteryData data = PlayerLotteryStore.get().getOrLoad(uuid);
+        JsonObject eco = new JsonObject();
+        eco.addProperty("coins", PlayerLotteryStore.get().getCoinNum(uuid));
+        eco.addProperty("draws", PlayerLotteryStore.get().getLootChance(uuid));
+        r.add("economy", eco);
+        r.add("skins", skinsOfStore(data));
         return r;
     }
 
-    /** skins.mine：四类皮肤（name + color，default 恒有） */
+    /** skins.mine：四类皮肤（name + color，default 恒有；离线读 habitrain 落盘） */
     public static JsonObject skinsOnly(MinecraftServer server, String gameId) {
-        ServerPlayer player = server.getPlayerList().getPlayerByName(gameId);
-        if (player == null) {
-            return null;
-        }
-        return skinsOf(player);
+        return skinsOfStore(PlayerLotteryStore.get().getOrLoad(uuidOf(gameId)));
     }
 
     /** 4 种身份卡数量（顺序：杀手/平民/独赢中立/杀手中立，与进度背包一致） */
@@ -75,17 +77,19 @@ public final class PlayerDataService {
         return cards;
     }
 
-    private static JsonObject skinsOf(ServerPlayer player) {
+    /** 落盘权威皮肤列表（unlocked 以 canonical key 存储 gun→revolver，只遍历 canonical 避免双键重复） */
+    private static JsonObject skinsOfStore(PlayerLotteryData data) {
         JsonObject skins = new JsonObject();
-        Map<String, Map<String, Boolean>> unlocked = PlayerEconomyManager.getUnlockedSkins(player);
         for (String type : SKIN_TYPES) {
             JsonArray arr = new JsonArray();
             arr.add(skinEntry(type, "default"));
-            Map<String, Boolean> owned = unlocked.getOrDefault(type, Map.of());
-            for (Map.Entry<String, Boolean> e : owned.entrySet()) {
-                if ("default".equalsIgnoreCase(e.getKey())) continue;
-                if (!Boolean.TRUE.equals(e.getValue())) continue;
-                arr.add(skinEntry(type, e.getKey()));
+            Map<String, Boolean> owned = data.unlocked.get(type);
+            if (owned != null) {
+                for (Map.Entry<String, Boolean> e : owned.entrySet()) {
+                    if ("default".equalsIgnoreCase(e.getKey())) continue;
+                    if (!Boolean.TRUE.equals(e.getValue())) continue;
+                    arr.add(skinEntry(type, e.getKey()));
+                }
             }
             skins.add(type, arr);
         }
