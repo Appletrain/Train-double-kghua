@@ -117,12 +117,16 @@ public final class PendingTradeQueue {
                 buyer.sendSystemMessage(Component.literal(
                     "§c您在网站上排队的交易失败：" + e.type + ":" + e.skin + "，" + e.reason));
                 NpcAiMod.LOGGER.warn("离线交易结算失败：{} 购买 {} 的 {}:{} → {}", e.buyerGameId, e.sellerGameId, e.type, e.skin, e.reason);
-            } catch (Exception ex) {
+            } catch (Throwable ex) {
+                // 兜底所有异常（含 Error：类加载错乱/NoSuchMethodError 等）。此方法在玩家 JOIN
+                // 事件里同步执行，任何未捕获异常都会中断连接处理 → 该买家"连接中断"进不去
+                // （08-28 事故：只有买过皮肤的玩家上线时走这段）。必须标记 failed 继续，
+                // 绝不能让排队结算拖垮玩家进服。
                 e.status = "failed";
                 e.reason = "结算异常";
                 e.settledAt = System.currentTimeMillis();
                 changed = true;
-                NpcAiMod.LOGGER.warn("离线交易结算异常：{} 购买 {} 的 {}:{}", e.buyerGameId, e.sellerGameId, e.type, e.skin, ex);
+                NpcAiMod.LOGGER.error("离线交易结算致命异常：{} 购买 {} 的 {}:{}", e.buyerGameId, e.sellerGameId, e.type, e.skin, ex);
             }
         }
         trimIfNeeded();
