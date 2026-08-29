@@ -20,6 +20,9 @@ public final class RestNotifyService {
 
     public static final String SITE_BASE = "https://www.kgpaly.cloud/train/rest";
     private static final java.util.regex.Pattern ROOM_RE = java.util.regex.Pattern.compile("^[1-8]$");
+    // 大富翁房号：dm + 4 位数字（网站 rest/daming.js genRoomId 生成，1~12 字符与 mine-monopoly 一致）
+    private static final java.util.regex.Pattern DAMING_ROOM_RE =
+        java.util.regex.Pattern.compile("^dm[0-9]{4}$");
 
     private RestNotifyService() {}
 
@@ -42,11 +45,13 @@ public final class RestNotifyService {
         // 可选跳转参数：game 白名单 + room 格式校验（URL 由本服务拼装，不接受外部 url）
         String game = args.has("game") ? args.get("game").getAsString() : "";
         String room = args.has("room") ? args.get("room").getAsString() : "";
-        if (!game.isEmpty() && !"doudizhu".equals(game)) {
+        if (!game.isEmpty() && !"doudizhu".equals(game) && !"daming".equals(game)) {
             throw new WebException("E_VALIDATION", "未知的游戏");
         }
-        if (!room.isEmpty() && !ROOM_RE.matcher(room).matches()) {
-            throw new WebException("E_VALIDATION", "房间号需为 1~8");
+        if (!room.isEmpty()) {
+            boolean ok = "doudizhu".equals(game) ? ROOM_RE.matcher(room).matches()
+                : "daming".equals(game) && DAMING_ROOM_RE.matcher(room).matches();
+            if (!ok) throw new WebException("E_VALIDATION", "房间号格式无效");
         }
         if (game.isEmpty() && !room.isEmpty()) {
             throw new WebException("E_VALIDATION", "room 需配合 game");

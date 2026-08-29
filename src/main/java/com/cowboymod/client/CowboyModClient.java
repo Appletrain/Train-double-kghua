@@ -17,7 +17,11 @@ public class CowboyModClient implements ClientModInitializer {
         CowboyMod.LOGGER.info("Western Cowboy client initializing...");
         CowboyDuelHud.register();
         SkinIconExporter.init();
-        ActorClient.register();
+        // 演员/影帝下线（2.1.7）：客户端注册必须与服务端 payload type 注册同步包住——
+        // 2.1.7/2.1.8 曾漏包导致客户端启动崩（actor_disguise 无 payload type 却注册 handler）
+        if (CowboyMod.ENABLE_ACTOR_ROLES) {
+            ActorClient.register();
+        }
 
         EntityRendererRegistry.register(CowboyMod.COWBOY_PUPPET, ctx ->
                 new EntityRenderer<CowboyPuppetEntity>(ctx) {
