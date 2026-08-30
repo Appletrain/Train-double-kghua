@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
+import com.kghua.npcai.server.config.NpcAiServerConfig;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import com.kghua.npcai.webbridge.WebException;
 import io.wifi.starrailexpress.data.PlayerEconomyManager;
@@ -76,7 +77,8 @@ public final class RestEconomyService {
             players[i] = p;
             long balance = p != null ? PlayerEconomyManager.getCoinNum(p) : store.getCoinNum(OfflineUuid.of(gameId));
             long minBalance = it.has("minBalance") ? it.get("minBalance").getAsLong() : 0;
-            if (balance + delta < minBalance) {
+            // 本地测试豁免（economy_free_mode，见 NpcAiServerConfig）：跳过余额预检，允许负余额扣款
+            if (!NpcAiServerConfig.isEconomyFreeMode() && balance + delta < minBalance) {
                 throw new WebException("E_NO_MONEY", "金币不足：" + gameId + "（需要 " + (minBalance - delta) + "，现有 " + balance + "）");
             }
         }

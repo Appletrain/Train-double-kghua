@@ -13,15 +13,17 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 /**
- * 「影帝」：独赢中立（紫色）。对演员的反制角色——有演员的对局中 5% 概率生成，并被演员直接绑定为观众。
- * 影帝无法被任何人伤害（死亡全部拦截），只有演员能「攻击」他——但攻击者会被巫毒魔法反噬而死，
- * 影帝毫发无损。影帝天然无武器（中立无法捡枪，商店为空），唯一攻击手段是谢幕时刻发放的小刀与左轮。
+ * 「影帝」：独赢中立（紫色）。对演员的反制角色——有演员的对局中 4% 概率生成，并被演员直接绑定为观众。
+ * 影帝无法被任何人伤害（死亡全部拦截），只有演员能「攻击」他。影帝天然无武器（中立无法捡枪，商店为空），
+ * 唯一攻击手段是谢幕时刻发放的小刀与左轮。
  *
- * 谢幕时刻（存活只剩演员+影帝）开启的瞬间，影帝获得普通小刀与左轮手枪：
- * - 影帝亲手击杀演员 → 影帝获胜（演员以为自己完成谢幕，其实被影帝「演」了）
- * - 演员以其他方式死亡（自杀/环境/反噬）→ 演员识破影帝的演技，演员独赢
+ * 影帝唯一获胜途径 = 谢幕时刻（存活只剩演员+影帝）被演员亲手击杀：
+ * - 演员击杀影帝 → 影帝获胜，且影帝不死（存活获胜结束，allowDeath 拦截直接宣布）
+ * - 有影帝的谢幕时刻中，影帝意外死亡（自杀/环境/掉线判死）→ 演员获胜
+ * - 有影帝的谢幕时刻中，演员死亡（任何方式，含被影帝亲手击杀）→ 演员获胜
  *
- * 胜负统一由 ActorHandler.onAllowGameEnd 的 finaleCompleted 分支宣布（本类 checkWin 不返回 CUSTOM）。
+ * 谢幕前影帝死亡 → 演员变「失忆患者」继续游戏（不再是演员）。
+ * 胜负由 ActorHandler 宣布（allowDeath 直接宣布 / audienceFactionWin / onAllowGameEnd；本类 checkWin 不返回 CUSTOM）。
  */
 public class EmperorRole extends CustomWinnerRole {
     public static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath(CowboyMod.MOD_ID, "yidi");
@@ -37,7 +39,7 @@ public class EmperorRole extends CustomWinnerRole {
             .setFallDamageImmune(true)
             .setDarknessImmune(true)
             .setCanBePoisoned(false)                   // 不可中毒死亡
-            .setDefaultMax(0).setDefaultEnableChance(0).setDefaultEnableNeededPlayerCount(0)  // 防随机自刷（影帝只由演员在场时 10% 概率生成）
+            .setDefaultMax(0).setDefaultEnableChance(0).setDefaultEnableNeededPlayerCount(0)  // 防随机自刷（影帝只由演员在场时 4% 概率生成）
             .setCanBeRandomedByOtherRoles(false);
     }
 
@@ -52,9 +54,9 @@ public class EmperorRole extends CustomWinnerRole {
 
     /**
      * 影帝不可死：角色级拦截先于 AllowPlayerDeathWithKiller 事件执行（GameMode 死亡流水线），
-     * 若这里无条件 return false 会把死亡短路掉，演员反噬事件永远不会触发。
-     * 因此 killer 是真实演员 → return true 放行到事件层，由 ActorHandler.allowDeath 的巫毒反噬
-     * 处理（影帝不死 + 演员 forceKill 必死）；其余（自杀/环境/其他玩家）→ 一律不死。
+     * 若这里无条件 return false 会把死亡短路掉，谢幕击杀事件永远不会触发。
+     * 因此 killer 是真实演员 → return true 放行到事件层，由 ActorHandler.allowDeath 处理
+     * （影帝获胜且不死、演员不受反噬）；其余（自杀/环境/其他玩家）→ 一律不死。
      */
     @Override
     public boolean allowDeath(Player victim, @Nullable Player killer, ResourceLocation deathReason, boolean spawnBody) {

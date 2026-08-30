@@ -98,7 +98,9 @@ public final class CommandDispatcher {
         register("trade.orders", trade);
         register("game.state", new GameHandler());
         // 休息区（08-28）：economy.add 由网站游戏服务内部调用（玩家不可达）；chat.notify 面向邀请/招募/强关通知
+        // economy.balance（2.2.1 补注册）：斗地主结算截断取余额快照用，漏注册会导致结算永远挂起重试
         register("economy.add", new EconomyHandler());
+        register("economy.balance", new EconomyHandler());
         register("chat.notify", new ChatNotifyHandler());
     }
 

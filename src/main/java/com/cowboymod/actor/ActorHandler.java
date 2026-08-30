@@ -8,6 +8,7 @@ import com.cowboymod.actor.network.ActorKillerDisguisePayload;
 import io.wifi.starrailexpress.api.RoleSkill;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
+import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.cca.SREPlayerShopComponent;
 import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.event.AllowGameEnd;
@@ -17,11 +18,13 @@ import io.wifi.starrailexpress.event.OnGameStarted;
 import io.wifi.starrailexpress.event.OnGameTrueStarted;
 import io.wifi.starrailexpress.event.OnKillPlayerTriggered;
 import io.wifi.starrailexpress.event.OnPlayerDeathWithKiller;
+import io.wifi.starrailexpress.event.ShouldGiveKillerBalance;
 import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.game.GameUtils.WinStatus;
 import io.wifi.starrailexpress.index.TMMItems;
 import io.wifi.starrailexpress.util.SREItemUtils;
 import io.wifi.starrailexpress.util.TrueFalseResult;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -56,30 +59,32 @@ import java.util.UUID;
  * 「演员」状态机核心（静态，不建 CCA——noellesroles 源码要求 AI 不要新建 CCA）。
  *
  * 机制总览：
- * - 开局绑观众：随机从存活玩家里选一个（铁律：只能绑定「能取得胜利」的角色——好人、
- *   守望阵营、杀手、可独赢的中立、能自己结束游戏的杀手中立；风精灵/小丑/指挥官这类
- *   无法结束游戏的中立不可绑。无候选时本局不绑，下局重试），演员右下角灰色 HUD 常显
- *   「观众：&lt;名&gt;」，且观众在演员视角中持续灰色高亮（outline，S2C ActorAudiencePayload 驱动）
- * - 观众是好人/独赢中立：演员商店=演员专属商店；观众是杀手/杀手方中立：演员在观众视角中
- *   随机扮演一个杀手身份（仅观众可见，其他杀手视角不显示），商店=杀手商店，
- *   可使用所扮演杀手身份的主动技能（RoleSkill 动态注册）
+ * - 开局绑观众：等全部玩家角色落地后，70/30 掷骰——30% 概率从杀手池选观众、70% 从好人/中立池选
+ *   （池空回退另一池；铁律：只能绑定「能取得胜利」的角色——好人、守望阵营、杀手、可独赢的中立、
+ *   能自己结束游戏的杀手中立；风精灵/小丑/指挥官这类无法结束游戏的中立不可绑。
+ *   无候选时本局不绑，下局重试；角色未全部落地时延迟重试，保证杀手在候选池），
+ *   演员右下角灰色 HUD 常显「观众：&lt;名&gt;」，且观众在演员视角中持续灰色高亮（outline，S2C ActorAudiencePayload 驱动）
+ * - 观众是好人/独赢中立：演员商店=演员专属商店（手铐/玩具枪）；观众是杀手/杀手方中立：演员在
+ *   观众视角中随机扮演一个杀手身份（仅观众可见，其他杀手视角不显示），商店=精简杀手商店
+ *   （开锁器/匕首）；2.2.0 起演员不再注册所扮演杀手身份的主动技能
  * - 谢幕时刻：存活集合 == {演员, 观众} 时开启，打字字幕广播（除观众外所有人可见），不限时
  * - 观众谢幕前死亡 → 演员变身：职业/物品/修饰符/余额全部继承观众，自己的清空，
  *   皮肤+头顶名切换成观众（全员 S2C 伪装），此后按观众职业的获胜条件自然结算
  * - 整局生效：演员击杀观众 → 观众不死，演员被巫毒魔法反噬而死（forceKillPlayer 不可取消），
  *   演员永远无法通过直接击杀观众来替代他
  * - 谢幕中观众击杀演员 → 谢幕完成：演员不会死亡，直接结算宣布「演员获胜！」（演员存活）
- * - 影帝局特例：谢幕时刻演员击杀影帝 → 演员不受反噬、直接演员获胜，影帝也不被打死；
- *   影帝亲手击杀演员 → 影帝获胜（演员死亡，谢幕完成）
+ * - 影帝局特例（影帝唯一获胜途径 = 谢幕时刻被演员击杀）：谢幕时刻演员击杀影帝 →
+ *   演员不受反噬、影帝获胜且不死（存活获胜结束）；有影帝的谢幕时刻中：影帝意外死亡 →
+ *   演员获胜；演员死亡（任何方式，含被影帝亲手击杀）→ 演员获胜
  * - 铁律「有影帝必有演员」：对局中存在影帝（含 forcerole 强制）时，必定有一名中立玩家为演员
  *   （无中立可用时退而求其次选非杀手），影帝本身也占一个中立位置
  * - 演员独赢出口：① 谢幕时刻中被观众亲手击杀 ② 游戏时间耗尽（演员存活即独赢）。
  *   演员存活期间阻断「一方阵营全灭」类结算（杀手或好人任一方全灭都不结束，同芙兰）；
  *   有独立获胜条件的角色（年兽/布谷/小偷/鹈鹕等）照常获胜，不受演员阻拦
- * - 影帝局：影帝死亡（意外/掉线判死）→ 演员变「失忆患者」继续游戏（不再是演员）
+ * - 影帝局：谢幕前影帝死亡（意外/掉线判死）→ 演员变「失忆患者」继续游戏（不再是演员）
  * - 谢幕时刻中观众以任何方式死亡（自杀/摔轨/跳车掉线等）→ 直接结束游戏，观众所在阵营获胜
- *   （观众是好人 → 好人获胜；杀手 → 杀手获胜；中立角色 → 按观众角色宣布获胜）
- * - 谢幕中演员意外死亡（摔轨等）→ 谢幕流产，按常规结算（观众阵营自然获胜）
+ *   （观众是好人 → 好人获胜；杀手 → 杀手获胜；中立角色 → 按观众角色宣布获胜；影帝 → 演员获胜）
+ * - 谢幕中演员意外死亡（摔轨等）→ 谢幕流产，按常规结算（观众阵营自然获胜；影帝局 → 演员获胜）
  */
 public final class ActorHandler {
     private ActorHandler() {}
@@ -99,17 +104,29 @@ public final class ActorHandler {
     /** 最近一次绑定时的世界（ActorRole.getShopEntries 无 world 参数，用它查观众角色） */
     private static ServerLevel lastWorld = null;
 
-    /** 影帝（有演员时 5% 概率生成并被绑定为观众）：影帝玩家 UUID（null = 本局无影帝） */
+    /** 影帝（有演员时 4% 概率生成并被绑定为观众）：影帝玩家 UUID（null = 本局无影帝） */
     private static UUID emperorUuid = null;
     /**
-     * 守卫：本局影帝掷骰已消费（已生成 或 5% 未中签）——整局只掷一次，保证「有演员 5% 概率有影帝」
+     * 守卫：本局影帝掷骰已消费（已生成 或 4% 未中签）——整局只掷一次，保证「有演员 4% 概率有影帝」
      * 的精确概率。配合 findEmperorPlayer 组件扫描：reset() 清掉标志后角色本体仍在组件里，不会重掷。
      */
     private static boolean emperorSpawnedThisGame = false;
-    /** 结算分支：影帝是否在谢幕时刻亲手击杀演员（true → 影帝获胜；false → 演员识破独赢） */
-    private static boolean emperorWon = false;
     /** 谢幕武器（小刀+左轮）只发放一次 */
     private static boolean finaleWeaponsGranted = false;
+
+    /**
+     * 局代（epoch）：onGameStarted 时 +1，reset() 不清——用于「每局只绑定一次」的强守卫。
+     * 背景：SRE 落地循环（演员首次落地 → onRoleAssigned）→ OnGameStarted（reset 清 bound）→
+     * Round snapshot 快照重放（再次 onRoleAssigned）→ 会导致同局重复绑定、观众被换人（实测每局两次）。
+     * boundEpoch == gameEpoch 时视为本局已绑定，任何路径（含 reset 清过 bound 后的快照重放）直接短路；
+     * onGameEnd 的 reset 不清 epoch，下局 OnGameStarted 自动 +1 获得全新 epoch，绑定正常重开。
+     */
+    private static int gameEpoch = 0;
+    private static int boundEpoch = -1;
+    /** 绑定延迟重试：角色未全部落地时延迟 20 tick 重试（保证杀手等后落地角色在候选池），最多 10 次兜底 */
+    private static boolean bindRetryScheduled = false;
+    private static int bindRetryTicksLeft = 0;
+    private static ServerLevel bindRetryWorld = null;
 
     /**
      * 可扮演的杀手身份池（用户指定 25 角色）：
@@ -177,20 +194,48 @@ public final class ActorHandler {
         OnPlayerDeathWithKiller.EVENT.register(ActorHandler::onPlayerDeath);
         AllowPlayerDeathWithKiller.EVENT.register(ActorHandler::allowDeath);
         AllowGameEnd.EVENT.register(ActorHandler::onAllowGameEnd);
+        ServerTickEvents.END_SERVER_TICK.register(server -> tickBindRetry()); // 绑定延迟重试驱动
+        // 演员击杀不赚钱：SRE 原版 killPlayer 流程按 shouldGiveKillerBalance 给击杀者发 moneyPerKill 赏金
+        // （击杀非中立玩家时默认 TRUE）——演员击杀任何人也拿不到金币（返回 FALSE 短路发钱）
+        ShouldGiveKillerBalance.EVENT.register((killer, victim, reason) ->
+                isActor(killer) ? TrueFalseResult.FALSE : TrueFalseResult.PASS);
     }
 
     // ================= 开局 =================
 
     private static void onGameStarted(ServerLevel world) {
+        // 早绑定状态快照：快照重放先于本事件时绑定已完成（boundEpoch 尚为旧 epoch），reset() 会清掉它们
+        boolean preBound = bound;
+        UUID preBoundAudience = audienceUuid;
+        UUID preBoundEmperor = emperorUuid;
+        ResourceLocation preDisguise = disguiseRoleId;
         reset();
+        gameEpoch++; // 新局 epoch（reset 不清）——每局只绑定一次的守卫；OnGameStarted 必触发（实测 11/11 局）
+        if (preBound) {
+            // 早绑定路径（实测：[GAME REPLAY] 快照重放先于 OnGameStarted 的模式）：绑定在本局 epoch 递增前
+            // 已成功，boundEpoch 记的是旧 epoch。reset() 清了 bound + epoch 变化会让下方 bindAudience 守卫失效
+            // → 二次绑定换人。这里恢复全部绑定状态到新 epoch，视为本局已绑定。
+            // 2.2.9 修复：2.2.3 只恢复了 bound/boundEpoch，漏掉 audienceUuid/emperorUuid/disguiseRoleId——
+            // reset() 已把它们清成 null → 演员有 bound 无观众（右下角无「观众：X」、观众无灰色高亮、
+            // 谢幕时刻永不触发、观众死亡不触发变身）；分支2 伪装身份也永久丢失。全部恢复。
+            bound = true;
+            boundEpoch = gameEpoch;
+            audienceUuid = preBoundAudience;
+            emperorUuid = preBoundEmperor;
+            disguiseRoleId = preDisguise;
+        }
         // 防跨局残留：上一局的杀手伪装技能注册与伪装身份广播全部清掉
         RoleSkill.unregister(ActorRole.ID);
         broadcastKillerDisguise(world, null, null);
         // 演员武器冷却表（防 SRE 配置重载把 ITEM_COOLDOWNS 清掉；幂等）
-        GameConstants.ITEM_COOLDOWNS.put(ActorItems.ACTOR_REVOLVER, 200); // 10s
-        GameConstants.ITEM_COOLDOWNS.put(ActorItems.ACTOR_KNIFE, 400);    // 20s
+        GameConstants.ITEM_COOLDOWNS.put(ActorItems.ACTOR_REVOLVER, 300); // 15s
+        GameConstants.ITEM_COOLDOWNS.put(ActorItems.ACTOR_KNIFE, SREConfig.instance().knifeCooldown * 20); // 默认 30s
         findActor(world);
-        bindAudience(world);
+        if (bound && disguiseRoleId != null) {
+            // 早绑定恢复的伪装身份重发（上面刚清掉广播 → 客户端伪装已被清 → 重发恢复，依赖 actorUuid 已找）
+            broadcastKillerDisguise(world, actorUuid, disguiseRoleId);
+        }
+        bindAudience(world); // 本局已绑（boundEpoch == gameEpoch）会自动短路；角色未全落地时延迟重试
     }
 
     private static void onGameTrueStarted(ServerLevel world) {
@@ -201,10 +246,10 @@ public final class ActorHandler {
 
     /**
      * 主路径：角色分配确认时（角色尚未落地，SREMurderGameMode.assignRole 分配表确认回调）改角色表。
-     * 本局有演员时 5% 概率把一名随机玩家（非演员；不换掉唯一的杀手）的角色替换为影帝。
+     * 本局有演员时 4% 概率把一名随机玩家（非演员；不换掉唯一的杀手）的角色替换为影帝。
      * 该路径在 addRole 之前修改，无 changeRole 重入、无重复播报，是首选；
      * 无 OnGamePlayerRolesConfirm 事件的模式（部分 funny 模式）走 onRoleAssigned 里的 maybeSpawnEmperor 兜底。
-     * 注意：5% 未中签也必须置 emperorSpawnedThisGame——否则兜底路径会二次掷骰，概率变成 ~9.75%。
+     * 注意：4% 未中签也必须置 emperorSpawnedThisGame——否则兜底路径会二次掷骰，概率变成 ~7.84%。
      */
     private static void onRolesConfirm(ServerLevel world, Map<Player, SRERole> roleAssignments) {
         if (emperorSpawnedThisGame) return;
@@ -215,8 +260,8 @@ public final class ActorHandler {
             if (r instanceof ActorRole) { hasActor = true; break; }
         }
         if (!hasActor) return; // 无演员 → 影帝绝不生成（有影帝必有演员）
-        if (world.random.nextInt(10000) >= 500) {
-            emperorSpawnedThisGame = true; // 5% 未中签：本局掷骰已消费，不再有影帝
+        if (world.random.nextInt(10000) >= 400) {
+            emperorSpawnedThisGame = true; // 4% 未中签：本局掷骰已消费，不再有影帝
             return;
         }
         long killerCount = 0;
@@ -285,13 +330,13 @@ public final class ActorHandler {
     }
 
     /**
-     * 兜底路径（无 OnGamePlayerRolesConfirm 事件的模式）：演员落地时掷骰 5%，用 changeRole 把随机玩家改为影帝。
+     * 兜底路径（无 OnGamePlayerRolesConfirm 事件的模式）：演员落地时掷骰 4%，用 changeRole 把随机玩家改为影帝。
      * changeRole 会重入 ModdedRoleAssigned，但守卫（标志 + 组件扫描）只放行一次。
      * clearOldItems=false + 显式 clearItem：清掉原角色的初始物品（防原杀手带刀破坏「天然无武器」设定）。
      */
     private static void maybeSpawnEmperor(ServerLevel world) {
         if (emperorSpawnedThisGame || findEmperorPlayer(world) != null) return;
-        if (world.random.nextInt(10000) >= 500) return; // 5%
+        if (world.random.nextInt(10000) >= 400) return; // 4%
         SREGameWorldComponent comp = SREGameWorldComponent.KEY.get(world);
         long killerCount = 0;
         List<ServerPlayer> candidates = new ArrayList<>();
@@ -397,37 +442,82 @@ public final class ActorHandler {
     }
 
     private static void bindAudience(ServerLevel world) {
-        if (actorUuid == null || bound) return;
+        // epoch 守卫：本局已绑定则短路（reset 清 bound 后的快照重放/OnGameStarted 双触发路径也挡得住）
+        if (actorUuid == null || boundEpoch == gameEpoch) return;
         lastWorld = world;
+        // 角色未全部落地时延迟重试：保证杀手等后落地角色在候选池
+        // （实测根因：首次绑定早于全落地 → 杀手被排除 → 「永远只绑好人」）
+        if (!allAliveRolesAssigned(world)) {
+            scheduleBindRetry(world);
+            return;
+        }
         // 影帝优先：有影帝时直接绑定（影帝 isNeutralForKiller=false → 铁律 isBindableRole 也放行，可绑 ✓）
         ServerPlayer emperor = findEmperorPlayer(world);
         if (emperor != null) {
             audienceUuid = emperor.getUUID();
             emperorUuid = audienceUuid;
             bound = true;
+            boundEpoch = gameEpoch;
             initAudienceBranch(world);
             CowboyMod.LOGGER.info("Actor: 演员 {} 绑定观众（影帝）{}", actorUuid, audienceUuid);
             return;
         }
         SREGameWorldComponent comp = SREGameWorldComponent.KEY.get(world);
-        List<ServerPlayer> candidates = new ArrayList<>();
+        // 70/30 阵营分池（用户需求）：30% 从杀手池选观众，70% 从好人/中立池选；池空回退另一池
+        boolean pickKiller = world.random.nextInt(100) < 30; // 70% 好人/中立，30% 杀手
+        List<ServerPlayer> killerPool = new ArrayList<>();
+        List<ServerPlayer> goodPool = new ArrayList<>();
         for (ServerPlayer p : world.getServer().getPlayerList().getPlayers()) {
             if (p.getUUID().equals(actorUuid)) continue;
             if (!GameUtils.isPlayerAliveAndSurvival(p)) continue;
             SRERole role = comp.getRole(p);
             if (!isBindableRole(role)) continue; // 铁律：无法取得胜利的角色不可绑为观众
-            candidates.add(p);
+            if (role.isKiller()) killerPool.add(p);
+            else goodPool.add(p);
         }
-        if (candidates.isEmpty()) {
+        List<ServerPlayer> chosen = pickKiller ? killerPool : goodPool;
+        if (chosen.isEmpty()) chosen = pickKiller ? goodPool : killerPool; // 池空回退另一池
+        if (chosen.isEmpty()) {
             // 铁律拒绝全服（如只剩风精灵/小丑等不可绑中立）→ 本局不绑定，下局开局重试
             CowboyMod.LOGGER.info("Actor: 无可绑观众（铁律过滤后无候选），本局演员无观众");
             return;
         }
-        Collections.shuffle(candidates);
-        audienceUuid = candidates.get(0).getUUID();
+        Collections.shuffle(chosen);
+        audienceUuid = chosen.get(0).getUUID();
         bound = true;
+        boundEpoch = gameEpoch;
         initAudienceBranch(world);
-        CowboyMod.LOGGER.info("Actor: 演员 {} 绑定观众 {}", actorUuid, audienceUuid);
+        SRERole chosenRole = comp.getRole(audienceUuid);
+        CowboyMod.LOGGER.info("Actor: 演员 {} 绑定观众 {}（{}阵营，掷骰{}%{}池）", actorUuid, audienceUuid,
+                chosenRole != null && chosenRole.isKiller() ? "杀手" : "好人/中立",
+                pickKiller ? "中" : "未中", pickKiller ? "杀手" : "好人");
+    }
+
+    /** 全部在线玩家是否都已落地（角色组件非空）——绑定须在全落地后进行，保证杀手在候选池 */
+    private static boolean allAliveRolesAssigned(ServerLevel world) {
+        SREGameWorldComponent comp = SREGameWorldComponent.KEY.get(world);
+        for (ServerPlayer p : world.getServer().getPlayerList().getPlayers()) {
+            if (comp.getRole(p) == null) return false;
+        }
+        return true;
+    }
+
+    /** 角色未全部落地 → 延迟 20 tick 重试绑定（END_SERVER_TICK 驱动；最多 10 次 = 200 tick 兜底，防死循环） */
+    private static void scheduleBindRetry(ServerLevel world) {
+        if (bindRetryScheduled) return;
+        bindRetryScheduled = true;
+        bindRetryTicksLeft = 20;
+        bindRetryWorld = world;
+    }
+
+    private static void tickBindRetry() {
+        if (bindRetryTicksLeft <= 0) return;
+        if (--bindRetryTicksLeft > 0) return;
+        bindRetryScheduled = false;
+        ServerLevel world = bindRetryWorld;
+        bindRetryWorld = null;
+        if (world == null || actorUuid == null || boundEpoch == gameEpoch) return;
+        bindAudience(world); // 角色仍不全落地时内部会重新 scheduleBindRetry
     }
 
     /** 场上是否有影帝玩家（按角色组件查，角色落地后即有效） */
@@ -465,9 +555,9 @@ public final class ActorHandler {
 
     /**
      * 绑定后按观众阵营初始化分支：
-     * - 观众是杀手/杀手方中立 → 随机扮演杀手身份：商店=杀手商店（ActorRole.getShopEntries 按此判断）、
-     *   RoleSkill 动态注册伪装身份的主动技能、伪装身份广播全员（观众视角显示为该杀手，其他杀手不可见）
-     * - 否则 → 演员专属商店，无伪装
+     * - 观众是杀手/杀手方中立 → 随机扮演杀手身份：商店=精简杀手商店（ActorRole.getShopEntries 按此判断）、
+     *   伪装身份广播全员（观众视角显示为该杀手，其他杀手不可见）；2.2.0 起不再注册伪装身份的主动技能
+     * - 否则 → 演员专属商店（手铐/玩具枪），无伪装
      */
     private static void initAudienceBranch(ServerLevel world) {
         SRERole audienceRole = SREGameWorldComponent.KEY.get(world).getRole(audienceUuid);
@@ -512,10 +602,7 @@ public final class ActorHandler {
         }
         Collections.shuffle(pool);
         disguiseRoleId = pool.get(0);
-        List<RoleSkill.Definition> definitions = RoleSkill.getDefinitions(disguiseRoleId);
-        if (!definitions.isEmpty()) {
-            RoleSkill.register(ActorRole.ID, definitions.toArray(new RoleSkill.Definition[0]));
-        }
+        // 注意：演员不注册伪装杀手的主动技能（2.2.0 机制调整：演员只有商店里的道具，无杀手技能）
         broadcastKillerDisguise(world, actorUuid, disguiseRoleId);
         // 观众自知「我是观众」（仅分支2需要：观众视角的演员伪装显示依赖此标志；
         // 分支1观众行为与平常无异，无需知晓）
@@ -523,9 +610,8 @@ public final class ActorHandler {
         if (audience != null) {
             ServerPlayNetworking.send(audience, new ActorAudiencePayload(audienceUuid, audience.getName().getString()));
         }
-        CowboyMod.LOGGER.info("Actor: 观众 {} 是杀手方（{}），演员扮演杀手身份 {}（{} 个技能）",
-                audienceUuid, audienceRole.identifier().getPath(), disguiseRoleId,
-                definitions.size());
+        CowboyMod.LOGGER.info("Actor: 观众 {} 是杀手方（{}），演员扮演杀手身份 {}",
+                audienceUuid, audienceRole.identifier().getPath(), disguiseRoleId);
     }
 
     /** 观众是否为杀手/杀手方中立（ActorRole.getShopEntries 据此选商店） */
@@ -614,7 +700,8 @@ public final class ActorHandler {
 
     /**
      * 谢幕时刻中观众已死（死亡事件落定，或掉线被 SRE 判死）→ 直接结束游戏，观众所在阵营获胜。
-     * 观众是好人 → PASSENGERS；观众是杀手 → KILLERS；中立观众 → CUSTOM（由 ActorRole.win() 覆写宣布角色获胜）。
+     * 观众是好人 → PASSENGERS；观众是杀手 → KILLERS；中立观众 → CUSTOM（由 ActorRole.win() 覆写宣布角色获胜）；
+     * 观众是影帝 → CUSTOM（演员获胜，影帝唯一获胜途径 = 谢幕中被演员击杀）。
      * 返回 null = 观众还活着或未处于谢幕时刻（不干预结算）。
      *
      * @param declareCustom 返回 CUSTOM 前是否立即 customWinnerWin：checkWin 语境（false）由
@@ -624,6 +711,14 @@ public final class ActorHandler {
     static WinStatus audienceFactionWin(ServerLevel world, boolean declareCustom) {
         if (!finaleActive || audienceUuid == null || isAlive(world, audienceUuid)) {
             return null;
+        }
+        if (isEmperorAudience(world)) {
+            // 影帝唯一获胜途径 = 谢幕中被演员击杀（allowDeath 拦截直接宣布）；此处影帝已死 → 演员获胜
+            CowboyMod.LOGGER.info("Actor: 谢幕时刻影帝死亡（意外），演员获胜");
+            if (declareCustom) {
+                RoleUtils.customWinnerWin(world, ActorRole.ID.getPath(), ActorRole.COLOR);
+            }
+            return WinStatus.CUSTOM;
         }
         SRERole role = SREGameWorldComponent.KEY.get(world).getRole(audienceUuid);
         if (role == null) {
@@ -654,6 +749,12 @@ public final class ActorHandler {
     static boolean declareAudienceWin(ServerLevel world) {
         if (!finaleActive || audienceUuid == null || isAlive(world, audienceUuid)) {
             return false;
+        }
+        if (isEmperorAudience(world)) {
+            // 影帝意外死亡 → 演员获胜（影帝唯一获胜途径 = 谢幕中被演员击杀）
+            RoleUtils.customWinnerWin(world, ActorRole.ID.getPath(), ActorRole.COLOR);
+            CowboyMod.LOGGER.info("Actor: 谢幕时刻影帝死亡（意外），演员获胜");
+            return true;
         }
         SRERole role = SREGameWorldComponent.KEY.get(world).getRole(audienceUuid);
         if (role == null || role.isInnocent() || role.isKiller()) {
@@ -697,15 +798,10 @@ public final class ActorHandler {
         UUID v = victim.getUUID();
         if (actorUuid != null && v.equals(actorUuid)) {
             if (finaleActive && isEmperorAudience((ServerLevel) victim.level())) {
-                // 影帝局谢幕：演员死亡即「谢幕落幕」——影帝亲手击杀 → 影帝获胜；否则演员识破 → 演员独赢。
-                // 两种结局都走 finaleCompleted=true，由 onAllowGameEnd 按 emperorWon 分支宣布
-                if (killer != null && emperorUuid != null && killer.getUUID().equals(emperorUuid)) {
-                    emperorWon = true;
-                }
+                // 影帝局谢幕：演员死亡（任何方式，含被影帝亲手击杀）→ 一律演员获胜
                 finaleActive = false;
                 finaleCompleted = true;
-                CowboyMod.LOGGER.info("Actor: 影帝局谢幕完成（emperorWon={}）——{}",
-                        emperorWon, emperorWon ? "影帝亲手击杀演员" : "演员以非影帝击杀方式死亡，识破演技");
+                CowboyMod.LOGGER.info("Actor: 影帝局谢幕落幕：演员死亡（任何方式），演员获胜");
             } else if (finaleActive) {
                 // 兜底：非影帝观众击杀演员的常规路径已被 allowDeath 拦截（演员不死、直接获胜），
                 // 到这里只剩绕过拦截的击杀管道（极罕见）或环境死亡
@@ -735,21 +831,22 @@ public final class ActorHandler {
 
     /**
      * 死亡拦截（整局生效，不限于谢幕时刻）：
-     * 1. 演员击杀影帝观众（谢幕时刻）→ 演员不受反噬、直接演员获胜，影帝也不被打死
+     * 1. 演员击杀影帝观众（谢幕时刻）→ 影帝获胜且不死（存活获胜结束），演员不受反噬
      * 2. 演员击杀普通观众 → 观众不死，演员被巫毒魔法反噬（forceKill 跳过一切取消点，必死）
      * 3. 非影帝观众击杀演员（谢幕时刻）→ 演员不死亡，直接结束游戏演员获胜
-     * 影帝击杀演员不在这里拦截——走 onPlayerDeath 影帝局分支（影帝获胜）。
+     * 影帝击杀演员不在这里拦截——走 onPlayerDeath 影帝局分支（演员获胜）。
      */
     private static boolean allowDeath(Player victim, Player killer, ResourceLocation deathReason) {
         ServerLevel world = (ServerLevel) victim.level();
         if (!transformed && actorUuid != null && audienceUuid != null
                 && victim.getUUID().equals(audienceUuid) && killer != null && killer.getUUID().equals(actorUuid)) {
             if (finaleActive && isEmperorAudience(world)) {
-                // 谢幕时刻演员击杀影帝：演员不反噬，直接演员获胜；影帝不死（影帝「演」到最后）
+                // 谢幕时刻演员击杀影帝 = 影帝唯一获胜途径：影帝获胜且不死（存活获胜结束）；
+                // 演员不受反噬，此处直接结算宣布影帝获胜
                 finaleActive = false;
                 finaleCompleted = true;
-                RoleUtils.customWinnerWin(world, ActorRole.ID.getPath(), ActorRole.COLOR);
-                CowboyMod.LOGGER.info("Actor: 谢幕时刻演员击杀影帝，演员获胜，影帝不死！");
+                RoleUtils.customWinnerWin(world, EmperorRole.ID.getPath(), EmperorRole.COLOR);
+                CowboyMod.LOGGER.info("Actor: 谢幕时刻演员击杀影帝，影帝获胜，影帝存活！");
                 return false; // 影帝不死
             }
             CowboyMod.LOGGER.info("Actor: 演员击杀观众，触发巫毒反噬！");
@@ -777,19 +874,12 @@ public final class ActorHandler {
         if (isLooseEnd) return WinStatus.NOT_MODIFY;
         if (finaleCompleted && actorUuid != null && audienceUuid != null
                 && !isAlive(world, actorUuid) && isAlive(world, audienceUuid)) {
-            if (isEmperorAudience(world)) {
-                // 影帝局谢幕落幕：影帝亲手击杀演员 → 影帝获胜；演员以其他方式死亡 → 识破演技，演员独赢
-                if (emperorWon) {
-                    RoleUtils.customWinnerWin(world, EmperorRole.ID.getPath(), EmperorRole.COLOR);
-                    CowboyMod.LOGGER.info("Actor: 影帝完成谢幕，影帝获胜！");
-                } else {
-                    RoleUtils.customWinnerWin(world, ActorRole.ID.getPath(), ActorRole.COLOR);
-                    CowboyMod.LOGGER.info("Actor: 演员识破影帝演技，演员独赢！");
-                }
-            } else {
-                RoleUtils.customWinnerWin(world, ActorRole.ID.getPath(), ActorRole.COLOR);
-                CowboyMod.LOGGER.info("Actor: 演员独赢！");
-            }
+            // 影帝局：影帝唯一获胜途径 = 谢幕中被演员击杀（allowDeath 已直接宣布），
+            // 走到这里的影帝局落幕必然是演员死亡 → 演员获胜；非影帝局 → 演员独赢
+            RoleUtils.customWinnerWin(world, ActorRole.ID.getPath(), ActorRole.COLOR);
+            CowboyMod.LOGGER.info("Actor: {}", isEmperorAudience(world)
+                    ? "影帝局谢幕落幕：演员死亡（任何方式），演员获胜"
+                    : "演员独赢！");
             return WinStatus.CUSTOM;
         }
         // 谢幕时刻中观众死亡 → 直接结束，观众所在阵营获胜
@@ -917,7 +1007,6 @@ public final class ActorHandler {
         transformed = true;
         finaleActive = false;
         finaleCompleted = false;
-        emperorWon = false;
         pending = null;
         CowboyMod.LOGGER.info("Actor: 影帝死亡，演员失忆（变失忆患者）");
     }
@@ -970,7 +1059,10 @@ public final class ActorHandler {
         lastWorld = null;
         emperorUuid = null;
         emperorSpawnedThisGame = false;
-        emperorWon = false;
         finaleWeaponsGranted = false;
+        bindRetryScheduled = false;
+        bindRetryTicksLeft = 0;
+        bindRetryWorld = null;
+        // 注意：gameEpoch/boundEpoch 不清——epoch 守卫跨 reset 生效，保证一局只绑一次（下局 OnGameStarted 自动 +1）
     }
 }

@@ -10,6 +10,7 @@ import com.cowboymod.actor.network.ActorKillerDisguisePayload;
 import com.cowboymod.entity.CowboyPuppetEntity;
 import com.cowboymod.network.CowboyDuelPacket;
 import com.cowboymod.network.SkinIconUploadPacket;
+import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.game.GameConstants;
@@ -28,14 +29,19 @@ import org.slf4j.LoggerFactory;
 public class CowboyMod implements ModInitializer {
     public static final String MOD_ID = "western_cowboy";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
-    public static final ResourceLocation COWBOY_ROLE_ID = ResourceLocation.fromNamespaceAndPath(MOD_ID, "western_cowboy");
+    // 本体 path 不能用 western_cowboy（与 namespace 同名）——官方 RoleArgumentType 对
+    // `western_cowboy:xxx` 输入会截出 namespace 词 `western_cowboy`，而 getPath().startsWith()
+    // 会幻影命中 path=western_cowboy 的本体 → 演员/影帝等子角色永远报「存在多重身份」
+    // （huarolemods 等外部 mod 的 namespace 从不等于任何角色 path，故从不触发）。
+    // 本体 path 改 cowboy 后，任何 western_cowboy:* 输入都只精确命中目标角色，互不冲突。
+    public static final ResourceLocation COWBOY_ROLE_ID = ResourceLocation.fromNamespaceAndPath(MOD_ID, "cowboy");
     public static final ResourceLocation KILLER_DUELIST_ID = ResourceLocation.fromNamespaceAndPath(MOD_ID, "killer_duelist");
     public static final ResourceLocation NEUTRAL_DUELIST_ID = ResourceLocation.fromNamespaceAndPath(MOD_ID, "neutral_duelist");
     public static SRERole WESTERN_COWBOY, KILLER_DUELIST, NEUTRAL_DUELIST, ACTOR, EMPEROR;
 
-    // 演员/影帝（超标角色，2026-08-29 起默认不注册 = 服务器内不启用不显示、无法使用，代码保留可恢复）。
-    // 改 true 重新构建部署即恢复；注意 ActorHandler 直接访问 ACTOR/EMPEROR 静态字段，必须与其一起开关
-    public static final boolean ENABLE_ACTOR_ROLES = false;
+    // 演员/影帝（2.2.0 机制调整后重新上线：商店改精简、演员无杀手商店与杀手技能；2026-08-29）。
+    // 改 false 重新构建部署即下线；注意 ActorHandler 直接访问 ACTOR/EMPEROR 静态字段，必须与其一起开关
+    public static final boolean ENABLE_ACTOR_ROLES = true;
 
     public static final EntityType<CowboyPuppetEntity> COWBOY_PUPPET =
         EntityType.Builder.of(CowboyPuppetEntity::new, MobCategory.MISC)
@@ -84,12 +90,13 @@ public class CowboyMod implements ModInitializer {
             ActorHandler.register();
             PayloadTypeRegistry.playS2C().register(ActorDisguisePayload.TYPE, ActorDisguisePayload.CODEC);
 
-            // 演员专属武器：玩具枪 / 道具小刀（独立冷却 10s / 20s）。
+            // 演员专属武器：玩具枪 / 道具小刀（独立冷却 15s / 原版刀 CD）。
             // SRE 冷却按物品查表，必须注册新物品并写入 ITEM_COOLDOWNS
             // （SRE 的 GameConstants.init 在 mod 初始化期先执行，这里 put 不会被清；开局再补一次防配置重载）
+            // 刀对齐 SRE 原版匕首：SREConfig.knifeCooldown × 20 tick（默认 30s=600）
             ActorItems.register();
-            GameConstants.ITEM_COOLDOWNS.put(ActorItems.ACTOR_REVOLVER, 200); // 10s
-            GameConstants.ITEM_COOLDOWNS.put(ActorItems.ACTOR_KNIFE, 400);    // 20s
+            GameConstants.ITEM_COOLDOWNS.put(ActorItems.ACTOR_REVOLVER, 300); // 15s
+            GameConstants.ITEM_COOLDOWNS.put(ActorItems.ACTOR_KNIFE, SREConfig.instance().knifeCooldown * 20); // 默认 30s
 
             // 观众身份同步（S2C，仅发给演员本人）：右下角 HUD + 灰色高亮
             PayloadTypeRegistry.playS2C().register(ActorAudiencePayload.TYPE, ActorAudiencePayload.CODEC);

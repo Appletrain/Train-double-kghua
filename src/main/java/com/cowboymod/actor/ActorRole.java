@@ -6,7 +6,6 @@ import io.wifi.starrailexpress.api.CustomWinnerRole;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.game.GameUtils.WinStatus;
-import io.wifi.starrailexpress.game.ShopContent;
 import io.wifi.starrailexpress.index.TMMItems;
 import io.wifi.starrailexpress.util.ShopEntry;
 import io.wifi.starrailexpress.util.SREItemUtils;
@@ -30,7 +29,8 @@ import java.util.List;
  * 演员在场时杀手/好人任一方全灭都不结束游戏（同芙兰优先级），直到时间结束（演员独赢）、
  * 演员死亡（正常结算）或谢幕时刻结束；有独立获胜条件的角色（年兽/布谷等）照常获胜，不受阻拦。
  * 观众在谢幕前死亡 → 演员继承观众的一切（职业/物品/修饰符/皮肤/名字）继续游戏；
- * 观众是影帝且影帝死亡 → 演员变失忆患者。
+ * 观众是影帝且谢幕前影帝死亡 → 演员变失忆患者。
+ * 影帝局谢幕：演员击杀影帝 → 影帝获胜且不死；影帝意外死亡或演员死亡（任何方式）→ 演员获胜。
  */
 public class ActorRole extends CustomWinnerRole {
     public static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath(CowboyMod.MOD_ID, "actor");
@@ -87,7 +87,7 @@ public class ActorRole extends CustomWinnerRole {
     }
 
     /**
-     * 道具小刀的独立冷却（20s）：KnifeStabPayload 的冷却写死原版匕首
+     * 道具小刀的独立冷却（原版刀 CD，默认 30s）：KnifeStabPayload 的冷却写死原版匕首
      * （cooldowns.addCooldown(TMMItems.KNIFE, ...)），演员拿道具小刀时原逻辑不生效，
      * 必须在这里给道具小刀补冷却。返回 true 放行击杀。
      */
@@ -95,7 +95,7 @@ public class ActorRole extends CustomWinnerRole {
     public boolean onUseKnifeHit(Player player, Player target) {
         if (player.getMainHandItem().is(ActorItems.ACTOR_KNIFE)) {
             player.getCooldowns().addCooldown(ActorItems.ACTOR_KNIFE,
-                    GameConstants.ITEM_COOLDOWNS.getOrDefault(ActorItems.ACTOR_KNIFE, 400)); // 20s，重载配置后兜底
+                    GameConstants.ITEM_COOLDOWNS.getOrDefault(ActorItems.ACTOR_KNIFE, 600)); // 30s=原版默认，重载配置后兜底
         }
         return true;
     }
@@ -107,46 +107,38 @@ public class ActorRole extends CustomWinnerRole {
 
     @Override
     public List<ShopEntry> getShopEntries() {
-        // 观众是杀手/杀手方中立 → 演员商店就是杀手商店（与杀手完全一致的道具与击杀能力）
+        // 观众是杀手/杀手方中立 → 演员商店是精简杀手商店（仅开锁器 + 匕首，可重复购买）
         if (ActorHandler.isKillerSideAudience()) {
-            return ShopContent.getDefaultKnifeEntries();
+            List<ShopEntry> entries = new ArrayList<>();
+
+            // 开锁器：打开门锁（100金币，可重复购买）
+            entries.add(new ShopEntry(TMMItems.LOCKPICK.getDefaultInstance(), 100, ShopEntry.Type.TOOL));
+
+            // 道具刀：近战击杀（175金币，可重复购买）——旧版匕首：无限耐久可一直用
+            //（2.2.6 起不卖杀手商店新版 3 次耐久刀），显示名「道具刀」
+            ItemStack knife = TMMItems.KNIFE.getDefaultInstance();
+            knife.set(DataComponents.CUSTOM_NAME, Component.literal("道具刀"));
+            entries.add(new ShopEntry(knife, 175, ShopEntry.Type.WEAPON));
+
+            return entries;
         }
         // 观众是好人/独赢中立 → 演员专属商店
         List<ShopEntry> entries = new ArrayList<>();
 
-        // 万能钥匙：开任意门（125金币）
-        entries.add(new ShopEntry(ModItems.MASTER_KEY.getDefaultInstance(), 125, ShopEntry.Type.TOOL) {
-            @Override
-            public boolean canBuy(@NotNull Player player) {
-                return super.canBuy(player) && !SREItemUtils.hasItem(player, ModItems.MASTER_KEY);
-            }
-        });
-
-        // 护盾试剂：服用后获得护盾（200金币，可重复购买）
-        entries.add(new ShopEntry(TMMItems.DEFENSE_VIAL.getDefaultInstance(), 200, ShopEntry.Type.TOOL));
-
-        // 巡警手枪：可击晕目标（325金币）
-        entries.add(new ShopEntry(ModItems.PATROLLER_REVOLVER.getDefaultInstance(), 325, ShopEntry.Type.WEAPON) {
-            @Override
-            public boolean canBuy(@NotNull Player player) {
-                return super.canBuy(player) && !SREItemUtils.hasItem(player, ModItems.PATROLLER_REVOLVER);
-            }
-        });
-
-        // 手铐：束缚目标（125金币）
-        entries.add(new ShopEntry(ModItems.HANDCUFFS.getDefaultInstance(), 125, ShopEntry.Type.TOOL) {
+        // 手铐：束缚目标（150金币）
+        entries.add(new ShopEntry(ModItems.HANDCUFFS.getDefaultInstance(), 150, ShopEntry.Type.TOOL) {
             @Override
             public boolean canBuy(@NotNull Player player) {
                 return super.canBuy(player) && !SREItemUtils.hasItem(player, ModItems.HANDCUFFS);
             }
         });
 
-        // 玩具枪：道具枪，开枪有演出效果但不击杀（175金币）
+        // 玩具枪：道具枪，开枪有演出效果但不击杀（275金币）
         ItemStack revolver = ActorItems.ACTOR_REVOLVER.getDefaultInstance();
         revolver.set(DataComponents.CUSTOM_NAME, Component.translatable("item.western_cowboy.actor_revolver"));
         revolver.set(DataComponents.LORE, new ItemLore(List.of(
                 Component.translatable("item.western_cowboy.actor_revolver.desc").withStyle(ChatFormatting.GRAY))));
-        entries.add(new ShopEntry(revolver, 175, ShopEntry.Type.WEAPON) {
+        entries.add(new ShopEntry(revolver, 275, ShopEntry.Type.WEAPON) {
             @Override
             public boolean canBuy(@NotNull Player player) {
                 return super.canBuy(player) && !SREItemUtils.hasItem(player, ActorItems.ACTOR_REVOLVER);
