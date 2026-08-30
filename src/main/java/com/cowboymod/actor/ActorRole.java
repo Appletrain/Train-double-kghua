@@ -114,11 +114,11 @@ public class ActorRole extends CustomWinnerRole {
             // 开锁器：打开门锁（100金币，可重复购买）
             entries.add(new ShopEntry(TMMItems.LOCKPICK.getDefaultInstance(), 100, ShopEntry.Type.TOOL));
 
-            // 道具刀：近战击杀（175金币，可重复购买）——旧版匕首：无限耐久可一直用
-            //（2.2.6 起不卖杀手商店新版 3 次耐久刀），显示名「道具刀」
+            // 道具刀：近战击杀（225金币，可重复购买）——旧版匕首：无限耐久可一直用
+            //（2.2.6 起不卖杀手商店新版 3 次耐久刀；09-01 由 175 上调到 225），显示名「道具刀」
             ItemStack knife = TMMItems.KNIFE.getDefaultInstance();
             knife.set(DataComponents.CUSTOM_NAME, Component.literal("道具刀"));
-            entries.add(new ShopEntry(knife, 175, ShopEntry.Type.WEAPON));
+            entries.add(new ShopEntry(knife, 225, ShopEntry.Type.WEAPON));
 
             return entries;
         }
@@ -133,12 +133,12 @@ public class ActorRole extends CustomWinnerRole {
             }
         });
 
-        // 玩具枪：道具枪，开枪有演出效果但不击杀（275金币）
+        // 玩具枪：道具枪，开枪有演出效果但不击杀（325金币；09-01 由 275 上调）
         ItemStack revolver = ActorItems.ACTOR_REVOLVER.getDefaultInstance();
         revolver.set(DataComponents.CUSTOM_NAME, Component.translatable("item.western_cowboy.actor_revolver"));
         revolver.set(DataComponents.LORE, new ItemLore(List.of(
                 Component.translatable("item.western_cowboy.actor_revolver.desc").withStyle(ChatFormatting.GRAY))));
-        entries.add(new ShopEntry(revolver, 275, ShopEntry.Type.WEAPON) {
+        entries.add(new ShopEntry(revolver, 325, ShopEntry.Type.WEAPON) {
             @Override
             public boolean canBuy(@NotNull Player player) {
                 return super.canBuy(player) && !SREItemUtils.hasItem(player, ActorItems.ACTOR_REVOLVER);
