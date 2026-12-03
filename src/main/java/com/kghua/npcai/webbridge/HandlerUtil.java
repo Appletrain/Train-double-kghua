@@ -32,6 +32,14 @@ public final class HandlerUtil {
         }
     }
 
+    public static int optInt(JsonObject args, String key, int def) {
+        try {
+            return args.has(key) ? args.get(key).getAsInt() : def;
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
     public static boolean optBoolean(JsonObject args, String key, boolean def) {
         try {
             return args.has(key) ? args.get(key).getAsBoolean() : def;

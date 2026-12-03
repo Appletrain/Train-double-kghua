@@ -2,12 +2,14 @@ package com.kghua.npcai.command;
 
 import com.kghua.npcai.data.Contribution;
 import com.kghua.npcai.data.ContributionStorage;
-import com.kghua.npcai.data.NpcDataManager;
 import com.kghua.npcai.data.PlayerMapGroupStorage;
 import com.kghua.npcai.data.TeleportPoint;
 import com.kghua.npcai.data.TeleportPointStorage;
-import com.kghua.npcai.entity.CustomerServiceNpcEntity;
+import com.kghua.npcai.webbridge.WebBridge;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
@@ -19,14 +21,15 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.List;
 import java.util.UUID;
 
 /**
- * /playnpc <坐标> <玩家名> <npc显示名称>
- * 早期设计指令，功能与 /tallai 创建 NPC 保持一致。
- * /playnpc ditu <creative/adventure>
- * 仅地图组成员可用，用于切换创造/冒险模式。
+ * /playnpc exportcontribution &lt;投稿ID&gt; — 导出投稿为 Markdown（权限 2）
+ * /playnpc tp &lt;名称&gt; &lt;坐标&gt; &lt;分类&gt; — 添加全局传送点（权限 2，所有模型 NPC 共享互通）
+ * /playnpc ditu &lt;creative/adventure&gt; — 仅地图组成员可用，切换创造/冒险模式
+ * /playnpc Guessing &lt;金额&gt; &lt;目标&gt; — 发起列车网站「快捷竞猜」（权限 2）
+ *
+ * <p>S3：旧「创建/删除/列表 NPC」与 /tpnpc 子树已随实体体系退役（模型 NPC 改为创造栏物品放置）。
  */
 public class PlayNpcCommand {
     private static final SuggestionProvider<CommandSourceStack> MODE_SUGGESTIONS = (ctx, builder) -> {
@@ -70,7 +73,7 @@ public class PlayNpcCommand {
                     })))
             .then(Commands.literal("tp")
                 .requires(source -> source.hasPermission(2))
-                .then(Commands.argument("name", StringArgumentType.string())
+                .then(Commands.argument("name", NpcNameArgumentType.npcName())
                     .then(Commands.argument("pos", Vec3Argument.vec3())
                         .then(Commands.argument("category", StringArgumentType.greedyString())
                             .suggests((ctx, builder) -> {
@@ -80,18 +83,13 @@ public class PlayNpcCommand {
                                 return builder.buildFuture();
                             })
                             .executes(ctx -> {
-                                String name = StringArgumentType.getString(ctx, "name");
+                                String name = NpcNameArgumentType.getName(ctx, "name");
                                 Vec3 pos = Vec3Argument.getVec3(ctx, "pos");
                                 String category = StringArgumentType.getString(ctx, "category");
                                 CommandSourceStack source = ctx.getSource();
 
                                 if (!(source.getEntity() instanceof ServerPlayer player)) {
                                     source.sendFailure(Component.literal("该命令只能由玩家执行"));
-                                    return 0;
-                                }
-
-                                if (CustomerServiceNpcEntity.countAnywhere(player.getServer()) <= 0) {
-                                    source.sendFailure(Component.literal("§c尚未创建NPC客服，请先用 /tallai 创建一个"));
                                     return 0;
                                 }
 
@@ -116,48 +114,6 @@ public class PlayNpcCommand {
                                 );
                                 return 1;
                             })))))
-            .then(Commands.literal("remove")
-                .requires(source -> source.hasPermission(2))
-                .then(Commands.argument("npcName", StringArgumentType.greedyString())
-                    .suggests((ctx, builder) -> {
-                        for (CustomerServiceNpcEntity npc : findNpcs(ctx.getSource().getServer())) {
-                            builder.suggest(npc.getNpcName());
-                        }
-                        return builder.buildFuture();
-                    })
-                    .executes(ctx -> {
-                        String npcName = StringArgumentType.getString(ctx, "npcName");
-                        CommandSourceStack source = ctx.getSource();
-                        List<CustomerServiceNpcEntity> matched = findNpcs(source.getServer()).stream()
-                            .filter(npc -> npcName.equals(npc.getNpcName())).toList();
-                        if (matched.isEmpty()) {
-                            source.sendFailure(Component.literal("§c未找到名为 " + npcName + " 的NPC"));
-                            return 0;
-                        }
-                        for (CustomerServiceNpcEntity npc : matched) {
-                            java.util.UUID npcUuid = npc.getUUID();
-                            npc.discard(); // 移除实体（实体不写区块 NBT，随卸载自然消失）
-                            NpcDataManager.delete(npcUuid); // 软删除数据（保留磁盘备份，不再加载）
-                        }
-                        source.sendSuccess(() -> Component.literal("§a已删除NPC：" + npcName + "（" + matched.size() + " 个）"), true);
-                        return 1;
-                    })))
-            .then(Commands.literal("list")
-                .executes(ctx -> {
-                    CommandSourceStack source = ctx.getSource();
-                    java.util.List<CustomerServiceNpcEntity> npcs = findNpcs(source.getServer());
-                    if (npcs.isEmpty()) {
-                        source.sendSuccess(() -> Component.literal("§7当前没有已加载的NPC客服"), false);
-                        return 1;
-                    }
-                    source.sendSuccess(() -> Component.literal("§e当前存在 " + npcs.size() + " 个NPC客服："), false);
-                    for (CustomerServiceNpcEntity npc : npcs) {
-                        String dim = npc.level().dimension().location().toString();
-                        source.sendSuccess(() -> Component.literal("§a" + npc.getNpcName()
-                            + "§f @ " + dim + " (" + formatCoord(npc.getX()) + ", " + formatCoord(npc.getY()) + ", " + formatCoord(npc.getZ()) + ")"), false);
-                    }
-                    return 1;
-                }))
             .then(Commands.literal("ditu")
                 .then(Commands.argument("mode", StringArgumentType.word())
                     .suggests(MODE_SUGGESTIONS)
@@ -184,108 +140,93 @@ public class PlayNpcCommand {
                             return 0;
                         }
                     })))
-            .then(Commands.argument("pos", Vec3Argument.vec3())
+            // /playnpc Guessing <金额10~50> <玩家|@a|@p>（09-09 需求 5）：
+            // 向目标玩家发起列车网站「快捷竞猜」（网站竞猜开放后可用）。目标玩家面前弹 10s 半透明面板
+            // （花费 N K币/剩余K币/esc退出/三选项），面板数据由网站 predict.open 响应经 predict.panel 下发；
+            // 玩家点选项 → C2S → 上行 predict.bet → 网站扣款，结算随对局 winner 派彩（无新增结算）。
+            .then(Commands.literal("Guessing")
                 .requires(source -> source.hasPermission(2))
-                .then(Commands.argument("skinName", StringArgumentType.word())
-                    .then(Commands.argument("displayName", StringArgumentType.greedyString())
-                        .executes(ctx -> {
-                            Vec3 pos = Vec3Argument.getVec3(ctx, "pos");
-                            String skinName = StringArgumentType.getString(ctx, "skinName");
-                            String displayName = StringArgumentType.getString(ctx, "displayName");
-                            CommandSourceStack source = ctx.getSource();
-
-                            if (source.getEntity() instanceof ServerPlayer player) {
-                                int count = CustomerServiceNpcEntity.countAnywhere(player.getServer());
-                                if (count >= 2) {
-                                    source.sendFailure(Component.literal("§c最多只能创建两个NPC客服"));
-                                    return 0;
-                                }
-                                // 第一个NPC复用单例UUID（兼容旧数据），第二个生成新UUID
-                                java.util.UUID npcUuid = count == 0 ? com.kghua.npcai.data.NpcDataManager.SINGLETON_NPC_UUID : java.util.UUID.randomUUID();
-                                CustomerServiceNpcEntity npc = new CustomerServiceNpcEntity(
-                                    npcUuid, player.serverLevel(), pos.x, pos.y, pos.z, skinName, displayName
-                                );
-                                player.serverLevel().addFreshEntity(npc);
-                                source.sendSuccess(
-                                    () -> Component.literal("已创建 NPC 客服：" + displayName + "（皮肤：" + skinName + "）"),
-                                    true
-                                );
-                                return 1;
+                .then(Commands.argument("amount", IntegerArgumentType.integer(10, 50))
+                    .then(Commands.argument("targets", StringArgumentType.greedyString())
+                        .suggests((ctx, builder) -> {
+                            builder.suggest("@a");
+                            for (net.minecraft.server.level.ServerPlayer p : ctx.getSource().getServer().getPlayerList().getPlayers()) {
+                                builder.suggest(p.getName().getString());
                             }
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> guessingOpen(ctx))))));
 
-                            source.sendFailure(Component.literal("该命令只能由玩家执行"));
-                            return 0;
-                        })))));
-
-        // /tpnpc <NPC名称> [玩家名称]：把指定玩家（缺省为执行者自己）传送到指定NPC所在位置（名称自动补全）
-        dispatcher.register(Commands.literal("tpnpc")
-            .requires(source -> source.hasPermission(2))
-            .then(Commands.argument("npcName", StringArgumentType.word())
-                .suggests((ctx, builder) -> {
-                    for (CustomerServiceNpcEntity npc : findNpcs(ctx.getSource().getServer())) {
-                        builder.suggest(npc.getNpcName());
-                    }
-                    return builder.buildFuture();
-                })
-                // 可选玩家参数（贪婪参数必须在最后）：/tpnpc <NPC名称> <玩家名称>
-                .then(Commands.argument("playerName", StringArgumentType.greedyString())
-                    .suggests((ctx, builder) -> {
-                        // Tab 补全在线玩家名（与 npcName 补全同款模式）
-                        for (net.minecraft.server.level.ServerPlayer p : ctx.getSource().getServer().getPlayerList().getPlayers()) {
-                            builder.suggest(p.getName().getString());
-                        }
-                        return builder.buildFuture();
-                    })
-                    .executes(ctx -> teleportToNpc(ctx, StringArgumentType.getString(ctx, "playerName"))))
-                .executes(ctx -> teleportToNpc(ctx, null))));
-    }
-
-    private static int teleportToNpc(CommandContext<CommandSourceStack> ctx, String playerName) {
-        String npcName = StringArgumentType.getString(ctx, "npcName");
-        CommandSourceStack source = ctx.getSource();
-        for (CustomerServiceNpcEntity npc : findNpcs(source.getServer())) {
-            if (npcName.equals(npc.getNpcName())) {
-                ServerPlayer target;
-                if (playerName != null) {
-                    target = source.getServer().getPlayerList().getPlayerByName(playerName);
-                    if (target == null) {
-                        source.sendFailure(Component.literal("§c未找到玩家 " + playerName));
-                        return 0;
-                    }
-                } else {
-                    if (!(source.getEntity() instanceof ServerPlayer p)) {
-                        source.sendFailure(Component.literal("该命令只能由玩家执行"));
-                        return 0;
-                    }
-                    target = p;
-                }
-                // 语义：NPC tp 到玩家处（不是玩家飞 NPC）；7 参 teleportTo（Entity 版）自动处理跨维度，NPC 保持原朝向
-                net.minecraft.server.level.ServerLevel playerLevel = (net.minecraft.server.level.ServerLevel) target.level();
-                npc.teleportTo(playerLevel, target.getX(), target.getY(), target.getZ(),
-                    java.util.Set.of(), npc.getYRot(), npc.getXRot());
-                String who = playerName != null ? target.getName().getString() : "你";
-                source.sendSuccess(() -> Component.literal("§a已将NPC：" + npc.getNpcName()
-                    + " 传送到玩家 " + who + " 所在位置（" + formatCoord(target.getX()) + ", " + formatCoord(target.getY())
-                    + ", " + formatCoord(target.getZ()) + "）"), true);
-                return 1;
-            }
-        }
-        source.sendFailure(Component.literal("§c未找到名为 " + npcName + " 的NPC"));
-        return 0;
-    }
-
-    /** 查找服务器所有维度中已加载的NPC实体 */
-    private static java.util.List<CustomerServiceNpcEntity> findNpcs(net.minecraft.server.MinecraftServer server) {
-        java.util.List<CustomerServiceNpcEntity> list = new java.util.ArrayList<>();
-        if (server == null) return list;
-        for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
-            list.addAll(level.getEntities(com.kghua.npcai.NpcAiMod.CUSTOMER_SERVICE_NPC, e -> true));
-        }
-        return list;
     }
 
     private static String formatCoord(double v) {
         if (v == (long) v) return String.valueOf((long) v);
         return String.format("%.2f", v);
+    }
+
+    /**
+     * /playnpc Guessing 执行（09-09 需求 5）：解析目标（@a/@p/玩家名，多空格分隔），
+     * 收集在线目标名单上行 WebBridge event predict.open {targets, amount}。
+     * 面板本身由网站回发的 predict.panel 打开（PredictHandler → S2C），此处只负责发起请求。
+     */
+    private static int guessingOpen(CommandContext<CommandSourceStack> ctx) {
+        int amount = IntegerArgumentType.getInteger(ctx, "amount");
+        String targetsArg = StringArgumentType.getString(ctx, "targets");
+        CommandSourceStack source = ctx.getSource();
+
+        if (!(source.getEntity() instanceof ServerPlayer executor)) {
+            source.sendFailure(Component.literal("该命令只能由玩家执行"));
+            return 0;
+        }
+
+        java.util.List<ServerPlayer> targets = resolveTargets(source, targetsArg, executor);
+        if (targets.isEmpty()) {
+            source.sendFailure(Component.literal("§c没有找到任何在线目标玩家（" + targetsArg + "）"));
+            return 0;
+        }
+        // 按在线名单去重后的名字上报（网站以玩家名=账号为准取余额）
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (ServerPlayer t : targets) {
+            String n = t.getName().getString();
+            if (!names.contains(n)) names.add(n);
+        }
+
+        JsonObject ev = new JsonObject();
+        ev.addProperty("type", "event");
+        JsonObject body = new JsonObject();
+        body.addProperty("type", "predict.open");
+        JsonObject data = new JsonObject();
+        JsonArray arr = new JsonArray();
+        for (String n : names) arr.add(n);
+        data.add("targets", arr);
+        data.addProperty("amount", amount);
+        body.add("data", data);
+        ev.add("event", body);
+
+        if (!WebBridge.sendReliable(ev)) {
+            source.sendFailure(Component.literal("§c列车网站未连接，无法发起快捷竞猜"));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("§a已向 " + names.size() + " 位玩家发起「快捷竞猜」（花费 " + amount
+            + " K币/人）：" + String.join("、", names)), true);
+        return 1;
+    }
+
+    /** 目标解析：@a = 全部在线玩家；@p/@s = 执行者；否则按空格分隔的玩家名逐个查找 */
+    private static java.util.List<ServerPlayer> resolveTargets(CommandSourceStack source, String arg, ServerPlayer executor) {
+        java.util.List<ServerPlayer> out = new java.util.ArrayList<>();
+        String s = arg.trim();
+        if ("@a".equals(s)) {
+            out.addAll(source.getServer().getPlayerList().getPlayers());
+        } else if ("@p".equals(s) || "@s".equals(s)) {
+            out.add(executor);
+        } else {
+            for (String name : s.split("\\s+")) {
+                if (name.isEmpty()) continue;
+                ServerPlayer p = source.getServer().getPlayerList().getPlayerByName(name);
+                if (p != null && !out.contains(p)) out.add(p);
+            }
+        }
+        return out;
     }
 }

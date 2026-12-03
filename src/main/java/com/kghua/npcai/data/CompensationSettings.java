@@ -14,7 +14,7 @@ public class CompensationSettings {
     private int neutralCards = 0;
     private int neutralForKillerCards = 0;
     private int lottery = 0;
-    /** 自动发放阈值（被脑次数）：达到该值或其倍数自动发补偿邮箱；0 = 关闭自动发放 */
+    /** 自动发放阈值（被脑次数）：当日被脑达阈值自动发一次补偿邮箱（被脑榜每日清空重计，每天最多一次）；0 = 关闭自动发放 */
     private int autoThreshold = 0;
 
     public int getKillerCards() {

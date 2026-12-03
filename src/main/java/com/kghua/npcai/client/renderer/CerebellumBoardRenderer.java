@@ -52,10 +52,22 @@ public class CerebellumBoardRenderer implements BlockEntityRenderer<CerebellumBo
         int width = boardBlock.width;
         int height = boardBlock.height;
         String title = boardBlock.title;
-        // 可怜之人系列（标题非"小脑榜"）：显示被脑 top1/top2/top3 单行
-        boolean pityBoard = !"小脑榜".equals(title);
-
+        // 小脑榜分页（11-11）：0 = 第一页，1 = 副页（接续第一页最后一名的下一位）
+        int page = boardBlock.page;
         Font font = Minecraft.getInstance().font;
+
+        // 网站方块（09-14 改版）：整个 GLB 场景（皮肤人物 + 画架 + 椅子 + 标牌）1:1 烘焙成模型，
+        // 由 WebsiteSceneRenderer 绘制（getRenderShape 已改 INVISIBLE，静态 json 不再画）；
+        // 无文字面板——旧版 font.drawInBatch 缺 CJK 字形渲染中文会乱码，改模型后彻底绕开。
+        // BE 渲染器对该方块仍会被调度，这里画完场景即返回，不再画榜单文字。
+        if ("网站方块".equals(title)) {
+            WebsiteSceneRenderer.render(poseStack, bufferSource, facing, light, overlay);
+            return;
+        }
+        // 被脑榜（标题"被脑榜"）：完整榜单，与小脑榜同显示机制（序号/玩家/被脑次数 3 列）
+        boolean beBoard = "被脑榜".equals(title);
+        // 可怜之人系列（标题非"小脑榜"且非"被脑榜"）：显示被脑 top1/top2/top3 单行（已停用，方块已删）
+        boolean pityBoard = !"小脑榜".equals(title) && !beBoard;
         CerebellumSettings settings = ClientCache.getCerebellumSettings();
         boolean progressive = settings.isProgressiveEnabled();
         int maxRequired = settings.getRequiredDeaths();
@@ -63,7 +75,36 @@ public class CerebellumBoardRenderer implements BlockEntityRenderer<CerebellumBo
         // —— 数据与列宽 ——
         int[] colW;
         List<String[]> rows;
-        if (pityBoard) {
+        if (beBoard) {
+            // 被脑榜（5×7）：序号/玩家/被脑次数 3 列完整榜单，与 5×7 小脑榜同显示机制
+            List<SyncCerebellumSettingsPacket.BeCerebellumedEntry> data = ClientCache.getBeCerebellumed();
+            if (data.isEmpty()) return;
+
+            List<SyncCerebellumSettingsPacket.BeCerebellumedEntry> colSample = data.size() > 30
+                ? data.subList(0, 30) : data;
+            colW = new int[3];
+            colW[0] = font.width("序号");
+            colW[1] = font.width("玩家");
+            colW[2] = font.width("被脑次数");
+            for (SyncCerebellumSettingsPacket.BeCerebellumedEntry e : colSample) {
+                int w1 = font.width(String.valueOf(e.count()));
+                if (w1 > colW[0]) colW[0] = w1;
+                int w2 = font.width(e.playerName());
+                if (w2 > colW[1]) colW[1] = w2;
+                int w3 = font.width(String.valueOf(e.count()));
+                if (w3 > colW[2]) colW[2] = w3;
+            }
+            int dataRows = computeDataRows(width, height, colW, 3);
+            List<SyncCerebellumSettingsPacket.BeCerebellumedEntry> top = data.size() > dataRows
+                ? data.subList(0, dataRows) : data;
+
+            rows = new ArrayList<>();
+            rows.add(new String[]{"序号", "玩家", "被脑次数"});
+            for (int i = 0; i < top.size(); i++) {
+                SyncCerebellumSettingsPacket.BeCerebellumedEntry e = top.get(i);
+                rows.add(new String[]{String.valueOf(i + 1), e.playerName(), String.valueOf(e.count())});
+            }
+        } else if (pityBoard) {
             // 被脑次数 top1/top2/top3（由方块标题决定名次）
             int rank = switch (title) {
                 case "最可怜之人" -> 1;
@@ -103,8 +144,11 @@ public class CerebellumBoardRenderer implements BlockEntityRenderer<CerebellumBo
                 if (w4 > colW[3]) colW[3] = w4;
             }
             int dataRows = computeDataRows(width, height, colW, 4);
-            List<SyncCerebellumSettingsPacket.CerebellumEntry> top = data.size() > dataRows
-                ? data.subList(0, dataRows) : data;
+            // 分页（11-11）：列宽/行数都按完整榜单前 30 行估算，所以第一页与副页的
+            // dataRows 必然相同；副页从 start = page × dataRows 开始，序号继续累加。
+            int start = Math.min(page * dataRows, data.size());
+            int end = Math.min(start + dataRows, data.size());
+            List<SyncCerebellumSettingsPacket.CerebellumEntry> top = data.subList(start, end);
 
             rows = new ArrayList<>();
             rows.add(new String[]{"序号", "玩家", headCurrent, "惩罚次数"});
@@ -113,7 +157,7 @@ public class CerebellumBoardRenderer implements BlockEntityRenderer<CerebellumBo
                 String currentCell = progressive
                     ? e.currentCount() + "(" + e.currentRequired() + "次)"
                     : String.valueOf(e.currentCount());
-                rows.add(new String[]{String.valueOf(i + 1), e.playerName(), currentCell, String.valueOf(e.punishmentCount())});
+                rows.add(new String[]{String.valueOf(start + i + 1), e.playerName(), currentCell, String.valueOf(e.punishmentCount())});
             }
         }
 
@@ -154,6 +198,17 @@ public class CerebellumBoardRenderer implements BlockEntityRenderer<CerebellumBo
         font.drawInBatch(Component.literal(title), -font.width(title) / 2.0f, titleY, 0xFFFFCC00, false, titleMatrix,
             bufferSource, Font.DisplayMode.NORMAL, 0, LightTexture.FULL_BRIGHT);
 
+        // 页码标签（11-11 用户需求）：小脑榜第一页显示「第一页」，副页显示「第二页」，
+        // 位置 = 标题行最右侧（面板右边界 totalW/2 往左让出自身宽度）。
+        if (!beBoard && !pityBoard) {
+            String pageLabel = page == 0 ? "第一页" : "第二页";
+            float pageLabelX = totalW / 2.0f - font.width(pageLabel);
+            font.drawInBatch(Component.literal(pageLabel), pageLabelX, titleY, 0x21000000, false, matrix,
+                bufferSource, Font.DisplayMode.SEE_THROUGH, 0, LightTexture.FULL_BRIGHT);
+            font.drawInBatch(Component.literal(pageLabel), pageLabelX, titleY, 0xFFFFCC00, false, matrix,
+                bufferSource, Font.DisplayMode.NORMAL, 0, LightTexture.FULL_BRIGHT);
+        }
+
         // 表头 + 数据行（每列居中，左右最边边对称）
         float startY = titleY + TITLE_H + 2;
         // 表头行字体小一号（序号/玩家/小脑次数/惩罚次数行）
@@ -165,7 +220,7 @@ public class CerebellumBoardRenderer implements BlockEntityRenderer<CerebellumBo
             .translate(0, -headerCy, 0);
         for (int r = 0; r < rows.size(); r++) {
             String[] row = rows.get(r);
-            boolean isHeader = r == 0 && !pityBoard; // 可怜之人方块无表头
+            boolean isHeader = r == 0 && !pityBoard; // 可怜之人方块无表头（小脑榜/被脑榜有）
             int color = isHeader ? 0xFFFFFF00 : 0xFFFFFFFF;
             float x = -totalW / 2.0f;
             float y = startY + r * LINE_H;

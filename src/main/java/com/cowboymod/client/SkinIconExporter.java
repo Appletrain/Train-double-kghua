@@ -2,113 +2,147 @@ package com.cowboymod.client;
 
 import com.cowboymod.CowboyMod;
 import com.cowboymod.network.SkinIconUploadPacket;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.habitrain.lottery.api.skin.HabiSkinApi;
+import com.habitrain.lottery.api.skin.SkinDefinition;
+import com.habitrain.lottery.api.skin.SkinItems;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexSorting;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import org.joml.Matrix4f;
+import org.lwjgl.opengl.GL11;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import javax.imageio.ImageIO;
 
 /**
- * 皮肤图标导出（客户端，2D 贴图版）：
- * 皮肤图标直接用星穹铁道(starrailexpress)mod 的平铺贴图 PNG——mod 资源包内每个皮肤一张真实
- * 物品图（assets/starrailexpress/textures/item/{bat,grenade,knife,gun}/<id>.png），游戏内
- * N 键皮肤系统渲染的就是这些贴图。
+ * 皮肤图标导出（客户端）：把内容包注册的每一个皮肤变成一张 PNG 上传网站。
  *
- * 为什么放弃 3D 离屏渲染：GL 离屏渲染（tick 直渲、recordRenderCall 帧内渲两版）都出黑图/空图
- * （FBO 内容未定义、GUI 状态残留等），贴图方案零 GL 依赖，直接拷贝像素源最稳。
+ * 3.0.0（09-29）为什么整体重写：
+ * 旧版读本地 {@code lottery_skin_data/lottery_pool.json} 挑皮肤、再按硬编码目录去
+ * {@code starrailexpress:textures/item/<dir>/<skin>.png} 取图——上游换代后这条路整块消失了：
+ * 奖池 JSON 不再存在，皮肤目录改由内容包运行时注册（{@link HabiSkinApi#registrations()}），
+ * 而且新内容包（pifu / habitrain_skins）的皮肤**都是 3D 模型**，贴图 PNG 是 UV 图集
+ * （实测 acornhat.png / efikt_bayonetantique.png 都是一堆散乱的 UV 块），直接上传会显示成乱码。
  *
- * 流程：进世界后读本地 lottery_skin_data/lottery_pool.json 奖池 → 对每个 type/skin 从资源
- * 管理器读贴图 PNG 字节 → SkinIconUploadPacket 发给服务端落盘 + 上传网站（文件名
- * {type}_{skin}.png 与前端 /train/skins/ 一致）。无贴图的皮肤回退到该类型基础贴图
- * （wathe:item/{bat|knife|grenade|revolver}.png），再缺失则跳过（coin 等非皮肤条目本来就该
- * 跳过，网站有剪影图标兜底）。
+ * 所以现在：**离屏渲染真实物品图标**——和上游自己的衣柜（{@code SkinWardrobeScreen.drawIcon}
+ * → {@code GuiGraphics.renderItem}）用同一条链路：{@link SkinItems#styled} 造一个带皮肤组件的
+ * ItemStack，交给 {@code ItemRenderer} 按 GUI 变换画进 64×64 的 FBO，读回像素写成 PNG。
+ * 这样平面贴图皮肤和 3D 模型皮肤都能得到和游戏内一致的图标。
+ *
+ * 渲染必须在**渲染阶段**做（HUD 回调里 GL 状态与帧都是就绪的），所以排队在 tick 里、出图在
+ * HUD 回调里。全程 try/catch 硬降级：渲染链路一旦失败就永久标记 broken，退回「读平面贴图」
+ * 兜底（模型链上没有 elements 的才是平面贴图，图集一律跳过——宁可网站显示剪影，也不上传乱码）。
  */
 public final class SkinIconExporter {
 
-    /** 每 tick 最多发送几张（纯 IO 无 GL，全部几百张一两秒内完成） */
-    private static final int PER_TICK = 16;
+    /** 等 10 秒再开始：让资源包/皮肤注册表就绪 */
+    private static final int WAIT_TICKS = 200;
+    /** 每帧渲染几张（离屏渲染有成本，几百张摊到几秒） */
+    private static final int PER_FRAME = 2;
+    /** 图标边长（px） */
+    private static final int ICON_PX = 64;
+    /** 模型占画面多少像素（物品在渲染器里是 -0.5~0.5 的归一化立方体） */
+    private static final float ICON_SCALE = 48.0F;
 
-    /** 奖池类型 → 纹理目录（wathe 注册名是 revolver，目录是 gun） */
-    private static final Map<String, String> TYPE_DIR = Map.of(
-        "bat", "bat",
-        "grenade", "grenade",
-        "knife", "knife",
-        "gun", "gun"
-    );
+    /** revolver 在网站上沿用既有的 gun 前缀（已上架的 300+ 张贴图都是这个命名） */
+    private static final String WIRE_REVOLVER = "gun";
+    private static final Set<String> TYPE_WHITELIST =
+        Set.of("bat", "grenade", "knife", "revolver", "gun", "hat");
 
-    /** 奖池类型 → 回退基础贴图（无该皮肤贴图时用，命名规则同 wathe 资源包） */
-    private static final Map<String, String> FALLBACK = Map.of(
-        "bat", "wathe:item/bat.png",
-        "grenade", "wathe:item/grenade.png",
-        "knife", "wathe:item/knife.png",
-        "gun", "wathe:item/revolver.png"
-    );
+    /** 队列条目：一个待导出的皮肤 */
+    private record Entry(String type, String id, String wireType, String file, int color, String quality) {}
 
-    private SkinIconExporter() {}
+    /** 解析出来的贴图（路径 + 原始字节） */
+    private record Tex(ResourceLocation rl, byte[] png) {}
 
+    private static final Deque<Entry> QUEUE = new ArrayDeque<>();
     private static boolean queued = false;
     private static boolean done = false;
-    private static final Deque<String> QUEUE = new ArrayDeque<>();
+    private static boolean renderBroken = false;
     private static int total = 0;
-    private static int fail = 0;
+    private static int ok = 0;
+    private static int skipped = 0;
+    private static TextureTarget target;
+
+    private SkinIconExporter() {}
 
     public static void init() {
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (done) return;
             if (mc.player == null || mc.level == null) return;
-            if (mc.level.getGameTime() < 200) return; // 等 10 秒，资源就绪
+            if (mc.level.getGameTime() < WAIT_TICKS) return;
             if (!queued) {
                 queued = true;
-                queueAll(mc);
+                queueAll();
             }
-            pumpQueue(mc);
+        });
+        // 出图放在 HUD 回调：此时渲染线程有合法的帧与 GL 上下文，离屏 FBO 才能拿到确定像素
+        HudRenderCallback.EVENT.register((graphics, delta) -> {
+            if (done || QUEUE.isEmpty()) return;
+            pump(Minecraft.getInstance());
         });
     }
 
-    /** 读取奖池并排队（只算路径，无 GL 状态要求） */
-    private static void queueAll(Minecraft mc) {
-        Set<String> entries;
+    // ---------- 排队 ----------
+
+    /** 枚举内容包注册的全部皮肤并入队（只算元数据，不碰资源） */
+    private static void queueAll() {
+        List<SkinDefinition> all;
         try {
-            entries = collectFromPool(mc);
-        } catch (Exception e) {
-            CowboyMod.LOGGER.warn("[skin-icon] 读取奖池配置失败: {}", e.toString());
+            all = HabiSkinApi.registrations();
+        } catch (Throwable t) {
+            CowboyMod.LOGGER.warn("[skin-icon] 读取皮肤注册表失败: {}", t.toString());
             done = true;
             return;
         }
-        if (entries.isEmpty()) {
-            CowboyMod.LOGGER.info("[skin-icon] 奖池配置为空，跳过导出");
+        if (all == null || all.isEmpty()) {
+            CowboyMod.LOGGER.info("[skin-icon] 皮肤注册表为空，跳过导出");
             done = true;
             return;
         }
 
-        for (String entry : entries) {
-            int slash = entry.indexOf('/');
-            if (slash <= 0) continue;
-            String type = entry.substring(0, slash);
-
-            String dir = TYPE_DIR.get(type);
-            if (dir == null) {
-                fail++; // coin/hat 等非贴图类型跳过（网站有剪影图标兜底）
+        Set<String> seen = new LinkedHashSet<>();
+        for (SkinDefinition d : all) {
+            if (d == null) continue;
+            String type = d.type();
+            String id = d.id();
+            if (type == null || id == null || !TYPE_WHITELIST.contains(type)) {
+                skipped++; // 上游以后新增类型：跳过而不是崩（网站有剪影兜底）
                 continue;
             }
-            QUEUE.add(entry);
+            String wire = wireType(type);
+            String file = wire + "_" + id + ".png";
+            if (!seen.add(file)) continue; // 同 id 重复注册（内容包重载）只导一次
+            String quality = d.quality() == null ? "" : d.quality().id();
+            QUEUE.add(new Entry(type, id, wire, file, d.color(), quality));
         }
 
         total = QUEUE.size();
@@ -116,41 +150,262 @@ public final class SkinIconExporter {
             done = true;
             return;
         }
-        CowboyMod.LOGGER.info("[skin-icon] 排队 {} 张，开始读取贴图", total);
+        CowboyMod.LOGGER.info("[skin-icon] 排队 {} 张图标（共 {} 条注册）", total, all.size());
     }
 
-    /** 每 tick 读几张贴图并发包（纯资源读取，无需渲染帧） */
-    private static void pumpQueue(Minecraft mc) {
-        for (int i = 0; i < PER_TICK && !QUEUE.isEmpty(); i++) {
-            String entry = QUEUE.poll();
-            if (entry == null) break;
-            int slash = entry.indexOf('/');
-            String type = entry.substring(0, slash);
-            String skin = entry.substring(slash + 1);
-            String dir = TYPE_DIR.get(type);
+    private static String wireType(String type) {
+        return "revolver".equals(type) ? WIRE_REVOLVER : type;
+    }
 
-            String resPath = "starrailexpress:textures/item/" + dir + "/" + skin + ".png";
-            byte[] png = readPng(mc, resPath);
+    // ---------- 出图 ----------
+
+    private static void pump(Minecraft mc) {
+        for (int i = 0; i < PER_FRAME && !QUEUE.isEmpty(); i++) {
+            Entry e = QUEUE.poll();
+            if (e == null) break;
+
+            byte[] png = renderIcon(mc, e);
             if (png == null) {
-                // 个别皮肤没有贴图文件 → 用该类型基础贴图兜底（游戏内也这么显示）
-                png = readPng(mc, FALLBACK.get(type));
+                png = flatTexture(mc, e); // 渲染不可用时的兜底：只有平面贴图皮肤能出图
             }
             if (png == null) {
-                fail++;
+                skipped++;
                 continue;
             }
-            // 动画贴图（带 .mcmeta）是 W x N*W 的多帧竖排图，整张上传会被网站显示成"同一皮肤复制 N 份"；
-            // 裁剪取第一帧（顶部 WxW）再上传，与游戏内动画首帧一致
-            png = cropAnimatedFrame(mc, resPath, png);
-            ClientPlayNetworking.send(new SkinIconUploadPacket(type + "_" + skin + ".png", png));
+            ClientPlayNetworking.send(new SkinIconUploadPacket(
+                e.file(), png, e.type(), e.id(), e.wireType(), e.color(), e.quality()));
+            ok++;
         }
         if (QUEUE.isEmpty() && !done) {
             done = true;
-            CowboyMod.LOGGER.info("[skin-icon] 导出完成：成功 {}，跳过/失败 {}（共 {}）", total - fail, fail, total);
+            CowboyMod.LOGGER.info("[skin-icon] 导出完成：成功 {}，跳过 {}（共 {}）", ok, skipped, total);
         }
     }
 
-    /** 从资源管理器读贴图 PNG 原始字节（失败返回 null） */
+    /**
+     * 离屏渲染：把带皮肤组件的 ItemStack 按 GUI 变换画进 FBO，读回像素转 PNG。
+     * 任何一步抛错/出空图 → 永久关闭渲染（不逐张刷屏），由调用方退回贴图兜底。
+     */
+    private static byte[] renderIcon(Minecraft mc, Entry e) {
+        if (renderBroken) return null;
+
+        ItemStack stack;
+        try {
+            stack = SkinItems.styled(e.type(), e.id());
+        } catch (Throwable t) {
+            CowboyMod.LOGGER.warn("[skin-icon] 构造皮肤物品失败，关闭渲染导出: {}", t.toString());
+            renderBroken = true;
+            return null;
+        }
+        if (stack == null || stack.isEmpty()) {
+            return null; // 该皮肤没有可用物品（内容包未绑定装备）：逐条跳过，不是渲染链路的错
+        }
+
+        TextureTarget rt = target(mc);
+        if (rt == null) {
+            renderBroken = true;
+            return null;
+        }
+
+        Matrix4f savedProj = new Matrix4f(RenderSystem.getProjectionMatrix());
+        VertexSorting savedSorting = RenderSystem.getVertexSorting();
+        var modelView = RenderSystem.getModelViewStack();
+        boolean pushed = false;
+        try {
+            rt.setClearColor(0.0F, 0.0F, 0.0F, 0.0F);
+            rt.clear(Minecraft.ON_OSX);
+            rt.bindWrite(true);
+
+            // 自建正交投影：不依赖 GUI 那套 z 轴约定（用的是对称 z 范围，z=0 必然落在中间）
+            RenderSystem.setProjectionMatrix(
+                new Matrix4f().setOrtho(0.0F, ICON_PX, ICON_PX, 0.0F, -2048.0F, 2048.0F),
+                VertexSorting.ORTHOGRAPHIC_Z);
+            // 视图矩阵固定为单位阵：物品的坐标变换全部由下面这个 PoseStack 提供
+            modelView.pushMatrix();
+            modelView.identity();
+            RenderSystem.applyModelViewMatrix();
+            pushed = true;
+
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
+
+            PoseStack pose = new PoseStack();
+            pose.translate(ICON_PX / 2.0F, ICON_PX / 2.0F, 0.0F);
+            pose.scale(ICON_SCALE, -ICON_SCALE, ICON_SCALE); // y 翻转：与 GuiGraphics.renderItem 同款
+
+            MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+            var model = mc.getItemRenderer().getModel(stack, mc.level, null, 0);
+            mc.getItemRenderer().render(stack, ItemDisplayContext.GUI, false, pose, buffers,
+                LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, model);
+            buffers.endBatch();
+
+            byte[] png = readPixels();
+            if (png == null) {
+                CowboyMod.LOGGER.warn("[skin-icon] 离屏渲染读回失败，关闭渲染导出，改用贴图兜底");
+                renderBroken = true;
+            }
+            return png;
+        } catch (Throwable t) {
+            CowboyMod.LOGGER.warn("[skin-icon] 离屏渲染异常，关闭渲染导出，改用贴图兜底: {}", t.toString());
+            renderBroken = true;
+            return null;
+        } finally {
+            if (pushed) {
+                modelView.popMatrix();
+                RenderSystem.applyModelViewMatrix();
+            }
+            RenderSystem.setProjectionMatrix(savedProj, savedSorting);
+            rt.unbindWrite();
+            mc.getMainRenderTarget().bindWrite(true); // 必须还给主帧缓冲，否则这一帧的画面会错乱
+        }
+    }
+
+    /** 读回 FBO 颜色缓冲 → PNG（GL 原点在左下，逐行翻转） */
+    private static byte[] readPixels() {
+        try {
+            ByteBuffer buf = ByteBuffer.allocateDirect(ICON_PX * ICON_PX * 4);
+            RenderSystem.readPixels(0, 0, ICON_PX, ICON_PX, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
+            buf.rewind();
+
+            BufferedImage img = new BufferedImage(ICON_PX, ICON_PX, BufferedImage.TYPE_INT_ARGB);
+            int[] row = new int[ICON_PX];
+            boolean any = false;
+            for (int y = 0; y < ICON_PX; y++) {
+                for (int x = 0; x < ICON_PX; x++) {
+                    int r = buf.get() & 0xFF;
+                    int g = buf.get() & 0xFF;
+                    int b = buf.get() & 0xFF;
+                    int a = buf.get() & 0xFF;
+                    if (a != 0) any = true;
+                    row[x] = (a << 24) | (r << 16) | (g << 8) | b;
+                }
+                img.setRGB(0, ICON_PX - 1 - y, ICON_PX, 1, row, 0, ICON_PX);
+            }
+            if (!any) return null; // 全透明 = 没画上（模型缺失/状态不对），让上层走兜底
+
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ImageIO.write(img, "png", out);
+            return out.toByteArray();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static TextureTarget target(Minecraft mc) {
+        try {
+            if (target == null) {
+                target = new TextureTarget(ICON_PX, ICON_PX, true, false);
+            }
+            return target;
+        } catch (Throwable t) {
+            CowboyMod.LOGGER.warn("[skin-icon] 创建离屏缓冲失败: {}", t.toString());
+            return null;
+        }
+    }
+
+    // ---------- 兜底：平面贴图 ----------
+
+    /**
+     * 读模型的贴图 PNG 直接当图标。仅当整条模型链都是「平面物品」（没有 elements）时可用——
+     * 3D 模型的贴图是 UV 图集，当图标就是乱码，宁可返回 null 让网站显示剪影。
+     */
+    private static byte[] flatTexture(Minecraft mc, Entry e) {
+        try {
+            Optional<SkinDefinition> found = HabiSkinApi.find(e.type(), e.id());
+            if (found.isEmpty()) return null;
+            SkinDefinition d = found.get();
+
+            List<ResourceLocation> models = new ArrayList<>();
+            // 用了默认模型的皮肤：默认模型只是「上游自己的一张通用图」，真图在 legacy（SRE 内容包）里
+            if (d.usesDefaultModel()) {
+                addIfNotNull(models, d.legacyModel(false));
+            }
+            addIfNotNull(models, d.model(false));
+            addIfNotNull(models, d.legacyModel(false));
+
+            for (ResourceLocation model : models) {
+                Tex tex = walkModel(mc, model, 0);
+                if (tex != null) {
+                    return cropAnimatedFrame(mc, tex.rl(), tex.png());
+                }
+            }
+        } catch (Throwable t) {
+            // 单个皮肤解析失败不影响其余，也不该刷屏（渲染链路正常时根本走不到这里）
+        }
+        return null;
+    }
+
+    private static void addIfNotNull(List<ResourceLocation> out, ResourceLocation rl) {
+        if (rl != null && !out.contains(rl)) out.add(rl);
+    }
+
+    /** 沿 parent 链找贴图；链上任一层带 elements（3D 模型）→ 判定为图集，整体放弃 */
+    private static Tex walkModel(Minecraft mc, ResourceLocation model, int depth) {
+        if (depth > 8 || model == null) return null;
+        JsonObject json = readJson(mc, "assets/" + model.getNamespace() + "/models/" + model.getPath() + ".json");
+        if (json == null) return null;
+        if (json.has("elements")) return null;
+
+        JsonElement textures = json.get("textures");
+        if (textures != null && textures.isJsonObject()) {
+            for (Map.Entry<String, JsonElement> en : textures.getAsJsonObject().entrySet()) {
+                JsonElement v = en.getValue();
+                if (v == null || !v.isJsonPrimitive()) continue;
+                String ref = v.getAsString();
+                if (ref == null || ref.isBlank() || ref.startsWith("#")) continue; // #x 是模型内部引用
+                for (ResourceLocation tex : resolveRef(model.getNamespace(), ref, false)) {
+                    byte[] png = readPng(mc, "assets/" + tex.getNamespace() + "/textures/" + tex.getPath() + ".png");
+                    if (png != null) return new Tex(tex, png);
+                }
+            }
+        }
+
+        JsonElement parent = json.get("parent");
+        if (parent != null && parent.isJsonPrimitive()) {
+            String ref = parent.getAsString();
+            for (ResourceLocation p : resolveRef(model.getNamespace(), ref, true)) {
+                Tex tex = walkModel(mc, p, depth + 1);
+                if (tex != null) return tex;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 解析模型 JSON 里的引用。带命名空间的原样用；不带的话：
+     * parent 默认 minecraft（vanilla 约定），textures 先试本模型的命名空间再试 minecraft。
+     * 都不中时再试「补上模型自己所在目录」的写法（个别内容包这么写）。
+     */
+    private static List<ResourceLocation> resolveRef(String ns, String ref, boolean isParent) {
+        List<ResourceLocation> out = new ArrayList<>(3);
+        if (ref == null || ref.isBlank()) return out;
+        if (ref.indexOf(':') >= 0) {
+            ResourceLocation rl = ResourceLocation.tryParse(ref);
+            if (rl != null) out.add(rl);
+            return out;
+        }
+        String[] order = isParent ? new String[] {"minecraft", ns} : new String[] {ns, "minecraft"};
+        for (String n : order) {
+            ResourceLocation rl = ResourceLocation.tryParse(n + ":" + ref);
+            if (rl != null && !out.contains(rl)) out.add(rl);
+        }
+        return out;
+    }
+
+    private static JsonObject readJson(Minecraft mc, String path) {
+        try {
+            var res = mc.getResourceManager().getResource(ResourceLocation.parse(path));
+            if (res.isEmpty()) return null;
+            try (InputStream in = res.get().open()) {
+                String body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                JsonElement el = JsonParser.parseString(body);
+                return el != null && el.isJsonObject() ? el.getAsJsonObject() : null;
+            }
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     private static byte[] readPng(Minecraft mc, String path) {
         try {
             var res = mc.getResourceManager().getResource(ResourceLocation.parse(path));
@@ -164,55 +419,27 @@ public final class SkinIconExporter {
     }
 
     /**
-     * 动画贴图裁剪：资源包内动画贴图（带同名 .mcmeta，如残月刃/深蓝等 5 张）是
-     * W x N*W 的多帧竖排图，整张上传到网站会显示成"同一皮肤复制 N 份"；
-     * 有 .mcmeta 且 高为宽的整数倍 → 裁剪取第一帧（顶部 WxW）再上传。
-     * 非动画贴图（含普通长条物品图如 30x32）原样返回，绝不误伤。
-     * 裁剪失败回退原图（至少保证有图可看）。
+     * 动画贴图裁剪：资源包内动画贴图（带同名 .mcmeta）是 W x N*W 的多帧竖排图，整张上传会显示成
+     * "同一皮肤复制 N 份"；有 .mcmeta 且 高为宽的整数倍 → 裁剪取第一帧（顶部 WxW）。
+     * 非动画贴图（含普通长条物品图）原样返回，绝不误伤。裁剪失败回退原图。
      */
-    private static byte[] cropAnimatedFrame(Minecraft mc, String path, byte[] png) {
+    private static byte[] cropAnimatedFrame(Minecraft mc, ResourceLocation tex, byte[] png) {
         try {
-            var meta = mc.getResourceManager().getResource(ResourceLocation.parse(path + ".mcmeta"));
-            if (meta.isEmpty()) return png; // 无 mcmeta = 非动画贴图，原样上传
+            String base = "assets/" + tex.getNamespace() + "/textures/" + tex.getPath() + ".png";
+            var meta = mc.getResourceManager().getResource(ResourceLocation.parse(base + ".mcmeta"));
+            if (meta.isEmpty()) return png;
             BufferedImage img = ImageIO.read(new ByteArrayInputStream(png));
             if (img == null) return png;
             int w = img.getWidth();
             int h = img.getHeight();
-            if (w <= 0 || h <= 0 || h % w != 0) return png; // 只裁竖排多帧（高为宽整数倍）
+            if (w <= 0 || h <= 0 || h % w != 0) return png;
             BufferedImage frame = new BufferedImage(w, w, BufferedImage.TYPE_INT_ARGB);
             frame.getGraphics().drawImage(img.getSubimage(0, 0, w, w), 0, 0, null);
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             ImageIO.write(frame, "png", out);
-            CowboyMod.LOGGER.info("[skin-icon] 动画贴图已裁剪首帧: {} ({}x{} → {}x{})", path, w, h, w, w);
             return out.toByteArray();
         } catch (Exception e) {
-            CowboyMod.LOGGER.warn("[skin-icon] 动画贴图裁剪失败，回退原图: {}", e.toString());
             return png;
         }
-    }
-
-    /** 从 lottery_skin_data/lottery_pool.json 收集 "type/skin" 条目 + 每类默认皮肤 */
-    private static Set<String> collectFromPool(Minecraft mc) throws Exception {
-        Set<String> out = new LinkedHashSet<>();
-        Path pool = mc.gameDirectory.toPath().resolve("lottery_skin_data").resolve("lottery_pool.json");
-        if (!Files.isRegularFile(pool)) return out;
-
-        JsonObject root = JsonParser.parseString(Files.readString(pool)).getAsJsonObject();
-        JsonArray pools = root.getAsJsonArray("Pools");
-        for (JsonElement pe : pools) {
-            JsonObject p = pe.getAsJsonObject();
-            if (!p.get("Enable").getAsBoolean()) continue;
-            String type = p.get("PoolType").getAsString();
-            JsonArray groups = p.getAsJsonArray("QualityListGroup");
-            for (JsonElement ge : groups) {
-                JsonObject g = ge.getAsJsonObject();
-                JsonArray items = g.getAsJsonArray("ItemList");
-                for (JsonElement ie : items) {
-                    out.add(ie.getAsString());
-                }
-            }
-            out.add(type + "/default");
-        }
-        return out;
     }
 }

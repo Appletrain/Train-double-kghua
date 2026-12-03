@@ -105,6 +105,26 @@ public class CowboyMod implements ModInitializer {
         }
         // 自家 /cowboy forcerole：修复 SRE 原版 /forceRole 对 western_cowboy:actor 的多重身份 bug
         com.cowboymod.command.CowboyForceRoleCommand.register();
+        // 监守者愤怒值测试命令：/cowboy warden anger set|add <player> <value>
+        com.cowboymod.command.CowboyWardenAngerCommand.register();
+        // 皮肤测试命令（3.4.55）：/cowboy skin give <player> yuebing（解锁 + 立刻装备）
+        com.cowboymod.command.CowboySkinCommand.register();
+        // 开箱池命令（3.4.64）：/cowboy cratepool [apply]（查看/立刻补池；启动时也会自动补一次）
+        com.cowboymod.command.CowboyCratePoolCommand.register();
+
+        // 十个新修饰符（用户 2026-11-13）：注册进上游 SREModifier 随机池 + 各效果的事件监听
+        com.cowboymod.modifier.CowboyModifiers.register();
+        // 修饰符调试命令：/cowboy modifier add|remove|list <player> <id>
+        com.cowboymod.command.CowboyModifierCommand.register();
+
+        // K币完成上报：游戏结束把完成名单发给网站（配合网站 K币系统 +10K币/人）
+        com.cowboymod.game.KRewardReporter.register();
+
+        // 局末聊天框广播：每局结束给全员发可点击消息「点击前往列车小网站！」
+        com.cowboymod.game.GameEndAnnounce.register();
+
+        // K卡投影纪念品（传说闪卡入游戏）：物品 + 变体数据组件（双侧注册）
+        com.cowboymod.kcard.KcardMod.register();
 
         // Register empty shop entries for duelist roles
         try {
@@ -216,6 +236,27 @@ public class CowboyMod implements ModInitializer {
             }
             return true;
         });
+
+        // 监守者（3.3.0）：角色注册走 habitrain:role_extensions（WardenRoleExtension），
+        // 这里只挂服务端 tick / 声音来源 / 护盾 / 生命周期清理。
+        com.cowboymod.warden.WardenServerInit.register();
+
+        // 玥饼手雷（3.4.54）：YueBing423 主播周边手雷皮肤（皮肤定义 / SRE 皮肤表 / 爆炸 impact / S2C 包）
+        com.cowboymod.grenade.YuebingGrenade.register();
+
+        // 一一刃（3.4.73）：yiyiyiyi1 主播专属刀皮（6 段动画，含左键攻击；
+        //   第三人称 = 由作者「第三人称」动画反解的 3D 物品模型）
+        com.cowboymod.knife.YiyiBlade.register();
+        // 一一圣刃（3.4.73）：同主播专属球棒皮（3 段动画；
+        //   第三人称 = 由作者「第三人称位置」动画反解，双手握点/朝向同模型）
+        com.cowboymod.knife.YiyiHolyBlade.register();
+        // kg 左轮（3.4.80）：枪皮（4 段动画 + 8 个 jar 内音效 + 枪口烟/火光 + 第三人称手臂联动）
+        com.cowboymod.knife.KgRevolver.register();
+        com.cowboymod.knife.KgRevolverServerInit.register();
+        // K护手剑（3.4.85）：球棒皮，4 段动画（拿出 + 挥动1/2/3，每段播完停在末帧）
+        com.cowboymod.knife.KgSword.register();
+        // 一一刃动作开关（3.4.88）：按玩家持久化 + 登录/变更时全量同步（第三人称是否外放）
+        com.cowboymod.knife.YiyiBladeActionServerInit.register();
 
         LOGGER.info("Western Cowboy Addon initialized!");
 

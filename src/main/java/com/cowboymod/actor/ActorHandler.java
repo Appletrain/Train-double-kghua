@@ -184,6 +184,11 @@ public final class ActorHandler {
         return actorUuid != null && !transformed && isAlive(world, actorUuid);
     }
 
+    /** 当前演员绑定的观众 UUID（无观众 = null；演员全局唯一静态绑定，玩具枪掉落判定「别人」时排除观众） */
+    public static UUID getAudienceUuid() {
+        return audienceUuid;
+    }
+
     public static void register() {
         OnGameStarted.EVENT.register(ActorHandler::onGameStarted);
         OnGameTrueStarted.EVENT.register(ActorHandler::onGameTrueStarted);

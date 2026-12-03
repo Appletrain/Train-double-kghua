@@ -7,6 +7,8 @@ import com.kghua.npcai.data.CerebellumStorage;
 import com.kghua.npcai.data.CompensationRule;
 import com.kghua.npcai.data.CompensationStorage;
 import com.kghua.npcai.player.PlayerPendingTracker;
+import com.kghua.npcai.service.DeathPushService;
+import io.wifi.starrailexpress.api.SREGameModes;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.event.OnPlayerDeath;
 import io.wifi.starrailexpress.event.OnPlayerKilledPlayer;
@@ -17,6 +19,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.ScoreAccess;
 import net.minecraft.world.scores.Scoreboard;
@@ -93,6 +96,15 @@ public class DeathEventHandler {
      */
     private static void onGameEnd(net.minecraft.server.level.ServerLevel serverLevel, Object gameWorldComponent) {
         try {
+            // 09-09 模式白名单：非 谋杀/职业轮选 模式整局不观察——不结算惩罚、不扣小脑次数、
+            // 不做递进"干净回合"恢复，所有小脑状态原样保留到下一场观察局（惩罚保留）；
+            // 本局内守卫照常清理，防 TEAMMATE_KILLS 等误杀标记残留到下一局。
+            if (!isCerebellumTrackedMode(serverLevel)) {
+                NpcAiMod.LOGGER.info("小脑榜：本局模式非 谋杀/职业轮选（{}），整局不观察——跳过结算，小脑状态保留",
+                    modeIdentifierOf(serverLevel));
+                clearRoundState();
+                return;
+            }
             MinecraftServer server = serverLevel.getServer();
             CerebellumSettings settings = CerebellumStorage.getSettings();
             int maxRequired = settings.getRequiredDeaths();
@@ -139,14 +151,31 @@ public class DeathEventHandler {
                 } catch (Exception ignored) {
                 }
             }
-            TEAMMATE_KILLS.clear();
-            CEREBELLUM_TRIGGERED_THIS_GAME.clear(); // 下局重新可触发
-            XIAONAO_COUNTED_THIS_GAME.clear(); // 递进模式本局小脑标记，下局重新可触发
-            CURSE_LAST_APPLY.clear();
-            PENALTY_FITTERS.clear();
+            clearRoundState();
         } catch (Exception e) {
             NpcAiMod.LOGGER.error("Failed to settle cerebellum penalty at game end", e);
         }
+    }
+
+    /** 当前局 SRE 模式 id（仅日志用，取不到返回 "?"） */
+    private static String modeIdentifierOf(net.minecraft.server.level.ServerLevel level) {
+        try {
+            SREGameWorldComponent comp = SREGameWorldComponent.KEY.get(level);
+            return comp != null && comp.gameMode != null && comp.gameMode.identifier != null
+                ? comp.gameMode.identifier.toString() : "?";
+        } catch (Throwable t) {
+            return "?";
+        }
+    }
+
+    /** 清空一局内的小脑守卫（局末结算完成 / 非观察模式局早退共用，防残留到下局） */
+    private static void clearRoundState() {
+        TEAMMATE_KILLS.clear();
+        CEREBELLUM_TRIGGERED_THIS_GAME.clear(); // 下局重新可触发
+        XIAONAO_COUNTED_THIS_GAME.clear(); // 递进模式本局小脑标记，下局重新可触发
+        CURSE_LAST_APPLY.clear();
+        PENALTY_FITTERS.clear();
+        DeathPushService.clearRound(); // 死亡推送的「每局每人一次」守卫，下局重新可推
     }
 
     /**
@@ -158,6 +187,7 @@ public class DeathEventHandler {
         CEREBELLUM_TRIGGERED_THIS_GAME.clear();
         XIAONAO_COUNTED_THIS_GAME.clear();
         PENALTY_FITTERS.clear();
+        DeathPushService.clearRound();
     }
 
     /**
@@ -171,6 +201,12 @@ public class DeathEventHandler {
                                                io.wifi.starrailexpress.api.SRERole> roleMap) {
         try {
             if (roleMap == null) return;
+            // 09-09 模式白名单：非 谋杀/职业轮选 局整局不观察——待执行惩罚不在本局消耗、
+            // 不替换悍匪，原样保留到下一场观察局玩家随机到杀手时再执行
+            if (!isCerebellumTrackedMode(level)) {
+                NpcAiMod.LOGGER.info("小脑榜：本局非观察模式，跳过分配前悍匪替换（待执行惩罚保留）");
+                return;
+            }
             for (var it = roleMap.entrySet().iterator(); it.hasNext(); ) {
                 var entry = it.next();
                 net.minecraft.world.entity.player.Player p = entry.getKey();
@@ -217,6 +253,11 @@ public class DeathEventHandler {
     private static void onModdedRoleAssigned(ServerPlayer player, io.wifi.starrailexpress.api.SRERole role) {
         try {
             if (player == null || role == null) return;
+            // 09-09 模式白名单：非 谋杀/职业轮选 局整局不观察——兜底惩罚路径同样跳过，
+            // 待执行惩罚保留到观察局（主路径 onBeforeAssignRole 亦已同闸）
+            if (!isCerebellumTrackedMode(player.level())) {
+                return;
+            }
             // 仅"真杀手阵营"角色触发（杀手中立/独赢中立不算；不用 SRE isKillerTeamRoleStatic，见 onBeforeAssignRole）
             if (!isRealKillerRole(role)) return;
             // 本局身份来自身份卡（直选/自选，与管理员的 FORCED_MODDED_ROLE_FLIP 共用表）：
@@ -602,10 +643,46 @@ public class DeathEventHandler {
         }
     }
 
+    /**
+     * 小脑榜/小脑惩罚模式白名单（09-09 需求 2）：只有 谋杀（murder）+ 职业轮选（role_rotation）
+     * 两种模式才观察小脑——局内任何形式的小脑（错杀好人/杀手互杀/手雷互杀/好人互脑）都不在
+     * 其他模式计数；局末结算、递进恢复同样跳过，待执行惩罚原样保留到下一场观察局再消耗
+     * （赌徒/邪恶战争等其他模式开局的整局 = 小脑系统不观察）。
+     * 直接读 SREGameWorldComponent 的 public gameMode 字段，不用 getGameMode()——
+     * 它在 gameMode==null 时兜底返回 MURDER，会把"未开局/模式已清空"误判成谋杀局；
+     * 拿不到模式（非列车局内）→ false，保守不观察。
+     */
+    private static boolean isCerebellumTrackedMode(SREGameWorldComponent comp) {
+        try {
+            if (comp == null || comp.gameMode == null || comp.gameMode.identifier == null) return false;
+            return comp.gameMode.identifier.equals(SREGameModes.MURDER_ID)
+                || comp.gameMode.identifier.equals(SREGameModes.ROLE_ROTATION_MODE_ID);
+        } catch (Throwable t) {
+            return false; // 拿不到模式一律不观察（保守）
+        }
+    }
+
+    private static boolean isCerebellumTrackedMode(Level level) {
+        try {
+            return isCerebellumTrackedMode(level == null ? null : SREGameWorldComponent.KEY.get(level));
+        } catch (Throwable t) {
+            return false; // 组件/模式异常一律不观察（保守）
+        }
+    }
+
+    private static boolean isCerebellumTrackedMode(ServerPlayer player) {
+        return player != null && isCerebellumTrackedMode(player.level());
+    }
+
     private static void onPlayerDeath(Player victim, ResourceLocation deathReason) {
         if (!(victim instanceof ServerPlayer serverVictim)) return;
         MinecraftServer server = serverVictim.getServer();
         if (server == null) return;
+
+        // 网站宣传推送（09-17）：任何死亡都推，每局每人一次，末行可点击跳转小网站。
+        // 放在方法最前面 + 自带 try/catch：后面的补偿/小脑逻辑怎么走都不影响这条推送，
+        // 这条推送失败也绝不打断补偿/小脑
+        DeathPushService.pushOnDeath(serverVictim);
 
         String reasonStr = deathReason != null ? deathReason.toString() : "";
 
@@ -632,7 +709,8 @@ public class DeathEventHandler {
         // 因此因小脑死亡的 victim 就是小脑玩家 → 小脑次数 +1
         CerebellumSettings settings = CerebellumStorage.getSettings();
         if (settings.isWrongKillInnocentEnabled()
-            && ("noellesroles:shot_innocent".equals(reasonStr) || "starrailexpress:shot_innocent".equals(reasonStr))) {
+            && ("noellesroles:shot_innocent".equals(reasonStr) || "starrailexpress:shot_innocent".equals(reasonStr))
+            && isCerebellumTrackedMode(serverVictim)) { // 09-09：只计谋杀/职业轮选模式
             // 恋人修饰符豁免：有恋人修饰符者小脑别人不增加次数（恋人"真爱"免罚）
             if (hasLoverModifier(serverVictim)) {
                 PlayerPendingTracker.takeLastXiaoNaoVictim(serverVictim.getUUID()); // 丢弃待补记录
@@ -651,10 +729,8 @@ public class DeathEventHandler {
                 XIAONAO_COUNTED_THIS_GAME.add(serverVictim.getUUID()); // 递进模式：本局小脑过
                 CerebellumDetailStore.add(serverVictim.getUUID(), serverVictim.getName().getString(),
                     CerebellumDetailStore.KIND_CIVILIAN_SELF_KILL, victimUuid, victimName);
-                // 被小脑玩家计数 +1（跨局累计，供可怜之人方块与补偿表单）
-                CerebellumStorage.incrementBeCerebellumedCount(victimUuid, victimName);
-                // 自动补偿：被脑次数达阈值或其倍数自动发补偿邮箱（victimUuid 可能为 null，方法内防空）
-                NpcAiMod.checkAutoCompensation(server, victimUuid);
+                // 被脑榜统一写入点：每日重置检查 + 被脑计数 +1 + 被脑榜计分板 +1 + 自动补偿（每日一次）
+                onBeCerebellumed(server, victimUuid, victimName);
                 NpcAiMod.LOGGER.info("小脑榜：{} 因小脑死亡（shot_innocent），小脑次数 +1，被小脑玩家={}",
                     serverVictim.getName().getString(), victimName == null ? "未知" : victimName);
             }
@@ -688,7 +764,7 @@ public class DeathEventHandler {
         // 在 onPlayerDeath 计入——这里先记录击杀者→被击杀者。必须在 onPlayerKilledPlayer 记录：
         // 本事件先于 SRE 的 OnTeammateKilledTeammate 触发，而 SRE XiaoNaoHandler 注册更早，
         // 其处死可能先于 OnTeammateKilledTeammate 里的记录执行，不提前记录则处死时取不到被脑玩家。
-        if (killerIsInnocent && victimIsInnocent) {
+        if (killerIsInnocent && victimIsInnocent && isCerebellumTrackedMode(killer)) {
             PlayerPendingTracker.recordXiaoNaoVictim(killer.getUUID(), victim.getUUID());
             NpcAiMod.LOGGER.info("小脑榜：好人互脑 {} 击杀 {}，待击杀者小脑死亡后计被脑玩家",
                 killer.getName().getString(), victim.getName().getString());
@@ -704,7 +780,7 @@ public class DeathEventHandler {
             shouldCount = true;
         }
 
-        if (shouldCount) {
+        if (shouldCount && isCerebellumTrackedMode(killer)) { // 09-09：只计谋杀/职业轮选模式
             // 恋人修饰符豁免：有修饰符的杀手击杀队友也不计算
             if (hasLoverModifier(killer)) {
                 NpcAiMod.LOGGER.info("小脑榜：杀手 {} 有恋人修饰符，豁免本次小脑计数", killer.getName().getString());
@@ -718,9 +794,7 @@ public class DeathEventHandler {
                     : CerebellumDetailStore.KIND_KILLER_TEAMKILL;
                 CerebellumDetailStore.add(killer.getUUID(), killer.getName().getString(), kind,
                     victim.getUUID(), victim.getName().getString());
-                CerebellumStorage.incrementBeCerebellumedCount(victim.getUUID(), victim.getName().getString());
-                // 自动补偿：被脑（被杀的队友）次数达阈值或其倍数自动发补偿邮箱
-                NpcAiMod.checkAutoCompensation(server, victim.getUUID());
+                onBeCerebellumed(server, victim.getUUID(), victim.getName().getString());
                 NpcAiMod.LOGGER.info("小脑榜：杀手互杀 {} 击杀 {}，killer 小脑 +1", killer.getName().getString(), victim.getName().getString());
             }
         }
@@ -749,6 +823,61 @@ public class DeathEventHandler {
         );
         access.set(access.get() + 1); // 计分板权威：读当前分数 +1，惩罚扣分保留
         // 惩罚次数不动（计分板权威）
+    }
+
+    /**
+     * 被脑榜统一写入点（09-01）：每日清空检查 → 被脑计数 +1（跨天自动归零）→
+     * 被脑榜计分板（kgxnbang_becerebellumed，管理员可调）+1 → 自动补偿检查（每日一次）。
+     * 两处小脑死亡路径（shot_innocent / 杀手互杀）与 JOIN 兜底共用，幂等。
+     */
+    private static void onBeCerebellumed(MinecraftServer server, UUID victimUuid, String victimName) {
+        if (victimUuid == null) return;
+        // 跨天惰性清空被脑次数（返回 true 表示本次发生重置 → 顺带清空计分板）
+        if (CerebellumStorage.ensureBeDailyReset()) {
+            clearBeScoreboard(server);
+        }
+        CerebellumStorage.incrementBeCerebellumedCount(victimUuid, victimName);
+        incrementBeCerebellumedScore(server, victimUuid, victimName);
+        // 自动补偿：被脑次数 ≥ 阈值且今日未发 → 发一次补偿邮箱（被脑 4 次阈值 2 不会发第二次）
+        NpcAiMod.checkAutoCompensation(server, victimUuid);
+    }
+
+    /**
+     * 被脑榜计分板（kgxnbang_becerebellumed，显示名「被脑榜」）+1：
+     * 与 kgxnbang（小脑榜）同机制，ScoreHolder.forNameOnly(玩家名)，离线玩家也能记名。
+     */
+    private static void incrementBeCerebellumedScore(MinecraftServer server, UUID victimUuid, String victimName) {
+        if (server == null || victimUuid == null) return;
+        Scoreboard scoreboard = server.getScoreboard();
+        Objective objective = scoreboard.getObjective("kgxnbang_becerebellumed");
+        if (objective == null) {
+            objective = scoreboard.addObjective(
+                "kgxnbang_becerebellumed",
+                net.minecraft.world.scores.criteria.ObjectiveCriteria.DUMMY,
+                Component.literal("被脑榜"),
+                net.minecraft.world.scores.criteria.ObjectiveCriteria.RenderType.INTEGER,
+                false,
+                null
+            );
+        }
+        String name = victimName != null && !victimName.isEmpty() ? victimName : victimUuid.toString().substring(0, 8);
+        ScoreAccess access = scoreboard.getOrCreatePlayerScore(
+            net.minecraft.world.scores.ScoreHolder.forNameOnly(name), objective);
+        access.set(access.get() + 1); // 计分板权威：读当前分数 +1（管理员调整的分数保留基准）
+    }
+
+    /** 被脑榜每日清空：被脑次数归零时顺带把计分板全部条目清零（JOIN 兜底与统一写入点共用） */
+    public static void clearBeScoreboard(MinecraftServer server) {
+        if (server == null) return;
+        Scoreboard scoreboard = server.getScoreboard();
+        Objective objective = scoreboard.getObjective("kgxnbang_becerebellumed");
+        if (objective == null) return;
+        for (net.minecraft.world.scores.PlayerScoreEntry entry : scoreboard.listPlayerScores(objective)) {
+            ScoreAccess access = scoreboard.getOrCreatePlayerScore(
+                net.minecraft.world.scores.ScoreHolder.forNameOnly(entry.owner()), objective);
+            access.set(0);
+        }
+        NpcAiMod.LOGGER.info("被脑榜：每日重置，被脑次数与计分板已清空");
     }
 
     /**

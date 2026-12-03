@@ -1,51 +1,19 @@
 package com.kghua.npcai.command;
 
-import com.kghua.npcai.entity.CustomerServiceNpcEntity;
 import com.kghua.npcai.player.PlayerPendingTracker;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.phys.Vec3;
 
 public class TallaiCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        // S3：旧「创建 NPC」子树（/tallai <坐标> <皮肤名> <显示名>）随实体体系退役——
+        // 模型 NPC 改为创造栏「列车AI客服」物品放置（管理员限定），/tallai 仅保留反馈标记两个子命令。
         dispatcher.register(Commands.literal("tallai")
             .requires(source -> source.hasPermission(2))
-            .then(Commands.argument("pos", Vec3Argument.vec3())
-                .then(Commands.argument("skinName", StringArgumentType.word())
-                    .then(Commands.argument("displayName", StringArgumentType.greedyString())
-                        .executes(ctx -> {
-                            Vec3 pos = Vec3Argument.getVec3(ctx, "pos");
-                            String skinName = StringArgumentType.getString(ctx, "skinName");
-                            String displayName = StringArgumentType.getString(ctx, "displayName");
-                            CommandSourceStack source = ctx.getSource();
-
-                            if (source.getEntity() instanceof ServerPlayer player) {
-                                int count = CustomerServiceNpcEntity.countAnywhere(player.getServer());
-                                if (count >= 2) {
-                                    source.sendFailure(Component.literal("§c最多只能创建两个NPC客服"));
-                                    return 0;
-                                }
-                                // 第一个NPC复用单例UUID（兼容旧数据），第二个生成新UUID
-                                java.util.UUID npcUuid = count == 0 ? com.kghua.npcai.data.NpcDataManager.SINGLETON_NPC_UUID : java.util.UUID.randomUUID();
-                                CustomerServiceNpcEntity npc = new CustomerServiceNpcEntity(
-                                    npcUuid, player.serverLevel(), pos.x, pos.y, pos.z, skinName, displayName
-                                );
-                                player.serverLevel().addFreshEntity(npc);
-                                source.sendSuccess(
-                                    () -> Component.literal("已创建 NPC 客服：" + displayName + "（皮肤：" + skinName + "）"),
-                                    true
-                                );
-                                return 1;
-                            }
-
-                            source.sendFailure(Component.literal("该命令只能由玩家执行"));
-                            return 0;
-                        }))))
             .then(Commands.literal("requirefeedback")
                 .then(Commands.argument("playerName", StringArgumentType.word())
                     .executes(ctx -> {

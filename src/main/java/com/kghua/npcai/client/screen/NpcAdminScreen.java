@@ -5,7 +5,6 @@ import com.kghua.npcai.data.ContributionRewardSettings;
 import com.kghua.npcai.data.CompensationSettings;
 import com.kghua.npcai.data.FeedbackEntry;
 import com.kghua.npcai.data.MailRecord;
-import com.kghua.npcai.data.NpcData;
 import com.kghua.npcai.data.Questionnaire;
 import com.kghua.npcai.data.TeleportPoint;
 import com.kghua.npcai.client.ClientCache;
@@ -20,7 +19,6 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.DefaultPlayerSkin;
-import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
@@ -39,13 +37,6 @@ public class NpcAdminScreen extends Screen {
     private final int entityId;
     private String displayName = "";
     private String skinName = "";
-    private double npcX;
-    private double npcY;
-    private double npcZ;
-    private NpcData.FollowMode followMode = NpcData.FollowMode.FIXED;
-    private NpcData.ViewMode viewMode = NpcData.ViewMode.RANDOM;
-    private float scale = 1.0f;
-    private String heldItem = "";
     private final List<TeleportPoint> points = new ArrayList<>();
     private final List<Questionnaire> questionnaires = new ArrayList<>();
     private final List<SyncPlayerListPacket.PlayerInfo> players = new ArrayList<>();
@@ -66,90 +57,31 @@ public class NpcAdminScreen extends Screen {
     public void setBeCerebellumed(List<com.kghua.npcai.network.SyncCerebellumSettingsPacket.BeCerebellumedEntry> list) {
         this.beCerebellumed = list;
         // 补偿表单行（每行次数输入框+补发按钮）依赖被脑列表，数据到达时重建
-        if (activeTab == 5) rebuildCompensationWidgets();
+        if (activeTab == 4) rebuildCompensationWidgets();
     }
 
-    private int activeTab = 0; // 0=设置, 1=传送, 2=管理, 3=问卷, 4=邮箱, 5=补偿, 6=小脑, 7=反馈
-    private EditBox nameBox;
-    private EditBox skinBox;
-    private EditBox xBox;
-    private EditBox yBox;
-    private EditBox zBox;
-    private EditBox scaleBox;
-    private EditBox heldItemBox;
-    private Button modeButton;
-    private Button viewModeButton;
-    private EditBox roamXBox;
-    private EditBox roamYBox;
-    private EditBox roamZBox;
-    private EditBox roamRadiusBox;
-    private double roamX, roamY, roamZ, roamRadius = -1;
-    // 设置页滚动
-    private double settingsScrollOffset = 0;
-    private net.minecraft.client.gui.components.Button saveBtn;
-    private net.minecraft.client.gui.components.Button deleteBtn;
-    private int nameBaseY;
-    private int skinBaseY;
-    private int coordBaseY;
-    private int roamBaseY;
-    private int modeBaseY;
-    private int viewModeBaseY;
-    private int scaleBaseY;
-    private int heldItemBaseY;
-    private int saveBtnBaseY;
-    private int deleteBtnBaseY;
-
-    private void applySettingsScroll() {
-        int py = (this.height - PANEL_H) / 2;
-        int scrollTop = py + 48;
-        int scrollBottom = py + PANEL_H - 10;
-        int totalHeight = Math.max(0, deleteBtnBaseY + 20 - scrollTop);
-        int visibleHeight = scrollBottom - scrollTop;
-        if (totalHeight <= visibleHeight) {
-            settingsScrollOffset = 0;
-        } else {
-            settingsScrollOffset = Math.max(0, Math.min(settingsScrollOffset, totalHeight - visibleHeight));
-        }
-        setWidgetScroll(nameBox, nameBaseY, scrollTop, scrollBottom);
-        setWidgetScroll(skinBox, skinBaseY, scrollTop, scrollBottom);
-        setWidgetScroll(xBox, coordBaseY, scrollTop, scrollBottom);
-        setWidgetScroll(yBox, coordBaseY, scrollTop, scrollBottom);
-        setWidgetScroll(zBox, coordBaseY, scrollTop, scrollBottom);
-        if (roamXBox != null) {
-            setWidgetScroll(roamXBox, roamBaseY, scrollTop, scrollBottom);
-            setWidgetScroll(roamYBox, roamBaseY, scrollTop, scrollBottom);
-            setWidgetScroll(roamZBox, roamBaseY, scrollTop, scrollBottom);
-            setWidgetScroll(roamRadiusBox, roamBaseY, scrollTop, scrollBottom);
-        }
-        setWidgetScroll(modeButton, modeBaseY, scrollTop, scrollBottom);
-        setWidgetScroll(viewModeButton, viewModeBaseY, scrollTop, scrollBottom);
-        setWidgetScroll(scaleBox, scaleBaseY, scrollTop, scrollBottom);
-        // 保存/删除按钮用独立滚动（非setWidgetScroll，因为按钮已用addRenderableWidget）
-        int saveY = saveBtnBaseY - (int) settingsScrollOffset;
-        int delY = deleteBtnBaseY - (int) settingsScrollOffset;
-        if (saveBtn != null) { saveBtn.setY(saveY); saveBtn.visible = saveY + 20 > scrollTop && saveY < scrollBottom; }
-        if (deleteBtn != null) { deleteBtn.setY(delY); deleteBtn.visible = delY + 20 > scrollTop && delY < scrollBottom; }
+    /** 测试设置：服务端下发的测试角色列表（3.4.29）。 */
+    public void setTestRoles(List<SyncTestRolesPacket.Entry> list) {
+        this.testRoles.clear();
+        if (list != null) this.testRoles.addAll(list);
     }
+
+    private int activeTab = 0; // 0=传送, 1=管理, 2=问卷, 3=邮箱, 4=补偿, 5=小脑, 6=投稿, 7=反馈, 8=测试
 
     private static final int PANEL_W = 520;
     private static final int PANEL_H = 320;
     private static final int CARD_H = 44;
     private static final int CARD_GAP = 6;
     private static final int COLUMNS = 4;
-    // 投稿奖励编辑区布局常量（左右两个独立页面：左侧每次投稿固定顶部，右侧前三名独立滚动）
-    private static final int REWARD_CONTENT_TOP_OFFSET = 76;
-    private static final int REWARD_CONTENT_BOTTOM_OFFSET = 40;
-    private static final int REWARD_ROW_H = 20;
-    private static final int REWARD_SECTION_H = 116; // 16标题 + 5行*20
-    private static final int REWARD_SECTION_GAP = 4;
-    private static final int REWARD_LEFT_X = 12;
-    private static final int REWARD_LEFT_BOX_X = 104;
-    private static final int REWARD_RIGHT_X = 262;
-    private static final int REWARD_RIGHT_BOX_X = 354;
-    private static final int REWARD_DIVIDER_X = 257;
     private double scrollOffset = 0;
 
-    private final String[] TAB_LABELS = {"设置", "传送点设置", "管理设置", "问卷调查", "发布邮箱", "补偿设置", "小脑设置", "投稿设置", "反馈设置"};
+    private final String[] TAB_LABELS = {"传送点设置", "管理设置", "问卷调查", "发布邮箱", "补偿设置", "小脑设置", "投稿设置", "反馈设置", "测试设置"};
+
+    // 测试设置（3.4.29）：窗口内按概率强制刷新的测试角色（服务端 SyncTestRolesPacket 下发）
+    private final List<SyncTestRolesPacket.Entry> testRoles = new ArrayList<>();
+    private double testRoleScroll = 0;
+    private String pendingDeleteTestRole = null;
+    private static final int TEST_ROLE_CARD_H = 52;
 
     // 投稿设置状态
     private final List<com.kghua.npcai.data.Contribution> contributions = new ArrayList<>();
@@ -161,10 +93,6 @@ public class NpcAdminScreen extends Screen {
     /** 期数按钮（切换期数后立即刷新文字） */
     private NoShadowButton contributionPeriodButton;
     private int contributionMaxPeriod = com.kghua.npcai.data.Contribution.getCurrentPeriod();
-    // 投稿奖励设置（tab7第三子分区：每次投稿 + 每期前三名）
-    private ContributionRewardSettings editingContributionRewards = new ContributionRewardSettings();
-    private final List<EditBox> contributionRewardBoxes = new ArrayList<>();
-    private final List<Integer> contributionRewardBaseYs = new ArrayList<>();
 
     public void setContributions(List<com.kghua.npcai.data.Contribution> list) {
         this.contributions.clear();
@@ -185,7 +113,6 @@ public class NpcAdminScreen extends Screen {
     private String pendingDeleteTeleport = null;
     private UUID pendingDeleteQuestionnaire = null;
     private UUID pendingDeleteMail = null;
-    private boolean pendingDeleteNpc = false;
 
     // 补偿设置内嵌状态（被小脑补偿：左侧内容设置 + 右侧只读表单）
     private CompensationSettings compensationSettings = new CompensationSettings();
@@ -263,11 +190,6 @@ public class NpcAdminScreen extends Screen {
         super(Component.literal("NPC 管理"));
         this.entityId = entityId;
         this.editingCerebellumSettings = new CerebellumSettings();
-        // 从客户端缓存恢复已保存的设置（深拷贝，编辑过程不影响缓存），未同步过则用全零默认值
-        ContributionRewardSettings cached = ClientCache.getContributionRewards();
-        this.editingContributionRewards = cached != null
-            ? ContributionRewardSettings.fromJson(cached.toJson())
-            : new ContributionRewardSettings();
     }
 
     public void setData(String displayName, String skinName, List<TeleportPoint> points) {
@@ -275,35 +197,6 @@ public class NpcAdminScreen extends Screen {
         this.skinName = skinName;
         this.points.clear();
         this.points.addAll(points);
-    }
-
-    public void setCoords(double x, double y, double z) {
-        this.npcX = x;
-        this.npcY = y;
-        this.npcZ = z;
-    }
-
-    public void setFollowMode(NpcData.FollowMode mode) {
-        this.followMode = mode;
-    }
-
-    public void setViewMode(NpcData.ViewMode mode) {
-        this.viewMode = mode;
-    }
-
-    public void setScale(float scale) {
-        this.scale = Math.max(0.2f, Math.min(2.0f, scale));
-    }
-
-    public void setHeldItem(String heldItem) {
-        this.heldItem = heldItem;
-    }
-
-    public void setRoam(double x, double y, double z, double radius) {
-        this.roamX = x;
-        this.roamY = y;
-        this.roamZ = z;
-        this.roamRadius = radius;
     }
 
     public void setQuestionnaires(List<Questionnaire> questionnaires) {
@@ -415,15 +308,11 @@ public class NpcAdminScreen extends Screen {
         this.editingCerebellumSettings.setHoarseEnabled(settings.isHoarseEnabled());
     }
 
-    /** 服务端同步的投稿奖励设置（投稿奖励分区编辑框数值） */
+    /**
+     * 10-08 免审改版：投稿奖励已改为固定 K币（每期各分区前三名 50/30/20，10-26 修正口径），
+     * 编辑功能整体移除；保留空壳以兼容 SyncContributionRewardsPacket 同步路径。
+     */
     public void setContributionRewards(ContributionRewardSettings settings) {
-        if (settings == null) return;
-        for (int i = 0; i < 4; i++) editingContributionRewards.setPerSubmitCard(i, settings.getPerSubmitCard(i));
-        editingContributionRewards.setPerSubmitLottery(settings.getPerSubmitLottery());
-        for (int p = 0; p < 3; p++) {
-            for (int i = 0; i < 4; i++) editingContributionRewards.setPlaceCard(p, i, settings.getPlaceCard(p, i));
-            editingContributionRewards.setPlaceLottery(p, settings.getPlaceLottery(p));
-        }
     }
 
     public int getEntityId() {
@@ -437,87 +326,7 @@ public class NpcAdminScreen extends Screen {
         int px = (this.width - PANEL_W) / 2;
         int py = (this.height - PANEL_H) / 2;
 
-        // 首页不显示返回按钮，仅子页面显示
         if (activeTab == 0) {
-            // 垂直布局：名称/皮肤/坐标/活动范围(坐标下)/移动/视角/缩放/手持物/保存/删除
-            // 每行22px，从 py+52 开始，超出滚动
-            int rowY = py + 52;
-            int inputX = px + 90;
-            int inputW = 180;
-
-            this.nameBox = new EditBox(this.font, inputX, rowY, inputW, 18, Component.literal(""));
-            this.nameBox.setValue(displayName);
-            this.addRenderableWidget(this.nameBox);
-            nameBaseY = rowY;
-            rowY += 22;
-
-            this.skinBox = new EditBox(this.font, inputX, rowY, inputW, 18, Component.literal(""));
-            this.skinBox.setValue(skinName);
-            this.addRenderableWidget(this.skinBox);
-            skinBaseY = rowY;
-            rowY += 22;
-
-            this.xBox = new EditBox(this.font, inputX, rowY, 50, 18, Component.literal(""));
-            this.yBox = new EditBox(this.font, inputX + 60, rowY, 50, 18, Component.literal(""));
-            this.zBox = new EditBox(this.font, inputX + 120, rowY, 50, 18, Component.literal(""));
-            this.xBox.setValue(formatCoord(npcX));
-            this.yBox.setValue(formatCoord(npcY));
-            this.zBox.setValue(formatCoord(npcZ));
-            this.addRenderableWidget(this.xBox);
-            this.addRenderableWidget(this.yBox);
-            this.addRenderableWidget(this.zBox);
-            coordBaseY = rowY;
-            rowY += 22;
-
-            // 活动范围（坐标下方，始终显示）
-            this.roamXBox = new EditBox(this.font, inputX, rowY, 50, 18, Component.literal(""));
-            this.roamYBox = new EditBox(this.font, inputX + 60, rowY, 50, 18, Component.literal(""));
-            this.roamZBox = new EditBox(this.font, inputX + 120, rowY, 50, 18, Component.literal(""));
-            this.roamRadiusBox = new EditBox(this.font, inputX + 200, rowY, 50, 18, Component.literal(""));
-            this.roamXBox.setValue(formatCoord(roamX));
-            this.roamYBox.setValue(formatCoord(roamY));
-            this.roamZBox.setValue(formatCoord(roamZ));
-            this.roamRadiusBox.setValue(roamRadius > 0 ? formatCoord(roamRadius) : "");
-            this.roamRadiusBox.setHint(Component.literal("半径"));
-            this.addRenderableWidget(this.roamXBox);
-            this.addRenderableWidget(this.roamYBox);
-            this.addRenderableWidget(this.roamZBox);
-            this.addRenderableWidget(this.roamRadiusBox);
-            roamBaseY = rowY;
-            rowY += 22;
-
-            this.modeButton = new NoShadowButton(inputX, rowY, inputW, 20,
-                Component.literal(modeLabel()), btn -> toggleMode());
-            this.addRenderableWidget(this.modeButton);
-            modeBaseY = rowY;
-            rowY += 22;
-
-            this.viewModeButton = new NoShadowButton(inputX, rowY, inputW, 20,
-                Component.literal(viewModeLabel()), btn -> toggleViewMode());
-            this.addRenderableWidget(this.viewModeButton);
-            viewModeBaseY = rowY;
-            rowY += 22;
-
-            this.scaleBox = new EditBox(this.font, inputX, rowY, 50, 18, Component.literal(""));
-            this.scaleBox.setValue(String.valueOf(scale));
-            this.scaleBox.setFilter(s -> s.matches("\\d*\\.?\\d*"));
-            this.addRenderableWidget(this.scaleBox);
-            scaleBaseY = rowY;
-            rowY += 22;
-
-            // 保存设置（左对齐页面组件），删除在其下方
-            this.saveBtn = new NoShadowButton(inputX, rowY, 80, 20,
-                Component.literal("保存设置"), btn -> saveSettings());
-            this.addRenderableWidget(this.saveBtn);
-            saveBtnBaseY = rowY;
-            rowY += 22;
-            this.deleteBtn = new NoShadowButton(inputX, rowY, 80, 20,
-                Component.literal("删除 NPC").withStyle(ChatFormatting.RED), btn -> pendingDeleteNpc = true);
-            this.addRenderableWidget(this.deleteBtn);
-            deleteBtnBaseY = rowY;
-
-            applySettingsScroll();
-        } else if (activeTab == 1) {
             // 子板块栏
             int subTabY = py + 34;
             int subTabW = Math.max(36, (PANEL_W - 130) / 4 - 2);
@@ -545,9 +354,9 @@ public class NpcAdminScreen extends Screen {
                 this.scrollOffset = 0;
             });
             this.addRenderableWidget(this.teleportSearchBox);
-        } else if (activeTab == 2) {
+        } else if (activeTab == 1) {
             ClientPlayNetworking.send(new RequestPlayerListPacket());
-        } else if (activeTab == 3) {
+        } else if (activeTab == 2) {
             ClientPlayNetworking.send(new RequestQuestionnairesPacket());
             this.addRenderableWidget(new NoShadowButton(px + PANEL_W - 110, py + 34, 100, 18,
                 Component.literal("+ 添加问卷"), btn -> {
@@ -555,21 +364,21 @@ public class NpcAdminScreen extends Screen {
                         this.minecraft.setScreen(new AddQuestionnaireScreen(this));
                     }
                 }));
-        } else if (activeTab == 4) {
+        } else if (activeTab == 3) {
             rebuildMailEditorWidgets();
-        } else if (activeTab == 5) {
+        } else if (activeTab == 4) {
             rebuildCompensationWidgets();
-        } else if (activeTab == 6) {
+        } else if (activeTab == 5) {
             scrollOffset = 0;
             rebuildCerebellumEditorWidgets();
-        } else if (activeTab == 7) {
-            // 投稿设置：请求数据 + 子板块按钮（整组居中）
+        } else if (activeTab == 6) {
+            // 投稿设置：请求数据 + 子板块按钮（10-08 免审改版：3 槽=角色/修饰符/期数，奖励编辑器已移除）
             ClientPlayNetworking.send(new RequestContributionsPacket());
             contributionSelectedPeriod = com.kghua.npcai.data.Contribution.getCurrentPeriod();
             // 小分区按键整排铺满面板宽度：左右与顶部板块边缘对齐，间距紧凑不分散
             int subY = py + 34;
             int gap = 6;
-            int btnW = (PANEL_W - 16 - 3 * gap) / 4;
+            int btnW = (PANEL_W - 16 - 2 * gap) / 3;
             int startX = px + 8;
             for (int i = 0; i < com.kghua.npcai.data.Contribution.TYPES.length; i++) {
                 final int idx = i;
@@ -581,117 +390,23 @@ public class NpcAdminScreen extends Screen {
                         rebuildWidgets();
                     }));
             }
-            // 投稿奖励子板块（第三个子分区）
-            this.addRenderableWidget(new NoShadowButton(startX + 2 * (btnW + gap), subY, btnW, 16,
-                Component.literal("投稿奖励"), btn -> {
-                    contributionSubTab = 2;
-                    contributionScroll = 0;
-                    contributionPeriodMenuOpen = false;
-                    rebuildWidgets();
-                }));
-            // 期数按钮（子板块右侧）
-            contributionPeriodButton = new NoShadowButton(startX + 3 * (btnW + gap), subY, btnW, 16,
+            // 期数按钮（子板块第三位）
+            contributionPeriodButton = new NoShadowButton(startX + 2 * (btnW + gap), subY, btnW, 16,
                 Component.literal("第" + contributionSelectedPeriod + "期"), btn -> {
                     contributionPeriodMenuOpen = !contributionPeriodMenuOpen;
                     contributionPeriodScroll = 0;
                 });
             this.addRenderableWidget(contributionPeriodButton);
-            if (contributionSubTab == 2) {
-                rebuildContributionRewardWidgets();
-            }
-        } else if (activeTab == 8) {
+        } else if (activeTab == 7) {
             rebuildFeedbackWidgets(px, py);
-        }
-    }
-
-    private String formatCoord(double v) {
-        if (v == (long) v) return String.valueOf((long) v);
-        return String.format("%.2f", v);
-    }
-
-    private String modeLabel() {
-        return switch (followMode) {
-            case FIXED -> "状态：固定位置";
-            // RANDOM_WALK 仅兼容旧存档（行为与 RANDOM_FOLLOW 相同：每1分钟随机跟随一名玩家）
-            case RANDOM_WALK -> "状态：随机跟随";
-            case RANDOM_FOLLOW -> "状态：随机跟随";
-            case FOLLOW_RED_DOT -> "状态：追随红点";
-        };
-    }
-
-    private void toggleMode() {
-        followMode = switch (followMode) {
-            case FIXED -> NpcData.FollowMode.RANDOM_FOLLOW;
-            case RANDOM_WALK -> NpcData.FollowMode.RANDOM_FOLLOW;
-            case RANDOM_FOLLOW -> NpcData.FollowMode.FOLLOW_RED_DOT;
-            case FOLLOW_RED_DOT -> NpcData.FollowMode.FIXED;
-        };
-        if (modeButton != null) {
-            modeButton.setMessage(Component.literal(modeLabel()));
-        }
-    }
-
-    private String viewModeLabel() {
-        return switch (viewMode) {
-            case FOLLOW_NEAREST_PLAYER -> "视角：跟随最近玩家";
-            case FOLLOW_FOLLOW_TARGET -> "视角：追随跟随玩家";
-            default -> "视角：随机";
-        };
-    }
-
-    private void toggleViewMode() {
-        viewMode = switch (viewMode) {
-            case RANDOM -> NpcData.ViewMode.FOLLOW_NEAREST_PLAYER;
-            case FOLLOW_NEAREST_PLAYER -> NpcData.ViewMode.FOLLOW_FOLLOW_TARGET;
-            case FOLLOW_FOLLOW_TARGET -> NpcData.ViewMode.RANDOM;
-        };
-        if (viewModeButton != null) {
-            viewModeButton.setMessage(Component.literal(viewModeLabel()));
-        }
-    }
-
-    private void saveSettings() {
-        try {
-            double x = xBox.getValue().trim().isEmpty() ? npcX : Double.parseDouble(xBox.getValue().trim());
-            double y = yBox.getValue().trim().isEmpty() ? npcY : Double.parseDouble(yBox.getValue().trim());
-            double z = zBox.getValue().trim().isEmpty() ? npcZ : Double.parseDouble(zBox.getValue().trim());
-            float newScale = scale;
-            try {
-                newScale = Float.parseFloat(scaleBox.getValue().trim());
-                newScale = Math.max(0.2f, Math.min(2.0f, newScale));
-            } catch (NumberFormatException ignored) {
-            }
-            // 活动范围（非固定模式）
-            double rX = roamX, rY = roamY, rZ = roamZ, rRadius = roamRadius;
-            if (roamXBox != null) {
-                try { rX = Double.parseDouble(roamXBox.getValue().trim()); } catch (NumberFormatException ignored) {}
-                try { rY = Double.parseDouble(roamYBox.getValue().trim()); } catch (NumberFormatException ignored) {}
-                try { rZ = Double.parseDouble(roamZBox.getValue().trim()); } catch (NumberFormatException ignored) {}
-                try {
-                    rRadius = Double.parseDouble(roamRadiusBox.getValue().trim());
-                    if (rRadius <= 0) rRadius = -1;
-                } catch (NumberFormatException ignored) {
-                    rRadius = -1;
-                }
-            }
-            ClientPlayNetworking.send(new SaveNpcSettingsPacket(
-                entityId,
-                nameBox.getValue().trim(),
-                skinBox.getValue().trim(),
-                x, y, z,
-                followMode.ordinal(),
-                viewMode.ordinal(),
-                newScale,
-                heldItem,
-                rX, rY, rZ, rRadius
-            ));
-            if (this.minecraft != null && this.minecraft.player != null) {
-                this.minecraft.player.sendSystemMessage(Component.literal("§a设置已保存"));
-            }
-        } catch (NumberFormatException e) {
-            if (this.minecraft != null && this.minecraft.player != null) {
-                this.minecraft.player.sendSystemMessage(Component.literal("§c坐标格式错误"));
-            }
+        } else if (activeTab == 8) {
+            // 测试设置：右上角加号面板入口；列表由服务端打开管理端时同步
+            this.addRenderableWidget(new NoShadowButton(px + PANEL_W - 110, py + 34, 100, 18,
+                Component.literal("+ 添加测试角色"), btn -> {
+                    if (this.minecraft != null) {
+                        this.minecraft.setScreen(new AddTestRoleScreen(this));
+                    }
+                }));
         }
     }
 
@@ -722,51 +437,29 @@ public class NpcAdminScreen extends Screen {
         graphics.enableScissor(px + 4, py + 28, px + PANEL_W - 4, py + PANEL_H - 6);
 
         if (activeTab == 0) {
-            // 标签跟随滚动
-            int labelX = px + 20;
-            int sTop = py + 48;
-            int sBottom = py + PANEL_H - 10;
-            drawScrollLabel(graphics, "显示名称", labelX, nameBaseY + 2, sTop, sBottom);
-            drawScrollLabel(graphics, "皮肤账号", labelX, skinBaseY + 2, sTop, sBottom);
-            drawScrollLabel(graphics, "坐标", labelX, coordBaseY + 2, sTop, sBottom);
-            drawScrollLabel(graphics, "活动中心", labelX, roamBaseY + 2, sTop, sBottom);
-            drawScrollLabel(graphics, "半径", labelX + 250, roamBaseY + 2, sTop, sBottom);
-            drawScrollLabel(graphics, "移动", labelX, modeBaseY + 4, sTop, sBottom);
-            drawScrollLabel(graphics, "视角", labelX, viewModeBaseY + 4, sTop, sBottom);
-            drawScrollLabel(graphics, "模型大小", labelX, scaleBaseY + 2, sTop, sBottom);
-        } else if (activeTab == 1) {
             // 子板块栏 + 搜索栏额外占 40px
             renderTeleportList(graphics, px + 10, contentTop + 40, PANEL_W - 20, contentHeight - 40, mouseX, mouseY);
-        } else if (activeTab == 2) {
+        } else if (activeTab == 1) {
             renderPlayerList(graphics, px + 10, contentTop, PANEL_W - 20, contentHeight, mouseX, mouseY);
-        } else if (activeTab == 3) {
+        } else if (activeTab == 2) {
             renderQuestionnaireList(graphics, px + 10, contentTop, PANEL_W - 20, contentHeight, mouseX, mouseY);
-        } else if (activeTab == 4) {
+        } else if (activeTab == 3) {
             renderMailEditorTab(graphics, px, py);
-        } else if (activeTab == 5) {
+        } else if (activeTab == 4) {
             renderCompensationTab(graphics, px, py);
-        } else if (activeTab == 6) {
+        } else if (activeTab == 5) {
             renderCerebellumTab(graphics, px, py);
-        } else if (activeTab == 7) {
+        } else if (activeTab == 6) {
             renderContributionTab(graphics, px, py, mouseX, mouseY);
-        } else if (activeTab == 8) {
+        } else if (activeTab == 7) {
             renderFeedbackTab(graphics, px, py);
+        } else if (activeTab == 8) {
+            renderTestRoleTab(graphics, px, py, mouseX, mouseY);
         }
 
         graphics.disableScissor();
 
         super.render(graphics, mouseX, mouseY, delta);
-
-        // 删除确认弹窗必须在 super.render() 之后绘制，确保浮动在最上层
-        if (pendingDeleteNpc) {
-            renderDeleteConfirm(graphics, px + PANEL_W / 2 - 110, py + PANEL_H / 2 - 30, mouseX, mouseY, "确认删除该 NPC？", () -> {
-                ClientPlayNetworking.send(new DeleteNpcPacket(entityId));
-                pendingDeleteNpc = false;
-                if (this.minecraft != null) {
-                    this.minecraft.setScreen(null);
-                }
-            }, () -> pendingDeleteNpc = false);
-        }
     }
 
     private void drawTab(GuiGraphics graphics, String label, int x, int y, int tabW, boolean active, int mouseX, int mouseY) {
@@ -783,7 +476,8 @@ public class NpcAdminScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (pendingDeleteTeleport != null || pendingDeleteQuestionnaire != null || pendingDeleteMail != null || pendingDeleteNpc) {
+        if (pendingDeleteTeleport != null || pendingDeleteQuestionnaire != null || pendingDeleteMail != null
+            || pendingDeleteTestRole != null) {
             int px = (this.width - PANEL_W) / 2;
             int py = (this.height - PANEL_H) / 2;
             // 所有删除确认弹窗统一用面板中心坐标（与渲染一致）
@@ -802,28 +496,29 @@ public class NpcAdminScreen extends Screen {
                 if (isMouseOver(tabX + i * (tabW + 2), py + 10, tabW, 20, (int) mouseX, (int) mouseY)) {
                     activeTab = i;
                     scrollOffset = 0;
-                    settingsScrollOffset = 0;
                     rebuildWidgets();
                     return true;
                 }
             }
 
-            if (activeTab == 1) {
+            if (activeTab == 0) {
                 handleTeleportClick(mouseX, mouseY, px, py);
-            } else if (activeTab == 2) {
+            } else if (activeTab == 1) {
                 handlePlayerClick(mouseX, mouseY, px, py);
-            } else if (activeTab == 3) {
+            } else if (activeTab == 2) {
                 handleQuestionnaireClick(mouseX, mouseY, px, py);
-            } else if (activeTab == 4) {
+            } else if (activeTab == 3) {
                 handleMailClick(mouseX, mouseY, px, py);
-            } else if (activeTab == 5) {
+            } else if (activeTab == 4) {
                 // 补偿表单按钮均为真实 widget，无需手动分发
-            } else if (activeTab == 6) {
+            } else if (activeTab == 5) {
                 handleCerebellumClick(mouseX, mouseY, px, py);
-            } else if (activeTab == 7) {
+            } else if (activeTab == 6) {
                 handleContributionClick(mouseX, mouseY, px, py);
-            } else if (activeTab == 8) {
+            } else if (activeTab == 7) {
                 handleFeedbackClick(mouseX, mouseY, px, py);
+            } else if (activeTab == 8) {
+                handleTestRoleClick(mouseX, mouseY, px, py);
             }
         }
         return super.mouseClicked(mouseX, mouseY, button);
@@ -1211,7 +906,7 @@ public class NpcAdminScreen extends Screen {
         graphics.drawString(this.font, Component.literal("抽奖次数"), px + 10, rowY + 2, 0xFFFFFFFF, false);
         rowY += 22;
         graphics.drawString(this.font, Component.literal("自动发放被脑次数"), px + 10, rowY + 2, 0xFFFFFFFF, false);
-        graphics.drawString(this.font, Component.literal("（0=关闭；达阈值或其倍数自动发补偿邮箱）"), px + 10, py + 218, 0xFFCCCCCC, false);
+        graphics.drawString(this.font, Component.literal("（0=关闭；当日被脑达阈值发一次补偿，每天最多一次）"), px + 10, py + 218, 0xFFCCCCCC, false);
         graphics.drawString(this.font, Component.literal("邮箱发放：标题「被小脑补偿！」"), px + 10, py + 232, 0xFFCCCCCC, false);
         graphics.drawString(this.font, Component.literal("内容：由于您被小脑<N>次，特此补偿以下奖励。"), px + 10, py + 246, 0xFFCCCCCC, false);
         graphics.drawString(this.font, Component.literal("领取期限为永久。"), px + 10, py + 260, 0xFFCCCCCC, false);
@@ -1245,15 +940,8 @@ public class NpcAdminScreen extends Screen {
         }
     }
 
-    private void drawScrollLabel(GuiGraphics graphics, String text, int x, int baseY, int scrollTop, int scrollBottom) {
-        int y = baseY - (int) scrollOffset;
-        if (y + 8 > scrollTop && y < scrollBottom) {
-            graphics.drawString(this.font, Component.literal(text), x, y, 0xFFFFFFFF, false);
-        }
-    }
-
     private void rebuildCompensationWidgets() {
-        if (activeTab != 5) return;
+        if (activeTab != 4) return;
         clearWidgets();
 
         int px = (this.width - PANEL_W) / 2;
@@ -1319,7 +1007,7 @@ public class NpcAdminScreen extends Screen {
     // ================== 发布邮箱内嵌标签 ==================
 
     private void rebuildMailEditorWidgets() {
-        if (activeTab != 4) return;
+        if (activeTab != 3) return;
         // 重建前保存当前编辑内容（打开选择弹窗/返回/切换标签时内容不丢失）
         captureMailEditorIntoFields();
         clearWidgets();
@@ -1642,9 +1330,9 @@ public class NpcAdminScreen extends Screen {
     private void renderContributionPeriodMenu(GuiGraphics graphics, int px, int py, int mouseX, int mouseY) {
         if (!contributionPeriodMenuOpen) return;
         // 期数列表浮层：从大到小，最多显示4期，滚轮滑动
-        // 菜单跟随期数按钮（子板块第4位，铺满布局）的位置，与按钮左对齐
-        int subBtnW = (PANEL_W - 16 - 3 * 6) / 4;
-        int menuX = px + 8 + 3 * (subBtnW + 6);
+        // 菜单跟随期数按钮（子板块第3位，铺满布局）的位置，与按钮左对齐
+        int subBtnW = (PANEL_W - 16 - 2 * 6) / 3;
+        int menuX = px + 8 + 2 * (subBtnW + 6);
         int menuY = py + 52;
         int menuW = 76;
         int itemH = 16;
@@ -1681,9 +1369,9 @@ public class NpcAdminScreen extends Screen {
 
     private void handleContributionPeriodClick(double mouseX, double mouseY, int px, int py) {
         if (!contributionPeriodMenuOpen) return;
-        // 与渲染同步：菜单跟随期数按钮（子板块第4位）的位置
-        int subBtnW = (PANEL_W - 16 - 3 * 6) / 4;
-        int menuX = px + 8 + 3 * (subBtnW + 6);
+        // 与渲染同步：菜单跟随期数按钮（子板块第3位）的位置
+        int subBtnW = (PANEL_W - 16 - 2 * 6) / 3;
+        int menuX = px + 8 + 2 * (subBtnW + 6);
         int menuY = py + 52;
         int menuW = 76;
         int itemH = 16;
@@ -1710,17 +1398,14 @@ public class NpcAdminScreen extends Screen {
     }
 
     private void renderContributionTab(GuiGraphics graphics, int px, int py, int mouseX, int mouseY) {
-        // 投稿奖励子分区（左右分栏奖励编辑器）
-        if (contributionSubTab == 2) {
-            renderContributionRewardTab(graphics, px, py);
-            renderContributionPeriodMenu(graphics, px, py, mouseX, mouseY);
-            return;
-        }
         // 子板块按钮背景（在 init 中已添加按钮，这里画卡片区域）
         int contentTop = py + 58 + 20;
         int contentX = px + 10;
         int contentW = PANEL_W - 20;
         int contentH = PANEL_H - 68 - 20;
+        // 10-08 免审改版：固定奖励说明（可编辑奖励已移除）
+        graphics.drawString(this.font, Component.literal("每期各分区（角色/修饰符）点赞前三名固定奖励：50K / 30K / 20K K币（邮箱发放）"),
+            contentX, py + 55, 0xFFCC00, false);
         List<com.kghua.npcai.data.Contribution> filtered = getFilteredContributions();
 
         int cardW = (contentW - (COLUMNS - 1) * CARD_GAP) / COLUMNS;
@@ -1754,13 +1439,6 @@ public class NpcAdminScreen extends Screen {
             String likes = "❤ " + c.getLikes();
             graphics.drawString(this.font, Component.literal(likes),
                 cardX + cardW - this.font.width(likes) - 4, cardY + CARD_H - 12, 0xCC0000, false);
-
-            // 未审核作品：右上角"审"字小方框
-            if (!c.isApproved()) {
-                graphics.fill(cardX + cardW - 14, cardY + 2, cardX + cardW - 2, cardY + 14, 0xFFCC00);
-                graphics.drawString(this.font, Component.literal("审"),
-                    cardX + cardW - 12, cardY + 3, 0x333333, false);
-            }
         }
 
         if (filtered.isEmpty()) {
@@ -1771,19 +1449,12 @@ public class NpcAdminScreen extends Screen {
         renderContributionPeriodMenu(graphics, px, py, mouseX, mouseY);
     }
 
-    /** 审核操作后刷新投稿列表（重新请求服务端数据） */
-    public void requestContributionsRefresh() {
-        ClientPlayNetworking.send(new RequestContributionsPacket());
-    }
-
     private void handleContributionClick(double mouseX, double mouseY, int px, int py) {
         // 优先处理期数菜单点击
         if (contributionPeriodMenuOpen) {
             handleContributionPeriodClick(mouseX, mouseY, px, py);
             return;
         }
-        // 投稿奖励子分区：编辑框与按钮均由 widget 系统处理
-        if (contributionSubTab == 2) return;
         int contentTop = py + 58 + 20;
         int contentX = px + 10;
         int contentW = PANEL_W - 20;
@@ -1804,150 +1475,6 @@ public class NpcAdminScreen extends Screen {
                 }
                 return;
             }
-        }
-    }
-
-    // ================== 投稿奖励子分区（tab7第三个子分区） ==================
-
-    /** 右侧栏总高度（第一/二/三名3组）；左侧每次投稿固定不滚动 */
-    private int contributionRewardTotalHeight() {
-        return 3 * REWARD_SECTION_H + 2 * REWARD_SECTION_GAP;
-    }
-
-    /** 当前编辑数值（section 0=每次投稿；1~3=第一/二/三名） */
-    private int currentRewardValue(int section, int row) {
-        if (section == 0) {
-            return row < 4 ? editingContributionRewards.getPerSubmitCard(row)
-                : editingContributionRewards.getPerSubmitLottery();
-        }
-        int place = section - 1;
-        return row < 4 ? editingContributionRewards.getPlaceCard(place, row)
-            : editingContributionRewards.getPlaceLottery(place);
-    }
-
-    /** 写入编辑数值（含边界检查） */
-    private void setRewardValue(int section, int row, int value) {
-        if (section == 0) {
-            if (row < 4) {
-                editingContributionRewards.setPerSubmitCard(row, value);
-            } else {
-                editingContributionRewards.setPerSubmitLottery(value);
-            }
-        } else {
-            int place = section - 1;
-            if (row < 4) {
-                editingContributionRewards.setPlaceCard(place, row, value);
-            } else {
-                editingContributionRewards.setPlaceLottery(place, value);
-            }
-        }
-    }
-
-    /** 行标签：前4行为身份卡名，第5行为抽奖次数 */
-    private String rewardRowLabel(int row) {
-        return row < 4 ? ContributionRewardSettings.CARD_LABELS[row] : "抽奖次数";
-    }
-
-    /** 构建投稿奖励编辑框（20个：左1组5项 + 右3组各5项）+ 底部操作按钮 */
-    private void rebuildContributionRewardWidgets() {
-        int px = (this.width - PANEL_W) / 2;
-        int py = (this.height - PANEL_H) / 2;
-        for (EditBox box : contributionRewardBoxes) {
-            this.removeWidget(box);
-        }
-        contributionRewardBoxes.clear();
-        contributionRewardBaseYs.clear();
-        int contentTop = py + REWARD_CONTENT_TOP_OFFSET;
-        for (int section = 0; section < 4; section++) {
-            int boxX = section == 0 ? px + REWARD_LEFT_BOX_X : px + REWARD_RIGHT_BOX_X;
-            int boxW = section == 0
-                ? REWARD_DIVIDER_X - REWARD_LEFT_BOX_X - 8
-                : PANEL_W - 8 - REWARD_RIGHT_BOX_X;
-            // 左侧（每次投稿）顶格固定；右侧（前三名）与左栏顶格对齐，独立滚动
-            int baseY = section == 0
-                ? contentTop + 16
-                : contentTop + (section - 1) * (REWARD_SECTION_H + REWARD_SECTION_GAP) + 16;
-            for (int row = 0; row < 5; row++) {
-                final int sec = section;
-                final int r = row;
-                int boxY = baseY + row * REWARD_ROW_H;
-                EditBox box = new EditBox(this.font, boxX, boxY, boxW, 14, Component.literal(""));
-                box.setMaxLength(4);
-                box.setFilter(s -> s.matches("\\d*"));
-                box.setValue(String.valueOf(currentRewardValue(sec, r)));
-                box.setResponder(value -> {
-                    int parsed = 0;
-                    try {
-                        parsed = Integer.parseInt(value.isEmpty() ? "0" : value);
-                    } catch (NumberFormatException ignored) {
-                    }
-                    setRewardValue(sec, r, Math.max(0, parsed));
-                });
-                contributionRewardBoxes.add(box);
-                contributionRewardBaseYs.add(boxY);
-                this.addRenderableWidget(box);
-            }
-        }
-        applyContributionRewardScroll();
-        // 底部操作按钮（结算已改为每期到期自动执行，无需手动按钮）
-        this.addRenderableWidget(new NoShadowButton(px + 12, py + PANEL_H - 32, 80, 20,
-            Component.literal("保存奖励"), btn -> {
-                ClientPlayNetworking.send(new SaveContributionRewardsPacket(editingContributionRewards));
-                sendHint("§a投稿奖励设置已保存");
-            }));
-    }
-
-    /** 根据滚动偏移刷新编辑框位置与可见性（内容不出边框；左侧固定、右侧独立滚动） */
-    private void applyContributionRewardScroll() {
-        int px = (this.width - PANEL_W) / 2;
-        int py = (this.height - PANEL_H) / 2;
-        int contentTop = py + REWARD_CONTENT_TOP_OFFSET;
-        int contentBottom = py + PANEL_H - REWARD_CONTENT_BOTTOM_OFFSET;
-        for (int i = 0; i < contributionRewardBoxes.size(); i++) {
-            EditBox box = contributionRewardBoxes.get(i);
-            if (i < 5) {
-                // 左侧每次投稿：固定顶部（高度在可见区内，无需滚动）
-                box.setY(contributionRewardBaseYs.get(i));
-                box.visible = true;
-            } else {
-                box.setY(contributionRewardBaseYs.get(i) - (int) contributionScroll);
-                box.visible = box.getY() >= contentTop && box.getY() + 14 <= contentBottom;
-            }
-        }
-    }
-
-    /** 绘制投稿奖励设置区（左：每次投稿；右：前三名；上下滚动，内容不出边框） */
-    private void renderContributionRewardTab(GuiGraphics graphics, int px, int py) {
-        int contentTop = py + REWARD_CONTENT_TOP_OFFSET;
-        int contentBottom = py + PANEL_H - REWARD_CONTENT_BOTTOM_OFFSET;
-        int totalH = contributionRewardTotalHeight();
-        int visibleH = contentBottom - contentTop;
-        if (totalH > visibleH && contributionScroll > totalH - visibleH) {
-            contributionScroll = Math.max(0, totalH - visibleH);
-            applyContributionRewardScroll();
-        }
-        int offset = (int) contributionScroll;
-        // 左右分栏分隔线
-        graphics.fill(px + REWARD_DIVIDER_X, contentTop, px + REWARD_DIVIDER_X + 1, contentBottom, 0xFF666666);
-        // 裁剪区：内容组件不能超出面板边框
-        graphics.enableScissor(px + 4, contentTop, px + PANEL_W - 4, contentBottom);
-        // 左栏：每次投稿（顶格固定，不随右侧滚动）
-        drawRewardSection(graphics, px + REWARD_LEFT_X, px + REWARD_LEFT_BOX_X, contentTop, "每次投稿奖励");
-        // 右栏：前三名（与左栏顶格对齐，独立滚动，各栏分别成页）
-        drawRewardSection(graphics, px + REWARD_RIGHT_X, px + REWARD_RIGHT_BOX_X, contentTop - offset, "第一名奖励");
-        drawRewardSection(graphics, px + REWARD_RIGHT_X, px + REWARD_RIGHT_BOX_X,
-            contentTop - offset + REWARD_SECTION_H + REWARD_SECTION_GAP, "第二名奖励");
-        drawRewardSection(graphics, px + REWARD_RIGHT_X, px + REWARD_RIGHT_BOX_X,
-            contentTop - offset + 2 * (REWARD_SECTION_H + REWARD_SECTION_GAP), "第三名奖励");
-        graphics.disableScissor();
-    }
-
-    /** 绘制一组奖励：金色标题 + 5行白标签（数值框由 EditBox widget 绘制） */
-    private void drawRewardSection(GuiGraphics graphics, int labelX, int boxX, int topY, String title) {
-        graphics.drawString(this.font, Component.literal(title), labelX, topY, 0xFFCC00, false);
-        for (int row = 0; row < 5; row++) {
-            int y = topY + 16 + row * REWARD_ROW_H;
-            graphics.drawString(this.font, Component.literal(rewardRowLabel(row)), labelX, y + 2, 0xFFFFFFFF, false);
         }
     }
 
@@ -2070,7 +1597,7 @@ public class NpcAdminScreen extends Screen {
     }
 
     private void rebuildCerebellumEditorWidgets() {
-        if (activeTab != 6) return;
+        if (activeTab != 5) return;
         clearWidgets();
 
         int px = (this.width - PANEL_W) / 2;
@@ -2336,19 +1863,7 @@ public class NpcAdminScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (activeTab == 0 || activeTab == 1 || activeTab == 2 || activeTab == 3 || activeTab == 4 || activeTab == 5 || activeTab == 6 || activeTab == 7 || activeTab == 8) {
-            if (activeTab == 0) {
-                int py = (this.height - PANEL_H) / 2;
-                int scrollTop = py + 48;
-                int scrollBottom = py + PANEL_H - 10;
-                int totalHeight = Math.max(0, deleteBtnBaseY + 20 - scrollTop);
-                if (totalHeight > scrollBottom - scrollTop) {
-                    settingsScrollOffset -= scrollY * 15;
-                    settingsScrollOffset = Math.max(0, Math.min(settingsScrollOffset, totalHeight - (scrollBottom - scrollTop)));
-                    applySettingsScroll();
-                }
-                return true;
-            }
-            if (activeTab == 5) {
+            if (activeTab == 4) {
                 int px = (this.width - PANEL_W) / 2;
                 int py = (this.height - PANEL_H) / 2;
                 // 鼠标在右侧补偿表单内 → 滚动表单列表（被脑玩家行）
@@ -2368,7 +1883,7 @@ public class NpcAdminScreen extends Screen {
                 }
                 return true;
             }
-            if (activeTab == 6) {
+            if (activeTab == 5) {
                 int px = (this.width - PANEL_W) / 2;
                 int py = (this.height - PANEL_H) / 2;
                 // 鼠标在右侧小脑榜预览面板内 → 滚动预览列表
@@ -2396,19 +1911,19 @@ public class NpcAdminScreen extends Screen {
                 }
                 return true;
             }
-            if (activeTab == 4) {
+            if (activeTab == 3) {
                 // 邮箱编辑器为固定布局，无需滚动
                 return true;
             }
             int totalHeight = 0;
             int visibleHeight = PANEL_H - 68;
-            if (activeTab == 1) {
+            if (activeTab == 0) {
                 totalHeight = gridRows(points.size()) * (CARD_H + CARD_GAP);
                 visibleHeight = PANEL_H - 108; // 子板块栏+搜索栏额外占40px
             }
-            else if (activeTab == 2) totalHeight = players.size() * 28;
-            else if (activeTab == 3) totalHeight = gridRows(questionnaires.size()) * (CARD_H + CARD_GAP);
-            else if (activeTab == 7) {
+            else if (activeTab == 1) totalHeight = players.size() * 28;
+            else if (activeTab == 2) totalHeight = gridRows(questionnaires.size()) * (CARD_H + CARD_GAP);
+            else if (activeTab == 6) {
                 // 期数菜单打开时优先滚动期数列表
                 if (contributionPeriodMenuOpen) {
                     int maxPeriod = Math.max(contributionMaxPeriod, com.kghua.npcai.data.Contribution.getCurrentPeriod());
@@ -2420,17 +1935,6 @@ public class NpcAdminScreen extends Screen {
                     }
                     return true;
                 }
-                if (contributionSubTab == 2) {
-                    // 投稿奖励编辑区滚动
-                    int totalH = contributionRewardTotalHeight();
-                    int visibleH = PANEL_H - REWARD_CONTENT_TOP_OFFSET - REWARD_CONTENT_BOTTOM_OFFSET;
-                    if (totalH > visibleH) {
-                        contributionScroll -= scrollY * 15;
-                        contributionScroll = Math.max(0, Math.min(contributionScroll, totalH - visibleH));
-                    }
-                    applyContributionRewardScroll();
-                    return true;
-                }
                 int total = getFilteredContributions().size() * (CARD_H + CARD_GAP);
                 int vis = PANEL_H - 108;
                 if (total > vis) {
@@ -2440,6 +1944,14 @@ public class NpcAdminScreen extends Screen {
                 return true;
             }
             else if (activeTab == 8) {
+                totalHeight = gridRows(testRoles.size()) * (TEST_ROLE_CARD_H + CARD_GAP);
+                if (totalHeight > visibleHeight) {
+                    testRoleScroll -= scrollY * 15;
+                    testRoleScroll = Math.max(0, Math.min(testRoleScroll, totalHeight - visibleHeight));
+                }
+                return true;
+            }
+            else if (activeTab == 7) {
                 totalHeight = feedbackEntries.size() * (FEEDBACK_CARD_H + FEEDBACK_CARD_GAP);
                 int feedbackVisible = PANEL_H - 102; // 与反馈内容区实际高度一致
                 if (totalHeight > feedbackVisible) {
@@ -2454,6 +1966,104 @@ public class NpcAdminScreen extends Screen {
             }
         }
         return true;
+    }
+
+    // ================== 测试设置（3.4.29） ==================
+
+    private static final DateTimeFormatter TEST_ROLE_TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
+
+    private void renderTestRoleTab(GuiGraphics graphics, int px, int py, int mouseX, int mouseY) {
+        int contentTop = py + 58;
+        int contentX = px + 10;
+        int contentW = PANEL_W - 20;
+        int cardW = (contentW - (COLUMNS - 1) * CARD_GAP) / COLUMNS;
+        int currentY = contentTop - (int) testRoleScroll;
+        long now = System.currentTimeMillis();
+
+        if (testRoles.isEmpty()) {
+            graphics.drawString(this.font, Component.literal("暂无测试角色。点击右上角「+ 添加测试角色」创建。"),
+                px + 10, py + 70, 0xFF999999, false);
+        }
+
+        for (int i = 0; i < testRoles.size(); i++) {
+            SyncTestRolesPacket.Entry e = testRoles.get(i);
+            int row = i / COLUMNS;
+            int col = i % COLUMNS;
+            int cardX = contentX + col * (cardW + CARD_GAP);
+            int cardY = currentY + row * (TEST_ROLE_CARD_H + CARD_GAP);
+            // 超出可视区不画（scissor 之外还有几何计算，跳过省一点）
+            if (cardY + TEST_ROLE_CARD_H < contentTop || cardY > py + PANEL_H) continue;
+
+            TrainStyleRenderHelper.renderCard(graphics, cardX, cardY, cardW, TEST_ROLE_CARD_H);
+
+            ResourceLocation roleId = ResourceLocation.tryParse(e.roleId());
+            String roleName = roleId == null ? e.roleId()
+                : org.agmas.noellesroles.utils.RoleUtils.getRoleName(roleId).getString();
+            // 卡片是浅黄底（TrainStyleRenderHelper.CARD_BG），文字必须用深色才看得清
+            // （用户 2026-10-21：角色名白色根本看不清 → 改黑）
+            graphics.drawString(this.font, Component.literal(roleName), cardX + 6, cardY + 5,
+                0xFF000000, false);
+
+            String window = formatTestRoleTime(e.startMs()) + "-" + formatTestRoleTime(e.endMs());
+            graphics.drawString(this.font, Component.literal("概率 " + e.chance() + "% · " + window),
+                cardX + 6, cardY + 19, 0xFF3A3A3A, false);
+
+            String status;
+            int statusColor;
+            if (now < e.startMs()) {
+                status = "等待开始";
+                statusColor = 0xFF8A5A00;
+            } else if (now < e.endMs()) {
+                status = "生效中";
+                statusColor = 0xFF1B6B1B;
+            } else {
+                status = "已结束";
+                statusColor = 0xFF555555;
+            }
+            graphics.drawString(this.font, Component.literal(status), cardX + 6, cardY + 33,
+                statusColor, false);
+
+            int btnX = cardX + cardW - 18;
+            int btnY = cardY + 4;
+            TrainStyleRenderHelper.renderInlineButton(graphics, this.font, "×", btnX, btnY, 14, 14,
+                true, isMouseOver(btnX, btnY, 14, 14, mouseX, mouseY));
+        }
+
+        if (pendingDeleteTestRole != null) {
+            renderDeleteConfirm(graphics, px + PANEL_W / 2 - 110, py + PANEL_H / 2 - 30, mouseX, mouseY,
+                "确认删除测试角色？", () -> {
+                    ClientPlayNetworking.send(new RemoveTestRolePacket(pendingDeleteTestRole));
+                    pendingDeleteTestRole = null;
+                }, () -> pendingDeleteTestRole = null);
+        }
+    }
+
+    private void handleTestRoleClick(double mouseX, double mouseY, int px, int py) {
+        int contentTop = py + 58;
+        int contentX = px + 10;
+        int contentW = PANEL_W - 20;
+        int cardW = (contentW - (COLUMNS - 1) * CARD_GAP) / COLUMNS;
+        int currentY = contentTop - (int) testRoleScroll;
+        for (int i = 0; i < testRoles.size(); i++) {
+            int row = i / COLUMNS;
+            int col = i % COLUMNS;
+            int cardX = contentX + col * (cardW + CARD_GAP);
+            int cardY = currentY + row * (TEST_ROLE_CARD_H + CARD_GAP);
+            if (mouseY >= cardY && mouseY <= cardY + TEST_ROLE_CARD_H
+                && mouseX >= cardX && mouseX <= cardX + cardW) {
+                int deleteX = cardX + cardW - 18;
+                int deleteY = cardY + 4;
+                if (isMouseOver(deleteX, deleteY, 14, 14, (int) mouseX, (int) mouseY)) {
+                    pendingDeleteTestRole = testRoles.get(i).id();
+                }
+                return;
+            }
+        }
+    }
+
+    private String formatTestRoleTime(long ms) {
+        return Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault())
+            .toLocalTime().format(TEST_ROLE_TIME_FMT);
     }
 
     private void sendHint(String msg) {

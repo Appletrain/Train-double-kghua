@@ -30,6 +30,7 @@ public class MailHandler implements CommandDispatcher.Handler {
                     HandlerUtil.optString(args, "content", ""),
                     HandlerUtil.intArray(args, "cards"),
                     (int) HandlerUtil.optLong(args, "lotteryCount", 0),
+                    (int) HandlerUtil.optLong(args, "kcoins", 0),
                     HandlerUtil.optLong(args, "startAt", 0),
                     HandlerUtil.optLong(args, "endAt", 0),
                     (int) HandlerUtil.optLong(args, "sendMode", 0),

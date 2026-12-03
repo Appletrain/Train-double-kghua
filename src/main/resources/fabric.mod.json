@@ -15,18 +15,25 @@
   "entrypoints": {
     "main": ["com.cowboymod.CowboyMod", "com.kghua.npcai.NpcAiMod"],
     "client": ["com.cowboymod.client.CowboyModClient", "com.kghua.npcai.client.NpcAiClient"],
-    "cardinal-components": ["xiao.hua.cca.HuaRoleComponents"]
+    "cardinal-components": ["xiao.hua.cca.HuaRoleComponents", "com.cowboymod.kcard.KcardWearComponents", "com.cowboymod.warden.WardenComponents"],
+    "habitrain:role_extensions": ["com.cowboymod.warden.WardenRoleExtension"],
+    "voicechat": ["com.cowboymod.warden.voice.WardenVoicePlugin", "com.cowboymod.modifier.voice.VoiceFilterPlugin"]
   },
   "mixins": ["western_cowboy.mixins.json", "huarolemods.mixins.json"],
   "custom": {
-    "cardinal-components": ["western_cowboy:vengeance_agent"]
+    "cardinal-components": ["western_cowboy:vengeance_agent", "western_cowboy:kcard_wear", "western_cowboy:warden"],
+    "habitrain_core:role_api": "2.0"
   },
   "depends": {
     "fabricloader": ">=0.16.0",
     "minecraft": "~1.21.1",
     "java": ">=21",
-    "starrailexpress": ">=4.0.0",
-    "habitrain_lottery": ">=1.0.0",
+    "starrailexpress": ">=4.3.0",
+    "habitrain_core": ">=2.0.24",
+    "habitrain_lottery": ">=1.1.43",
+    "habitrain_lottery_player_api": ">=1",
+    "habitrain_lottery_skin_api": ">=1",
+    "habitrain_lottery_daily_api": ">=1",
     "cardinal-components-base": "*",
     "cardinal-components-entity": "*"
   }

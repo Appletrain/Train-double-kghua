@@ -11,6 +11,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -18,16 +19,16 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 被小脑补偿设置存储：补偿内容（四卡+抽奖+自动发放阈值）+ 离线待补发队列 + 已发倍数。
- * 文件：&lt;游戏目录&gt;/npctalltome/compensation_settings.json（"settings" + "pending" + "deliveredMultiples" 三节）。
+ * 被小脑补偿设置存储：补偿内容（四卡+抽奖+自动发放阈值）+ 离线待补发队列 + 每日已发记录。
+ * 文件：&lt;游戏目录&gt;/npctalltome/compensation_settings.json（"settings" + "pending" + "deliveredDates" 三节）。
  */
 public class CompensationSettingsStore {
     private static final Path FILE = FabricLoader.getInstance()
         .getGameDir().resolve("npctalltome").resolve("compensation_settings.json");
     private static CompensationSettings settings = new CompensationSettings();
     private static final List<CompensationPending> PENDING = new ArrayList<>();
-    /** 已发补偿倍数水位线（uuid → 已发放的倍数）：计数不清零，达到阈值倍数时才发，发过不重复 */
-    private static final Map<UUID, Integer> DELIVERED_MULTIPLES = new HashMap<>();
+    /** 每日已发补偿记录（uuid → 发放日期 yyyy-MM-dd）：一天只触发一次，跨天重置（被脑榜每日清空联动） */
+    private static final Map<UUID, String> DELIVERED_DATES = new HashMap<>();
     private static boolean loaded = false;
 
     public static CompensationSettings getSettings() {
@@ -58,14 +59,18 @@ public class CompensationSettingsStore {
         save();
     }
 
-    public static int getDeliveredMultiple(UUID uuid) {
+    /** 今日是否已发过补偿（一天只触发一次） */
+    public static boolean isDeliveredToday(UUID uuid) {
         ensureLoaded();
-        return DELIVERED_MULTIPLES.getOrDefault(uuid, 0);
+        if (uuid == null) return true;
+        return LocalDate.now().toString().equals(DELIVERED_DATES.get(uuid));
     }
 
-    public static void setDeliveredMultiple(UUID uuid, int multiple) {
+    /** 记录今日已发补偿 */
+    public static void markDelivered(UUID uuid) {
         ensureLoaded();
-        DELIVERED_MULTIPLES.put(uuid, multiple);
+        if (uuid == null) return;
+        DELIVERED_DATES.put(uuid, LocalDate.now().toString());
         save();
     }
 
@@ -80,10 +85,10 @@ public class CompensationSettingsStore {
             }
             root.add("pending", pending);
             JsonObject delivered = new JsonObject();
-            for (Map.Entry<UUID, Integer> e : DELIVERED_MULTIPLES.entrySet()) {
+            for (Map.Entry<UUID, String> e : DELIVERED_DATES.entrySet()) {
                 delivered.addProperty(e.getKey().toString(), e.getValue());
             }
-            root.add("deliveredMultiples", delivered);
+            root.add("deliveredDates", delivered);
             Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(root));
         } catch (IOException e) {
             NpcAiMod.LOGGER.error("Failed to save compensation settings", e);
@@ -108,10 +113,20 @@ public class CompensationSettingsStore {
                         PENDING.add(CompensationPending.fromJson(e.getAsJsonObject()));
                     }
                 }
-                if (root.has("deliveredMultiples")) {
+                // 新格式：deliveredDates（uuid → 日期）；旧格式 deliveredMultiples（uuid → 倍数水位线）
+                // 迁移为"今天已发"：被脑榜每日清空后旧倍数无意义，迁移成今日记录防重复发放
+                if (root.has("deliveredDates")) {
+                    for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("deliveredDates").entrySet()) {
+                        try {
+                            DELIVERED_DATES.put(UUID.fromString(e.getKey()), e.getValue().getAsString());
+                        } catch (IllegalArgumentException ignored) {
+                            // 损坏的 uuid 键跳过
+                        }
+                    }
+                } else if (root.has("deliveredMultiples")) {
                     for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("deliveredMultiples").entrySet()) {
                         try {
-                            DELIVERED_MULTIPLES.put(UUID.fromString(e.getKey()), e.getValue().getAsInt());
+                            DELIVERED_DATES.put(UUID.fromString(e.getKey()), LocalDate.now().toString());
                         } catch (IllegalArgumentException ignored) {
                             // 损坏的 uuid 键跳过
                         }

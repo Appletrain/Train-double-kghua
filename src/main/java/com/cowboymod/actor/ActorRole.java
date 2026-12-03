@@ -2,9 +2,10 @@ package com.cowboymod.actor;
 
 import com.cowboymod.CowboyMod;
 import com.cowboymod.actor.item.ActorItems;
+import com.cowboymod.actor.item.ActorKnifeShopEntry;
 import io.wifi.starrailexpress.api.CustomWinnerRole;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
-import io.wifi.starrailexpress.game.GameConstants;
+import io.wifi.starrailexpress.game.KillerKnifeDurability;
 import io.wifi.starrailexpress.game.GameUtils.WinStatus;
 import io.wifi.starrailexpress.index.TMMItems;
 import io.wifi.starrailexpress.util.ShopEntry;
@@ -87,15 +88,17 @@ public class ActorRole extends CustomWinnerRole {
     }
 
     /**
-     * 道具小刀的独立冷却（原版刀 CD，默认 30s）：KnifeStabPayload 的冷却写死原版匕首
-     * （cooldowns.addCooldown(TMMItems.KNIFE, ...)），演员拿道具小刀时原逻辑不生效，
-     * 必须在这里给道具小刀补冷却。返回 true 放行击杀。
+     * 道具刀残月刀机制（09-01）：击杀成功（KnifeStabPayload 在调用本钩子后 killPlayer）
+     * 时消耗 1 点耐久。基座只在 isDurabilityModeEnabled（murder + config 开）时对带
+     * MAX_DAMAGE 标记的刀消耗——演员道具刀由自己管理，必须 gate 于 !isDurabilityModeEnabled
+     * 防双倍消耗（murder+config 开时基座已消耗，这里跳过）。返回 true 放行击杀。
      */
     @Override
     public boolean onUseKnifeHit(Player player, Player target) {
-        if (player.getMainHandItem().is(ActorItems.ACTOR_KNIFE)) {
-            player.getCooldowns().addCooldown(ActorItems.ACTOR_KNIFE,
-                    GameConstants.ITEM_COOLDOWNS.getOrDefault(ActorItems.ACTOR_KNIFE, 600)); // 30s=原版默认，重载配置后兜底
+        ItemStack hand = player.getMainHandItem();
+        if (ActorItems.isActorKnife(hand)
+                && !KillerKnifeDurability.isDurabilityModeEnabled(player.level())) {
+            KillerKnifeDurability.consumeOne(hand, (ServerPlayer) player);
         }
         return true;
     }
@@ -107,18 +110,16 @@ public class ActorRole extends CustomWinnerRole {
 
     @Override
     public List<ShopEntry> getShopEntries() {
-        // 观众是杀手/杀手方中立 → 演员商店是精简杀手商店（仅开锁器 + 匕首，可重复购买）
+        // 观众是杀手/杀手方中立 → 演员商店是精简杀手商店（仅开锁器 + 道具刀，可重复购买）
         if (ActorHandler.isKillerSideAudience()) {
             List<ShopEntry> entries = new ArrayList<>();
 
-            // 开锁器：打开门锁（100金币，可重复购买）
-            entries.add(new ShopEntry(TMMItems.LOCKPICK.getDefaultInstance(), 100, ShopEntry.Type.TOOL));
+            // 开锁器：打开门锁（150金币，可重复购买）
+            entries.add(new ShopEntry(TMMItems.LOCKPICK.getDefaultInstance(), 150, ShopEntry.Type.TOOL));
 
-            // 道具刀：近战击杀（225金币，可重复购买）——旧版匕首：无限耐久可一直用
-            //（2.2.6 起不卖杀手商店新版 3 次耐久刀；09-01 由 175 上调到 225），显示名「道具刀」
-            ItemStack knife = TMMItems.KNIFE.getDefaultInstance();
-            knife.set(DataComponents.CUSTOM_NAME, Component.literal("道具刀"));
-            entries.add(new ShopEntry(knife, 225, ShopEntry.Type.WEAPON));
+            // 道具刀：近战击杀（175金币）——新版残月刀机制：3 点耐久、无法左键击退、
+            // 耗尽不消失可再购买恢复（09-01 由 225 下调到 175 并改造机制），显示名「道具刀」
+            entries.add(new ActorKnifeShopEntry(175));
 
             return entries;
         }
@@ -133,12 +134,13 @@ public class ActorRole extends CustomWinnerRole {
             }
         });
 
-        // 玩具枪：道具枪，开枪有演出效果但不击杀（325金币；09-01 由 275 上调）
+        // 玩具枪：道具枪，开枪有演出效果但不击杀（175金币；09-01 由 325 下调），
+        // 击中观众有 50% 概率玩具枪掉落（ActorRevolverDropMixin 实现，介绍见 lang desc）
         ItemStack revolver = ActorItems.ACTOR_REVOLVER.getDefaultInstance();
         revolver.set(DataComponents.CUSTOM_NAME, Component.translatable("item.western_cowboy.actor_revolver"));
         revolver.set(DataComponents.LORE, new ItemLore(List.of(
                 Component.translatable("item.western_cowboy.actor_revolver.desc").withStyle(ChatFormatting.GRAY))));
-        entries.add(new ShopEntry(revolver, 325, ShopEntry.Type.WEAPON) {
+        entries.add(new ShopEntry(revolver, 175, ShopEntry.Type.WEAPON) {
             @Override
             public boolean canBuy(@NotNull Player player) {
                 return super.canBuy(player) && !SREItemUtils.hasItem(player, ActorItems.ACTOR_REVOLVER);

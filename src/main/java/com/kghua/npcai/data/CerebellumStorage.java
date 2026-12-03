@@ -7,6 +7,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -30,6 +31,8 @@ public class CerebellumStorage {
     private static final Map<UUID, Integer> CURRENT_REQUIRED = new HashMap<>();
     /** 递进模式：玩家连续未小脑的回合数（UUID → 连续干净局数） */
     private static final Map<UUID, Integer> CLEAN_ROUNDS = new HashMap<>();
+    /** 被脑榜每日重置日期（yyyy-MM-dd，null=从未重置）：跨天后惰性清空被脑次数 */
+    private static String lastBeResetDate = null;
     private static boolean loaded = false;
 
     public static CerebellumSettings getSettings() {
@@ -134,6 +137,21 @@ public class CerebellumStorage {
         return new HashMap<>(BE_CEREBELLUMED_COUNTS);
     }
 
+    /**
+     * 被脑榜每日清空（09-01）：惰性检查，跨天（或首次加载）时清空被脑次数与名字。
+     * 返回本次是否发生了重置，调用方（DeathEventHandler/NpcAiMod）在 true 时顺带清空被脑榜计分板。
+     */
+    public static boolean ensureBeDailyReset() {
+        ensureLoaded();
+        String today = LocalDate.now().toString();
+        if (today.equals(lastBeResetDate)) return false;
+        BE_CEREBELLUMED_COUNTS.clear();
+        BE_CEREBELLUMED_NAMES.clear();
+        lastBeResetDate = today;
+        save();
+        return true;
+    }
+
     /** 递进模式：玩家当前所需小脑次数（缺省=设置最大值 requiredDeaths） */
     public static int getCurrentRequired(UUID player, int maxRequired) {
         ensureLoaded();
@@ -212,6 +230,7 @@ public class CerebellumStorage {
                 cleanRounds.addProperty(e.getKey().toString(), e.getValue());
             }
             root.add("cleanRounds", cleanRounds);
+            root.addProperty("lastBeResetDate", lastBeResetDate);
             Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(root));
         } catch (IOException e) {
             NpcAiMod.LOGGER.error("Failed to save cerebellum settings", e);
@@ -266,6 +285,9 @@ public class CerebellumStorage {
                     for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("cleanRounds").entrySet()) {
                         CLEAN_ROUNDS.put(UUID.fromString(e.getKey()), e.getValue().getAsInt());
                     }
+                }
+                if (root.has("lastBeResetDate") && !root.get("lastBeResetDate").isJsonNull()) {
+                    lastBeResetDate = root.get("lastBeResetDate").getAsString();
                 }
             }
         } catch (Exception e) {

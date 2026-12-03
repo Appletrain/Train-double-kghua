@@ -5,12 +5,16 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kghua.npcai.NpcAiMod;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.PlayerChatMessage;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -25,6 +29,11 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class WebBridge {
     private static MinecraftServer server;
+
+    /** 3.2.4：供同包 OfflineUuid 做在线玩家大小写无关解析（服务器未就绪/已停时为 null）。 */
+    static MinecraftServer serverOrNull() {
+        return server;
+    }
     private static WebSocketClient client;
     private static ScheduledExecutorService reconnectPool;
     private static volatile boolean connected = false;
@@ -32,6 +41,18 @@ public final class WebBridge {
     private static final AtomicLong reconnectDelayMs = new AtomicLong(0);
     private static final long BACKOFF_MIN_MS = 2_000;
     private static final long BACKOFF_MAX_MS = 60_000;
+    /**
+     * 本 JVM 进程的启动标识（进程级一次性 UUID，类加载时生成，**每次重连都不变**）。
+     * 随 hello 上报给网站：网站对「成交后崩溃/超时」的重放做安全阀——mod 一重启 boot 就换，
+     * 网站据此丢弃上一进程的旧单，绝不拿旧单二次执行。
+     */
+    private static final String BOOT_ID = UUID.randomUUID().toString();
+    /**
+     * 重连就绪（hello_ok）回调集合：断线期间积压事件在连接恢复后补发。
+     * 多个上报方各自注册（KRewardReporter game.end / MailBridge 邮箱K币 mail.reward；
+     * 09-09 单槽 Runnable 改多槽，避免后注册者覆盖先注册者的补发钩子）。
+     */
+    private static final List<Runnable> ON_READY_HOOKS = new CopyOnWriteArrayList<>();
 
     private WebBridge() {}
 
@@ -96,6 +117,32 @@ public final class WebBridge {
         }
     }
 
+    /** 可靠发送（09-09）：已连接 → 发送并返回 true；未连接 → 返回 false，调用方自行缓冲等重连补发 */
+    public static boolean sendReliable(JsonObject obj) {
+        WebSocketClient c = client;
+        if (c != null && connected) {
+            c.send(obj.toString());
+            return true;
+        }
+        return false;
+    }
+
+    /** 注册「连接就绪」回调（hello_ok 后触发；每次重连成功都会触发；多个上报方可并存） */
+    public static void addOnReady(Runnable hook) {
+        if (hook != null) ON_READY_HOOKS.add(hook);
+    }
+
+    /** 本 mod 版本（fabric.mod.json 的 version，构建时注自 gradle.properties）；异常/取不到回空串 */
+    private static String modVersion() {
+        try {
+            return FabricLoader.getInstance().getModContainer("western_cowboy")
+                .map(c -> c.getMetadata().getVersion().getFriendlyString())
+                .orElse("");
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     // ---- 连接管理（reconnectPool 线程） ----
 
     private static void scheduleConnect(long delayMs) {
@@ -115,6 +162,30 @@ public final class WebBridge {
                         hello.addProperty("type", "hello");
                         hello.addProperty("role", "mod");
                         hello.addProperty("token", WebConfig.token());
+                        // 进程级启动标识：重连不变、重启必换（网站用它给成交后的重放做安全阀）
+                        hello.addProperty("boot", BOOT_ID);
+                        // 3.2.4：能力清单 + 版本。网站按 caps 门控新 UI（无 trade.quantity → 数量锁 1、
+                        // 无 player.resolve → 绑定校验跳过）；数组只 advertise 本 jar 真实实现的命令。
+                        JsonArray caps = new JsonArray();
+                        caps.add("trade.quantity");
+                        caps.add("player.resolve");
+                        caps.add("player.diag");
+                        // 3.2.5：战绩采集上线（game.match 事件 + game.matchAck 回执）
+                        caps.add("game.match");
+                        // 3.2.5：皮肤赠送（视频直播板块「送礼」——无此能力时网站皮肤礼物按不可用置灰）
+                        caps.add("skin.gift");
+                        // 3.4.53：主播专属周边皮肤自动发放（网站「主播好感度」6 级 + 粉丝团达标时调用；
+                        // 无此能力时网站把发放标成 unsupported，10 分钟退避后自动重试——升到本版即自动补发）
+                        caps.add("skin.grant");
+                        // 3.4.63：主播专属皮肤「付费购买」——扣 1314 绿苹果 + 解锁（网站据此放出购买按钮；
+                        // 无此能力时网站把购买入口显示成「游戏服务器更新后可购买」）
+                        caps.add("skin.purchase");
+                        // 3.4.99：皮肤官方回收（网站交易「官方回收」——无此能力时面板显示「服务器更新后可回收」）
+                        caps.add("skin.burn");
+                        // 3.2.6：对局开始上行（网站娱乐区预测据此置锁=本轮下注截止）
+                        caps.add("game.start");
+                        hello.add("caps", caps);
+                        hello.addProperty("version", modVersion());
                         JsonObject s = new JsonObject();
                         s.addProperty("server_id", WebConfig.serverId());
                         s.addProperty("name", WebConfig.serverName());
@@ -168,6 +239,13 @@ public final class WebBridge {
                     reconnectDelayMs.set(BACKOFF_MIN_MS);
                     NpcAiMod.LOGGER.info("[webbridge] 已连接网站后端");
                     sendHeartbeat();
+                    for (Runnable hook : ON_READY_HOOKS) { // 断线积压事件补发（KRewardReporter/MailBridge）
+                        try {
+                            hook.run();
+                        } catch (Exception e) {
+                            NpcAiMod.LOGGER.warn("[webbridge] onReady 回调异常：{}", e.toString());
+                        }
+                    }
                 }
                 case "req" -> CommandDispatcher.dispatch(server, msg);
                 case "error" -> NpcAiMod.LOGGER.warn("[webbridge] 后端错误：{}", text);

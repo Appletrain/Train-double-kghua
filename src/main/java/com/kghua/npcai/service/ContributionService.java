@@ -4,14 +4,11 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.kghua.npcai.NpcAiMod;
 import com.kghua.npcai.data.Contribution;
-import com.kghua.npcai.data.ContributionRewardStorage;
-import com.kghua.npcai.data.ContributionRewardSettings;
 import com.kghua.npcai.data.ContributionStorage;
 import com.kghua.npcai.data.NpcAdminStorage;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import com.kghua.npcai.webbridge.WebException;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -20,15 +17,16 @@ import java.util.UUID;
 
 /**
  * 投稿服务（网站 contrib.* 与游戏内投稿互通）：
- * - 浏览：仅已审核 + 当期（与游戏内浏览口径一致，奖励期归属=审核通过当期）
+ * - 浏览：仅已发布 + 当期（10-08 免审改版：提交即发布，approved 字段语义=已发布）
  * - 提交/点赞：校验规则与 SubmitContributionPacket / LikeContributionPacket 完全一致
- * - 审核：复刻 ApproveContributionPacket（通过=发奖励邮件+改期数，驳回=删除+驳回邮件）
+ * - 审核路径保留（兼容 ApproveContributionPacket）：10-08 起不再产生任何奖励，
+ *   仅改归属期/驳回删除；奖励=每期各分区点赞前三名固定 K币（NpcAiMod.settleContributionPeriod 结算）
  */
 public final class ContributionService {
 
     private ContributionService() {}
 
-    /** 浏览：仅已审核 + 当期 + 点赞状态（与 sendContributionsTo 的口径一致，前端过滤） */
+    /** 浏览：仅已发布 + 当期 + 点赞状态（与 sendContributionsTo 的口径一致，前端过滤） */
     public static JsonObject list(MinecraftServer server, String gameId) {
         UUID uuid = OfflineUuid.of(gameId);
         List<Contribution> all = ContributionStorage.loadAll();
@@ -55,7 +53,7 @@ public final class ContributionService {
         return r;
     }
 
-    /** 我的投稿：该玩家全部投稿（含未审核/历史期），管理端可看全部 */
+    /** 我的投稿：该玩家全部投稿（含未发布/历史期），管理端可看全部 */
     public static JsonObject mine(MinecraftServer server, String gameId) {
         UUID uuid = OfflineUuid.of(gameId);
         JsonArray arr = new JsonArray();
@@ -103,6 +101,7 @@ public final class ContributionService {
         c.setAuthorId(uuid);
         c.setCreatedAt(System.currentTimeMillis());
         c.setPeriod(Contribution.getCurrentPeriod());
+        c.setApproved(true); // 10-08 免审改版：提交即发布，无需审核
         ContributionStorage.save(c);
 
         JsonObject r = new JsonObject();
@@ -131,7 +130,7 @@ public final class ContributionService {
         return r;
     }
 
-    /** 管理端审核（复刻 ApproveContributionPacket：奖励邮件/改期数/驳回删除） */
+    /** 管理端审核（路径保留；10-08 免审改版后不再发放奖励，仅改状态/归属期/驳回删除） */
     public static JsonObject approve(MinecraftServer server, String adminName, UUID contributionId, boolean approved)
         throws WebException {
         if (!NpcAdminStorage.isAdmin(OfflineUuid.of(adminName))) {
@@ -149,22 +148,7 @@ public final class ContributionService {
             c.setApproved(true);
             c.setPeriod(Contribution.getCurrentPeriod()); // 作品归属期数 = 审核通过当期
             ContributionStorage.save(c);
-            ContributionRewardSettings settings = ContributionRewardStorage.getSettings();
-            String rewardSummary = NpcAiMod.buildRewardSummary(settings.getPerSubmitCards(),
-                settings.getPerSubmitLottery());
-            NpcAiMod.sendRewardMail(server, c.getAuthorName(), "投稿奖励！",
-                "恭喜您的投稿通过审核，请点击下方领取投稿奖励！"
-                    + (rewardSummary.isEmpty() ? "" : "\n奖励：" + rewardSummary));
-            if (c.getAuthorId() != null) {
-                ServerPlayer author = server.getPlayerList().getPlayer(c.getAuthorId());
-                if (author != null) {
-                    NpcAiMod.grantReward(author, settings.getPerSubmitCards(), settings.getPerSubmitLottery());
-                } else {
-                    // 离线：奖励计入待领，上线时补发
-                    ContributionRewardStorage.addPending(c.getAuthorId(),
-                        settings.getPerSubmitCards(), settings.getPerSubmitLottery());
-                }
-            }
+            // 10-08 免审改版：审核路径不再发放任何奖励（奖励=每期各分区点赞前三名固定 K币，期未统一结算发邮件）
         } else {
             // 驳回：删除作品 + 发送驳回邮件（无奖励）
             NpcAiMod.sendRewardMail(server, c.getAuthorName(), "投稿驳回！",
@@ -177,7 +161,7 @@ public final class ContributionService {
         return r;
     }
 
-    /** 管理端待审核列表（全部未审核，新→旧） */
+    /** 管理端未发布列表（兼容保留：网站已不再调用，新→旧） */
     public static JsonObject pending(MinecraftServer server, String gameId) throws WebException {
         if (!NpcAdminStorage.isAdmin(OfflineUuid.of(gameId))) {
             throw new WebException("E_PERMISSION", "无权限");
@@ -212,7 +196,48 @@ public final class ContributionService {
         return r;
     }
 
-    /** 管理端往期投稿（已审核，新→旧；period 可选过滤），附已使用期数列表（降序） */
+    /**
+     * 公开：往期回顾（11-11 用户需求 2）——每个<b>已结束</b>期数的每个分区（角色 / 修饰符）
+     * 点赞前三名。排名口径与 {@code NpcAiMod.settleContributionPeriod} 完全一致
+     * （点赞降序、同赞投稿更早者在前），所以展示的名次就是当时结算发奖的名次。
+     *
+     * <p>只读、无权限；不含当期（当期在「浏览」里）。历史期的点赞已被
+     * {@link ContributionStorage#toggleLike} 锁死（只能给当前期点赞），名次不会漂移。
+     *
+     * <p>网站「往期回顾」的点赞是<b>网站自己的表</b>，与这里返回的 {@code likes}
+     * （当期获胜点赞）无关；本命令只负责给名次，不改任何数据。
+     */
+    public static JsonObject archive(MinecraftServer server) {
+        int current = Contribution.getCurrentPeriod();
+        List<Contribution> all = new ArrayList<>(ContributionStorage.loadAll());
+        JsonArray entries = new JsonArray();
+        for (String type : Contribution.TYPES) {
+            java.util.Map<Integer, List<Contribution>> byPeriod =
+                new java.util.TreeMap<>(java.util.Comparator.reverseOrder());
+            for (Contribution c : all) {
+                if (!c.isApproved()) continue;
+                if (c.getPeriod() >= current) continue;      // 只回顾已结束的期
+                if (!type.equals(c.getType())) continue;
+                byPeriod.computeIfAbsent(c.getPeriod(), k -> new ArrayList<>()).add(c);
+            }
+            for (java.util.Map.Entry<Integer, List<Contribution>> e : byPeriod.entrySet()) {
+                List<Contribution> list = e.getValue();
+                list.sort(java.util.Comparator.comparingInt(Contribution::getLikes).reversed()
+                    .thenComparingLong(Contribution::getCreatedAt));
+                for (int i = 0; i < 3 && i < list.size(); i++) {
+                    JsonObject o = contributionJson(list.get(i));
+                    o.addProperty("rank", i + 1);
+                    entries.add(o);
+                }
+            }
+        }
+        JsonObject r = new JsonObject();
+        r.addProperty("currentPeriod", current);
+        r.add("entries", entries);
+        return r;
+    }
+
+    /** 管理端往期投稿（已发布，新→旧；period 可选过滤），附已使用期数列表（降序） */
     public static JsonObject history(MinecraftServer server, String gameId, Integer period) throws WebException {
         if (!NpcAdminStorage.isAdmin(OfflineUuid.of(gameId))) {
             throw new WebException("E_PERMISSION", "无权限");

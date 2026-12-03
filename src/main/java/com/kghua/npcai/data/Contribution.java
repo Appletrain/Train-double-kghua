@@ -28,7 +28,7 @@ public class Contribution {
     private long createdAt;
     private int likes = 0;
     private int period = 1;
-    /** 是否已审核通过（管理端审核；false=待审核） */
+    /** 是否已发布（10-08 免审改版：提交即 true；旧数据 false=未发布） */
     private boolean approved = false;
 
     // 第一期起始日：2026-08-03（周一），一期=14天（周一到第二周周天）

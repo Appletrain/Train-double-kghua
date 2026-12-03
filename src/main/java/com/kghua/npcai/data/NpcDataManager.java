@@ -104,6 +104,25 @@ public class NpcDataManager {
         return null;
     }
 
+    /**
+     * 模型 NPC 体系（S3）的主数据：<b>所有模型 NPC 共用同一份数据</b>（用户口径），
+     * 也即所有面板（管理端/用户端）读写的那一份。
+     *
+     * <p>取数顺序：磁盘全量加载 → {@link #findAnyNpcUuid}（优先单例 UUID(0,1)，兼容旧数据）
+     * → 都没有则<b>惰性创建</b>单例并立即落盘（管理员放下第一个模型 NPC 时即有可用数据，
+     * 不需要任何创建指令）。旧 NPC 数据永不删除：一旦存在就继续沿用第一份。
+     */
+    public static NpcData mainNpcData() {
+        loadAll();
+        UUID u = findAnyNpcUuid();
+        if (u == null) {
+            u = SINGLETON_NPC_UUID;
+            NpcData fresh = get(u);
+            save(fresh);   // 立即落盘：崩溃也不能让刚放置的模型 NPC 丢数据
+        }
+        return get(u);
+    }
+
     public static void delete(UUID npcUuid) {
         NpcData data = CACHE.remove(npcUuid);
         Path file = DATA_DIR.resolve(npcUuid.toString() + ".nbt");
@@ -115,5 +134,19 @@ public class NpcDataManager {
             save(data);
             NpcAiMod.LOGGER.info("Soft-deleted NPC data (kept on disk): {}", npcUuid);
         }
+    }
+
+    /**
+     * 新创建 NPC 时重置位置数据（09-10 用户需求，根治「创建就被拉走/卡没」）：
+     * 坐标 + 活动范围中心都重置为新创建坐标 —— 第一个 NPC 复用单例 UUID，
+     * 旧存档残留的漫游中心（RoamX/Y/Z）会把新 NPC 一路拉向旧位置甚至拉没。
+     * 只重置位置相关字段；皮肤/名称/装备/跟随模式/传送点/半径等一律保留。
+     * 立即落盘：saveAll 每 5 分钟才跑一次，创建后若崩溃不能让旧数据复活。
+     */
+    public static void resetPositionOnCreate(UUID uuid, double x, double y, double z) {
+        NpcData data = get(uuid);
+        data.setPos(x, y, z);
+        data.setRoamCenter(x, y, z);
+        save(data);
     }
 }

@@ -2,8 +2,8 @@
   "required": true,
   "package": "com.cowboymod.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["FoolMeetingBlocker", "RefugeeSaveMixin", "DuelGunPayloadMixin", "DuelKnifePayloadMixin"],
+  "mixins": ["FoolMeetingBlocker", "RefugeeSaveMixin", "DuelGunPayloadMixin", "DuelKnifePayloadMixin", "ActorRevolverDropMixin", "ActorKnifeLeftClickMixin", "WardenSpeedMixin", "modifier.ThiefStorageMixin", "modifier.BanditStorageMixin", "modifier.PassbookStorageMixin"],
   "overwrites": { "requireAnnotations": true },
-  "client": ["CowboyScreenMixin"],
+  "client": ["CowboyScreenMixin", "KcardItemRendererMixin", "client.WardenInvisibleMixin", "client.WardenGlowMixin", "client.VeilOverlayMixin", "client.ScreenVeilMixin", "client.WardenShriekerRenderMixin", "client.WardenPlayerRenderMixin", "client.WardenCameraMixin", "client.WardenArmAnimMixin", "client.WardenArmPoseMixin", "client.ItemInHandLayerMixin", "client.ItemInHandRendererMixin", "client.WardenShopCooldownMixin", "client.WardenItemCooldownTrackerMixin", "client.YuebingThrownItemMixin", "client.YuebingArmMixin","client.YiyiKnifeArmMixin", "client.YiyiKnifeHandsMixin", "client.YiyiFirstPersonBodyMixin", "client.KgRevolverArmMixin", "client.KgSwordArmMixin", "client.KgRevolverSoundMixin", "client.KgRevolverMuzzlePacketMixin", "client.KgRevolverHandParticleMixin", "client.YiyiBladeArmMixin", "client.YiyiHolyBladeArmMixin", "client.YiyiBladeActionButtonMixin", "client.ScreenWidgetInvoker", "client.HudStoreRendererMaskMixin", "client.StoreRendererMaskMixin", "client.VendingMachineMoneyMaskMixin", "client.SansRendererOblivionMixin", "client.GiantPlayerModelMixin"],
   "injectors": { "defaultRequire": 1 }
 }

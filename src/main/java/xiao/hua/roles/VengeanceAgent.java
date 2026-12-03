@@ -46,6 +46,8 @@ import org.jetbrains.annotations.NotNull;
 
 import org.jetbrains.annotations.Nullable;
 
+import xiao.hua.Huarolemods;
+
 import xiao.hua.init.HuaItems;
 
 
@@ -268,9 +270,13 @@ public class VengeanceAgent extends NormalRole {
 
             if (targets.isEmpty()) return;
 
-            Collections.shuffle(targets);
+            // 复制后再洗：getContractTargets() 返回内部 List，就地 shuffle 会打乱契约顺序却不 sync()，存档与内存会分叉
 
-            target = targets.get(0);
+            List<UUID> shuffled = new ArrayList<>(targets);
+
+            Collections.shuffle(shuffled);
+
+            target = shuffled.get(0);
 
             component.setCurrentLensTarget(target);
 
@@ -649,9 +655,13 @@ public class VengeanceAgent extends NormalRole {
 
                     if (!targets.isEmpty()) {
 
-                        Collections.shuffle(targets);
+                        // 复制后再洗（同 checkLens 的理由：内部 List 就地洗牌不 sync()，会与存档分叉）
 
-                        component.setCurrentLensTarget(targets.get(0));
+                        List<UUID> shuffled = new ArrayList<>(targets);
+
+                        Collections.shuffle(shuffled);
+
+                        component.setCurrentLensTarget(shuffled.get(0));
 
                     }
 
@@ -761,7 +771,7 @@ public class VengeanceAgent extends NormalRole {
 
                     SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(serverPlayer.level());
 
-                    List<net.minecraft.server.level.ServerPlayer> innocentPlayers = new ArrayList<>();
+                    List<net.minecraft.server.level.ServerPlayer> candidates = new ArrayList<>();
 
                     for (net.minecraft.server.level.ServerPlayer onlinePlayer : serverPlayer.server.getPlayerList().getPlayers()) {
 
@@ -769,21 +779,41 @@ public class VengeanceAgent extends NormalRole {
 
                             SRERole role = gameWorld.getRole(onlinePlayer);
 
-                            if (role != null && role.isInnocent())
+                            // 目标只能是「除杀手阵营与杀手中立阵营以外」的玩家：
 
-                                innocentPlayers.add(onlinePlayer);
+                            // gameWorld.isKillerTeamRole = canUseKiller() || isNeutralForKiller()，取反 = 选民 + 非杀手中立（含独赢中立）
+
+                            // 旧写法 role.isInnocent() 会漏掉所有中立（SRE 4.3.0 起 isInnocent 只对平民成立）
+
+                            if (role != null && !gameWorld.isKillerTeamRole(role))
+
+                                candidates.add(onlinePlayer);
 
                         }
 
                     }
 
-                    Collections.shuffle(innocentPlayers);
+                    // 空池必须短路：原 Math.max(1, …) 在池为空时 get(0) 抛 IndexOutOfBounds，
 
-                    int count = Math.max(1, Math.min(2, innocentPlayers.size()));
+                    // 而且是炸在 SRE 商店 onBuy 回调里——玩家只看到「买完没反应」，日志里一条堆栈
+
+                    if (candidates.isEmpty()) {
+
+                        Huarolemods.LOGGER.warn("[连环杀手] {} 购买契约时无可选目标（在场 {} 人，其余均为杀手阵营/杀手中立/观众/已阵亡）",
+
+                                serverPlayer.getName().getString(), serverPlayer.server.getPlayerList().getPlayers().size());
+
+                        return false;
+
+                    }
+
+                    Collections.shuffle(candidates);
+
+                    int count = Math.min(2, candidates.size());
 
                     for (int i = 0; i < count; i++)
 
-                        component.addContractTarget(innocentPlayers.get(i).getUUID());
+                        component.addContractTarget(candidates.get(i).getUUID());
 
                     if (!component.getContractTargets().isEmpty())
 

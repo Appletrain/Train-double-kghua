@@ -3,14 +3,13 @@ package com.kghua.npcai.client;
 import com.kghua.npcai.NpcAiMod;
 import com.kghua.npcai.client.config.NpcAiClientConfig;
 import com.kghua.npcai.client.renderer.CerebellumBoardRenderer;
+import com.kghua.npcai.client.renderer.KcardCabinetRenderer;
 import com.kghua.npcai.client.screen.*;
 import com.kghua.npcai.data.Questionnaire;
 import com.kghua.npcai.data.MailRecord;
-import com.kghua.npcai.data.NpcData;
 import com.kghua.npcai.network.*;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 
 public class NpcAiClient implements ClientModInitializer {
     // 地图组成员按键：默认X键，打开传送点分类弹窗
@@ -23,8 +22,13 @@ public class NpcAiClient implements ClientModInitializer {
     public void onInitializeClient() {
         NpcAiMod.LOGGER.info("NPC AI client initializing...");
 
-        EntityRendererRegistry.register(NpcAiMod.CUSTOMER_SERVICE_NPC, CustomerServiceNpcRenderer::new);
+        // S3：旧 NPC 实体渲染器随实体体系退役；模型 NPC 用 BER（下方注册）
         net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(NpcAiMod.CEREBELLUM_BOARD_BE, CerebellumBoardRenderer::new);
+        // K卡展示柜（M5.5）：烘焙四边形柜体渲染 + 模型伸出格子的部分补命中（右键开 K 卡面板）
+        net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(NpcAiMod.KCARD_DISPLAY_CABINET_BE, KcardCabinetRenderer::new);
+        // 模型 NPC（S3）：烘焙四边形动画人物渲染（玩手机摸鱼.bbmodel → npc_model.txt）
+        net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(NpcAiMod.NPC_MODEL_BE,
+            com.kghua.npcai.client.renderer.NpcModelRenderer::new);
 
         ClientPlayNetworking.registerGlobalReceiver(OpenNpcChatPacket.TYPE, (payload, context) -> {
             context.client().execute(() -> {
@@ -40,24 +44,8 @@ public class NpcAiClient implements ClientModInitializer {
             context.client().execute(() -> {
                 NpcAdminScreen screen = new NpcAdminScreen(payload.entityId());
                 screen.setData(payload.displayName(), payload.skinName(), payload.teleportPoints());
-                screen.setCoords(payload.x(), payload.y(), payload.z());
-                NpcData.FollowMode mode;
-                try {
-                    mode = NpcData.FollowMode.values()[payload.followMode()];
-                } catch (Exception e) {
-                    mode = NpcData.FollowMode.FIXED;
-                }
-                screen.setFollowMode(mode);
-                NpcData.ViewMode viewMode;
-                try {
-                    viewMode = NpcData.ViewMode.values()[payload.viewMode()];
-                } catch (Exception e) {
-                    viewMode = NpcData.ViewMode.RANDOM;
-                }
-                screen.setViewMode(viewMode);
-                screen.setScale(payload.scale());
-                screen.setHeldItem(payload.heldItem());
-                screen.setRoam(payload.roamX(), payload.roamY(), payload.roamZ(), payload.roamRadius());
+                // S3：设置页签（名称/皮肤/坐标/跟随/视角/缩放/活动范围）已随旧实体体系退役，
+                // OpenNpcAdminPacket 保留这些字段但不再消费（协议字段后续可随大版本清理）。
                 context.client().setScreen(screen);
             });
         });
@@ -131,6 +119,15 @@ public class NpcAiClient implements ClientModInitializer {
                 ClientCache.setCompensationSettings(payload.settings());
                 if (context.client().screen instanceof NpcAdminScreen screen) {
                     screen.setCompensationSettings(payload.settings());
+                }
+            });
+        });
+
+        // 测试设置（3.4.29）：测试角色列表
+        ClientPlayNetworking.registerGlobalReceiver(com.kghua.npcai.network.SyncTestRolesPacket.TYPE, (payload, context) -> {
+            context.client().execute(() -> {
+                if (context.client().screen instanceof NpcAdminScreen screen) {
+                    screen.setTestRoles(payload.entries());
                 }
             });
         });
@@ -242,13 +239,8 @@ public class NpcAiClient implements ClientModInitializer {
                     }
                     return;
                 }
-                if (payload.npcEntityId() < 0) {
-                    if (context.client().player != null) {
-                        context.client().player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
-                            "§c服务器还没有配置NPC，请先在管理界面添加NPC"));
-                    }
-                    return;
-                }
+                // S3：不再要求存在 NPC（npcEntityId/npcName 已废弃传 0/空串）——
+                // 传送点本就是全局存储、所有模型 NPC 共享互通
                 context.client().setScreen(new com.kghua.npcai.client.screen.TeleportCategoryScreen(
                     payload.npcEntityId(), payload.npcName()));
             });
@@ -260,6 +252,34 @@ public class NpcAiClient implements ClientModInitializer {
                 if (context.client().screen instanceof com.kghua.npcai.client.screen.TitleScreen ts) {
                     ts.applySync(payload);
                 }
+            });
+        });
+
+        // 网站方块右键（09-09 需求 4）：弹「是否前往列车小网站」确认屏（仿聊天链接确认交互），
+        // 确认 → 调起系统浏览器打开列车小网站；取消/esc 关闭。
+        // 09-14：确认屏抽到 WebsiteLink，与客户端补命中（WebsiteBlockClickHandler，模型伸出格子那部分）共用。
+        ClientPlayNetworking.registerGlobalReceiver(OpenWebsiteConfirmPacket.TYPE, (payload, context) -> {
+            context.client().execute(() -> WebsiteLink.openConfirmScreen(context.client()));
+        });
+
+        // 网站方块「点模型任意处都能跳转」（09-14）：模型 1:1 真实比例伸出 1×1 格子，
+        // 原版射线打不到方块时由客户端补命中（仅准星 MISS 且右键按下瞬间判定）。
+        WebsiteBlockClickHandler.register();
+
+        // K卡展示柜补命中（M5.5）：准星 MISS 或柜子求交更近时接管右键 → C2S open
+        //（服务端 KcardSummonService.openPanel；命中柜子本体则让路给原版 useWithoutItem 路径）。
+        KcardCabinetClickHandler.register();
+
+        // 模型 NPC 补命中（S3）：动画四肢/手机伸出选中盒的部分右键没反应 → 用同一套动画求值
+        // 做射线求交，命中发 NpcInteractC2S（服务端 NpcPanelService.dispatch 与基部命中同一入口）。
+        NpcModelClickHandler.register();
+
+        // 快捷竞猜面板（09-09 需求 5）：网站 predict.panel → 服务端转发 OpenGuessingPanelPacket →
+        // 目标玩家弹半透明面板（10s 倒计时/esc 退出/三选项），点选项后由面板自行发 C2S 下注
+        ClientPlayNetworking.registerGlobalReceiver(com.kghua.npcai.network.OpenGuessingPanelPacket.TYPE, (payload, context) -> {
+            context.client().execute(() -> {
+                context.client().setScreen(new com.kghua.npcai.client.screen.GuessingPanelScreen(
+                    payload.amount(), payload.balance(), payload.expireMs()));
             });
         });
 

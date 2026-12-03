@@ -2,9 +2,9 @@ package com.kghua.npcai.service;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.habitrain.lottery.api.player.HabiLotteryApi;
 import com.habitrain.lottery.mail.LocalMailboxStore;
 import com.habitrain.lottery.mail.LocalMailboxStore.MailJson;
-import com.habitrain.lottery.storage.WorldLotteryPaths;
 import com.kghua.npcai.NpcAiMod;
 import com.kghua.npcai.data.MailBindingStorage;
 import com.kghua.npcai.data.MailRecord;
@@ -28,6 +28,12 @@ import java.util.UUID;
  * - inbox/unreadCount 走 LocalMailboxStore.load（无副作用，绝不走 MailService.list —— 它会把未读置为已读）
  * - claim/claimAll 玩家必须在线（habitrain 领取机制在线执行）
  * - publish 复刻 NpcAiMod.sendMailToPlayers：投递在线目标 + 落 MailRecord 发布记录
+ *
+ * <p>2.6.1（09-17）：投递侧的 habitrain 直连已改走作者 API（见 MailBridge）。
+ * 本类剩下的三处直连是作者文档 §12「有意不暴露」的，不在迁移范围内：
+ * 邮件**读取**（LocalMailboxStore.load，API 只给发信不给读信）、
+ * 邮件**领取**（habitrain MailService.claim/claimAll，我们不代领）、
+ * 就绪判断已换成 HabiLotteryApi.isReady()。
  */
 public final class MailService {
 
@@ -38,7 +44,7 @@ public final class MailService {
         UUID uuid = OfflineUuid.of(gameId);
         JsonArray arr = new JsonArray();
         try {
-            if (WorldLotteryPaths.ready()) {
+            if (HabiLotteryApi.isReady()) {
                 long now = System.currentTimeMillis();
                 List<MailJson> mails = LocalMailboxStore.load(uuid);
                 for (int i = mails.size() - 1; i >= 0; i--) { // 新→旧（文件按投递顺序追加）
@@ -73,7 +79,7 @@ public final class MailService {
             count = MailBridge.getUnreadCount(online);
         } else {
             try {
-                if (WorldLotteryPaths.ready()) {
+                if (HabiLotteryApi.isReady()) {
                     long now = System.currentTimeMillis();
                     for (MailJson m : LocalMailboxStore.load(OfflineUuid.of(gameId))) {
                         if (m.claimed || m.read) continue;
@@ -125,16 +131,20 @@ public final class MailService {
     /**
      * 管理员发布邮件（复刻 sendMailToPlayers）：
      * sendMode 0=全部在线 1=白名单 2=黑名单；奖励在投递时立即发放（MailBridge 同构），
+     * kcoins 为 K币附件（09-09）：投递时上行 mail.reward 由网站账本入账（离线玩家上线补发时同样上报），
      * 发布记录落 MailStorage 供管理端列表展示。
      */
     public static JsonObject publish(MinecraftServer server, String adminName, String title, String content,
-            int[] cards, int lotteryCount, long startAt, long expiresAt, int sendMode, List<String> playerNames)
+            int[] cards, int lotteryCount, int kcoins, long startAt, long expiresAt, int sendMode, List<String> playerNames)
         throws WebException {
         if (sendMode == 3) {
             throw new WebException("E_VALIDATION", "绑定问卷模式不会直接发送邮件");
         }
         if (title == null || title.trim().isEmpty()) {
             throw new WebException("E_VALIDATION", "邮件标题不能为空");
+        }
+        if (kcoins > 100000) {
+            throw new WebException("E_VALIDATION", "K币附件过大（上限 100000/人）");
         }
         long sentAt = System.currentTimeMillis();
 
@@ -164,6 +174,7 @@ public final class MailService {
         record.setContent(content == null ? "" : content);
         record.setCards(cards == null ? new int[4] : cards);
         record.setLotteryCount(Math.max(0, lotteryCount));
+        record.setKcoins(Math.max(0, kcoins));
         record.setSendMode(sendMode);
         record.setPlayerNames(playerNames == null ? new ArrayList<>() : playerNames);
         record.setStartAt(startAt);
@@ -171,8 +182,10 @@ public final class MailService {
         record.setSentAt(sentAt);
 
         for (ServerPlayer target : targets) {
+            // 带 mailId+kcoins：投递成功即上行 mail.reward（mailId 幂等键；离线玩家由
+            // deliverPendingMailToPlayer 在 JOIN 补发时走同一条 8 参路径，同样上报）
             MailBridge.sendMail(target, adminName, title.trim(), content == null ? "" : content,
-                expiresAt, record.getCards(), record.getLotteryCount());
+                expiresAt, record.getCards(), record.getLotteryCount(), record.getId().toString(), record.getKcoins());
             record.addDeliveredPlayer(target.getName().getString());
             count++;
         }

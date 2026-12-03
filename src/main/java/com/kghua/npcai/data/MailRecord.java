@@ -18,6 +18,7 @@ public class MailRecord {
     private String content = "";
     private int[] cards = new int[4]; // 4种身份卡数量（杀手/平民/独赢中立/杀手中立）
     private int lotteryCount = 0;
+    private int kcoins = 0; // K币附件（09-09）：投递到玩家邮箱时经 WebBridge 上行 mail.reward 由网站账本入账
     private int sendMode; // 0=全部, 1=白名单, 2=黑名单
     private List<String> playerNames = new ArrayList<>();
     private long startAt;
@@ -42,6 +43,9 @@ public class MailRecord {
 
     public int getLotteryCount() { return lotteryCount; }
     public void setLotteryCount(int lotteryCount) { this.lotteryCount = Math.max(0, lotteryCount); }
+
+    public int getKcoins() { return kcoins; }
+    public void setKcoins(int kcoins) { this.kcoins = Math.max(0, kcoins); }
 
     public int getSendMode() { return sendMode; }
     public void setSendMode(int sendMode) { this.sendMode = sendMode; }
@@ -93,6 +97,7 @@ public class MailRecord {
         for (int c : cards) cardsJson.add(c);
         obj.add("cards", cardsJson);
         obj.addProperty("lotteryCount", lotteryCount);
+        obj.addProperty("kcoins", kcoins);
         obj.addProperty("sendMode", sendMode);
         JsonArray names = new JsonArray();
         for (String n : playerNames) names.add(n);
@@ -118,6 +123,7 @@ public class MailRecord {
             }
         }
         r.lotteryCount = obj.has("lotteryCount") ? obj.get("lotteryCount").getAsInt() : 0;
+        r.kcoins = obj.has("kcoins") ? Math.max(0, obj.get("kcoins").getAsInt()) : 0; // 旧记录无该字段 → 0
         r.sendMode = obj.has("sendMode") ? obj.get("sendMode").getAsInt() : 0;
         if (obj.has("playerNames")) {
             for (var e : obj.getAsJsonArray("playerNames")) r.playerNames.add(e.getAsString());

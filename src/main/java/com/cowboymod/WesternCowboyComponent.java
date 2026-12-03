@@ -1,6 +1,8 @@
 package com.cowboymod;
 
 import com.cowboymod.entity.CowboyPuppetEntity;
+import com.cowboymod.warden.WardenDarknessService;
+import com.cowboymod.warden.WardenRuntime;
 import io.wifi.starrailexpress.content.entity.PlayerBodyEntity;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -31,6 +33,22 @@ public class WesternCowboyComponent {
     }
     public static List<WesternCowboyComponent> getAllActive() { return new ArrayList<>(STORE.values()); }
     public static void resetAll() { STORE.clear(); SHIELD_MAP.clear(); }
+
+    /**
+     * 该玩家是否正身处一场进行中的决斗（倒计时或战斗中）。
+     *
+     * <p>3.4.46：深暗之域 / 共鸣等全场效果要跳过决斗双方——用户口径「决斗内的两个玩家
+     * 都不会受到黑暗、失明跟深暗之域的效果」。
+     */
+    public static boolean isDuelActive(UUID uuid) {
+        if (uuid == null) return false;
+        for (WesternCowboyComponent comp : getAllActive()) {
+            DuelState state = comp.duelState;
+            if (state != DuelState.COUNTDOWN && state != DuelState.FIGHTING) continue;
+            if (uuid.equals(comp.player.getUUID()) || uuid.equals(comp.duelTargetUuid)) return true;
+        }
+        return false;
+    }
     public static int getShieldLayers(UUID uuid) { return SHIELD_MAP.getOrDefault(uuid, 0); }
     public static boolean consumeShield(UUID uuid) {
         int layers = SHIELD_MAP.getOrDefault(uuid, 0);
@@ -199,11 +217,27 @@ public class WesternCowboyComponent {
         if (t == null || !t.isAlive()) return "error.target";
         if (!(t instanceof ServerPlayer tsp)) return "error.target";
         if (sp.distanceToSqr(t) > DIST*DIST) return "error.too_far";
-        // 疯魔中的玩家不可被拉入决斗
-        if (isPsychoActive(tsp)) return "error.madness";
+        // 疯魔中的玩家不可被拉入决斗。
+        // 3.4.46（用户 2026-10-23）：监守者除外——监守者的「愤怒值」是本地角色机制，
+        // 与 SRE 疯魔无关；此前 ≥600 无敌档会被误判成疯魔，导致牛仔拉不动 650 怒的监守者。
+        if (!WardenRuntime.isWarden(tsp) && isPsychoActive(tsp)) {
+            CowboyMod.LOGGER.info("Duel blocked by psycho: target={} psychoTicks={}",
+                    tsp.getName().getString(), psychoTicks(tsp));
+            return "error.madness";
+        }
         // 布袋鬼开启里世界时不可被拉入决斗（里世界状态下传送进决斗场会直接死亡）
         if (isOtherworldActive(tsp)) return "error.otherworld";
         if (!deductGold(sp)) return "error.not_enough_gold";
+
+        // 3.4.46：决斗双方不受深暗之域影响——开局立即结束黑暗会话（全黑帷幕/黑暗/失明）。
+        // 深暗之域可能正把「全黑」给到其中一人（甚至两人），进入决斗场后必须马上解除，
+        // 否则对决双方会在纯黑里互相看不见，且结束时会残留全黑装备。
+        WardenDarknessService.clearFor(sp);
+        WardenDarknessService.clearFor(tsp);
+        sp.removeEffect(MobEffects.DARKNESS);
+        sp.removeEffect(MobEffects.BLINDNESS);
+        tsp.removeEffect(MobEffects.DARKNESS);
+        tsp.removeEffect(MobEffects.BLINDNESS);
 
         duelCooldownTicks = CD;
         duelTargetUuid = targetUuid;
@@ -306,7 +340,8 @@ public class WesternCowboyComponent {
         if (!isInArena || duelState == DuelState.IDLE) return;
         try {
             // Get integrated server (works in singleplayer)
-            var server = net.minecraft.client.Minecraft.getInstance().getSingleplayerServer();
+            // 服务端安全：本方法只由服务端事件调用（愚者会议/难民），绝不能引用客户端类
+            var server = player.getServer(); // 服务端返回 MinecraftServer；客户端为 null（不会被调用）
             if (server == null) return;
             ServerPlayer sp = server.getPlayerList().getPlayer(player.getUUID());
             ServerPlayer t = duelTargetUuid != null ?
@@ -535,17 +570,26 @@ public class WesternCowboyComponent {
     }
 
     // ===== Helpers =====
-    /** 目标是否处于疯魔（Psycho）状态——疯魔中不可被拉入决斗 */
-    private static boolean isPsychoActive(ServerPlayer sp) {
+    /**
+     * 目标的 SRE 疯魔剩余 tick（-1 = 未疯魔）。
+     *
+     * <p>3.4.46：SRE 自己的活跃判定是 {@code psychoTicks > 0}（默认 -1、结束时 -1），
+     * 这里同步改成 {@code > 0}；旧代码 {@code >= 0} 会把恰好为 0 的一帧也算成疯魔。
+     */
+    private static int psychoTicks(ServerPlayer sp) {
         try {
             Class<?> compCls = Class.forName("io.wifi.starrailexpress.cca.SREPlayerPsychoComponent");
             var key = compCls.getField("KEY").get(null);
             Class<?> ccaKey = Class.forName("org.ladysnake.cca.api.v3.component.ComponentKey");
             var comp = ccaKey.getMethod("get", Object.class).invoke(key, sp);
-            if (comp == null) return false;
-            int ticks = (int) comp.getClass().getMethod("getPsychoTicks").invoke(comp);
-            return ticks >= 0;
-        } catch (Exception e) { return false; }
+            if (comp == null) return -1;
+            return (int) comp.getClass().getMethod("getPsychoTicks").invoke(comp);
+        } catch (Exception e) { return -1; }
+    }
+
+    /** 目标是否处于疯魔（Psycho）状态——疯魔中不可被拉入决斗（监守者除外）。 */
+    private static boolean isPsychoActive(ServerPlayer sp) {
+        return psychoTicks(sp) > 0;
     }
 
     /** 布袋鬼是否开启了里世界（otherworldActive）——里世界中不可被拉入决斗，决斗中开启则取消 */
@@ -686,6 +730,7 @@ public class WesternCowboyComponent {
     }
 
     // ===== Getters =====
+    public UUID getPlayerUuid() { return player.getUUID(); }
     public DuelState getDuelState() { return duelState; }
     public int getCooldownTicks() { return duelCooldownTicks; }
     public int getCountdownTicks() { return countdownTicks; }

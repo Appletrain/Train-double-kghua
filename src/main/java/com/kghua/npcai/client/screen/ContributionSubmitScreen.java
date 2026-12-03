@@ -362,7 +362,7 @@ public class ContributionSubmitScreen extends Screen {
                 type, title, "", description, "",
                 bgBox != null ? bgBox.getValue().trim() : "", ""));
         }
-        sendHint("§a请等待审核通过！奖励会以邮箱形式发送！");
+        sendHint("§a投稿成功，已直接发布！每期各分区点赞前三名可获 50/30/20 K币奖励（邮箱发放）");
         backToParent();
     }
 

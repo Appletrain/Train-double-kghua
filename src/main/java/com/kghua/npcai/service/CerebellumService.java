@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.kghua.npcai.data.CerebellumDetailStore;
 import com.kghua.npcai.data.CerebellumStorage;
+import com.kghua.npcai.webbridge.OfflineUuid;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.scores.ReadOnlyScoreInfo;
@@ -151,7 +152,9 @@ public final class CerebellumService {
                     }
                 }
                 if (uuid == null) {
-                    uuid = UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+                    // 3.2.4：三级解析兜底（在线/索引/离线 MD5）——与全链路口径一致；
+                    // 原为裸名 MD5（nameUUIDFromBytes），既非离线 UUID 规则也查不到真数据
+                    uuid = OfflineUuid.of(name);
                 }
                 result.add(new CerebellumEntry(name, uuid,
                     currentScores.getOrDefault(name, 0),

@@ -24,9 +24,9 @@ import java.util.Locale;
 
 /**
  * 交易订单存储（落盘 npctalltome/pending_trades.json）：
- * - 买家离线购买 → 入队 status=queued（交易中），等买家上线（JOIN）后结算
- * - 买家在线直接成交 → 直接记一条 status=done 历史（TradeService.buy）
- * - 结算成功 → 条目标记 done（已完成）；失败 → 标记 failed + 中文原因（网站红字展示）
+ * - 成交 → 直接记一条 status=done 历史（TradeService.buy，买家离线也当场成交，见 TradeService 类注释）
+ * - 2.6.2 之前遗留的 status=queued 条目 → 买家上线（JOIN）时 flushPlayer 结算（成功后标记 done）
+ * - 结算失败 → 标记 failed + 中文原因（网站红字展示）
  * 网站通过 trade.orders 拉取"我参与"（买家或卖家）的全部记录；历史上限 500 条防膨胀。
  */
 public final class PendingTradeQueue {
@@ -48,6 +48,9 @@ public final class PendingTradeQueue {
         public String status;    // null/"queued" = 交易中；"done" = 已完成；"failed" = 失败
         public String reason;    // 仅 failed 非空（中文原因）；done/queued 为 null
         public long settledAt;   // done/failed 的结算时间戳；queued/旧条目为 0
+        public boolean coinless; // K币模式：不碰 mod 金币（旧条目默认 false=金币交易）
+        public String settleId;  // 3.1.1：网站幂等单号（旧条目/旧文件无此键，反序列化为 null）
+        public int quantity = 1; // 3.2.4：整批成交份数（旧条目/旧文件无此键 → 缺省 1；loadIfNeeded 再归一兜底）
     }
 
     private static final List<PendingEntry> ENTRIES = new ArrayList<>();
@@ -55,25 +58,9 @@ public final class PendingTradeQueue {
 
     private PendingTradeQueue() {}
 
-    /** 买家离线时入队（前置校验已在 TradeService.buy 通过，落盘数据为准） */
-    public static synchronized void enqueueBuy(String buyerGameId, String sellerGameId,
-            String type, String skin, long price) {
-        loadIfNeeded();
-        PendingEntry e = new PendingEntry();
-        e.buyerGameId = buyerGameId;
-        e.sellerGameId = sellerGameId;
-        e.type = type;
-        e.skin = skin;
-        e.price = price;
-        e.ts = System.currentTimeMillis();
-        e.status = "queued";
-        appendEntry(e);
-        NpcAiMod.LOGGER.info("离线交易入队：{} 购买 {} 的 {}:{}", buyerGameId, sellerGameId, type, skin);
-    }
-
-    /** 买家在线直接成交：补一条已完成历史（TradeService.buy 在线路径调用） */
+    /** 成交：补一条已完成历史（TradeService.buy 调用，买家在线/离线都走这里；settleId=网站幂等单号，可空） */
     public static synchronized void recordDone(String buyerGameId, String sellerGameId,
-            String type, String skin, long price) {
+            String type, String skin, long price, String settleId, int quantity) {
         loadIfNeeded();
         PendingEntry e = new PendingEntry();
         e.buyerGameId = buyerGameId;
@@ -81,15 +68,17 @@ public final class PendingTradeQueue {
         e.type = type;
         e.skin = skin;
         e.price = price;
+        e.quantity = quantity < 1 ? 1 : quantity;
         e.ts = System.currentTimeMillis();
         e.status = "done";
         e.settledAt = e.ts;
+        e.settleId = settleId == null || settleId.isBlank() ? null : settleId;
         appendEntry(e);
-        NpcAiMod.LOGGER.info("在线交易完成记录：{} 购买 {} 的 {}:{}", buyerGameId, sellerGameId, type, skin);
+        NpcAiMod.LOGGER.info("在线交易完成记录：{} 购买 {} 的 {}:{} ×{}", buyerGameId, sellerGameId, type, skin, e.quantity);
     }
 
     /**
-     * 玩家上线：结算该玩家队列中的交易中条目（复用 buy 在线路径）。
+     * 玩家上线：结算该玩家队列中的「交易中」条目（仅 2.6.2 之前遗留的 queued；新交易不再入队）。
      * 成功 → 标记 done；失败 → 标记 failed + 中文原因。已结算条目跳过（重入防护）。
      */
     public static synchronized void flushPlayer(ServerPlayer buyer, MinecraftServer server) {
@@ -104,7 +93,8 @@ public final class PendingTradeQueue {
             if (!buyerGameId.equals(e.buyerGameId)) continue;
             if (e.status != null && !"queued".equals(e.status)) continue; // done/failed 跳过
             try {
-                JsonObject r = TradeService.buyForQueue(server, buyer, e.sellerGameId, e.type, e.skin, e.price);
+                JsonObject r = TradeService.buyForQueue(server, buyer, e.sellerGameId, e.type, e.skin, e.price, e.coinless,
+                    Math.max(1, e.quantity));
                 if (r != null && r.has("queued")) {
                     // 防御：buyForQueue 已改为传玩家对象（JOIN 必在线），正常走不到；若返回 queued
                     // 说明未执行转移，保持 queued 等下次上线再试，绝不假标记 done
@@ -180,6 +170,49 @@ public final class PendingTradeQueue {
         return r;
     }
 
+    /**
+     * 全量条目（管理端审计 / trade.reset 的 dryRun）：status 归一（旧条目 null → "queued"），
+     * 附 settleId（3.1.1 起）/reason/settledAt。只读，不改任何状态。
+     */
+    public static synchronized JsonObject audit() {
+        loadIfNeeded();
+        JsonArray arr = new JsonArray();
+        for (PendingEntry e : ENTRIES) {
+            JsonObject o = new JsonObject();
+            o.addProperty("buyerGameId", e.buyerGameId);
+            o.addProperty("sellerGameId", e.sellerGameId);
+            o.addProperty("type", e.type);
+            o.addProperty("skin", e.skin);
+            o.addProperty("price", e.price);
+            o.addProperty("quantity", Math.max(1, e.quantity));
+            o.addProperty("ts", e.ts);
+            o.addProperty("status", e.status == null || e.status.isBlank() ? "queued" : e.status);
+            if (e.reason != null && !e.reason.isBlank()) o.addProperty("reason", e.reason);
+            if (e.settledAt != 0) o.addProperty("settledAt", e.settledAt);
+            if (e.settleId != null && !e.settleId.isBlank()) o.addProperty("settleId", e.settleId);
+            arr.add(o);
+        }
+        JsonObject r = new JsonObject();
+        r.addProperty("count", ENTRIES.size());
+        r.add("entries", arr);
+        return r;
+    }
+
+    /**
+     * 清空全部条目（管理端交易重置；confirm 字面量由 TradeService 校验）。
+     * 文件重写为 []（不删文件，路径与权限保持）。补偿/流水不在 mod 侧——网站事务先行。
+     */
+    public static synchronized JsonObject reset() {
+        loadIfNeeded();
+        int n = ENTRIES.size();
+        ENTRIES.clear();
+        save();
+        NpcAiMod.LOGGER.warn("[交易] 管理端交易重置：已清空 mod 侧 {} 条交易记录（pending_trades.json=[]）", n);
+        JsonObject r = new JsonObject();
+        r.addProperty("cleared", n);
+        return r;
+    }
+
     // ---------- 内部 ----------
 
     private static JsonObject toJson(PendingEntry e, String status) {
@@ -189,10 +222,12 @@ public final class PendingTradeQueue {
         o.addProperty("type", e.type);
         o.addProperty("skin", e.skin);
         o.addProperty("price", e.price);
+        o.addProperty("quantity", Math.max(1, e.quantity));
         o.addProperty("status", status);
         if ("failed".equals(status) && e.reason != null) o.addProperty("reason", e.reason);
         if (!"queued".equals(status)) o.addProperty("settledAt", e.settledAt);
         o.addProperty("ts", e.ts);
+        if (e.settleId != null && !e.settleId.isBlank()) o.addProperty("settleId", e.settleId);
         return o;
     }
 
@@ -229,6 +264,10 @@ public final class PendingTradeQueue {
             List<PendingEntry> list = GSON.fromJson(json, type);
             ENTRIES.clear();
             if (list != null) ENTRIES.addAll(list);
+            // 3.2.4：旧文件条目无 quantity 键（Gson 可能留 0）→ 全部归一到 ≥1
+            for (PendingEntry e : ENTRIES) {
+                if (e.quantity < 1) e.quantity = 1;
+            }
         } catch (IOException | RuntimeException e) {
             NpcAiMod.LOGGER.error("Failed to load pending trades", e);
         }

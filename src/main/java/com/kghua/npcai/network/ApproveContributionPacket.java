@@ -8,8 +8,8 @@ import net.minecraft.resources.ResourceLocation;
 import java.util.UUID;
 
 /**
- * 管理端审核投稿：审核通过（发送投稿奖励邮件+发放奖励，作品归属期数改为审核通过当期）
- * 或审核不通过（删除作品+发送驳回邮件，无奖励）。
+ * 管理端审核投稿（10-08 免审改版后为兼容路径，不再发放奖励）：
+ * 审核通过=作品归属期数改为通过当期；审核不通过=删除作品+发送驳回邮件。
  */
 public record ApproveContributionPacket(UUID contributionId, boolean approved) implements CustomPacketPayload {
     public static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath("western_cowboy", "approve_contribution");

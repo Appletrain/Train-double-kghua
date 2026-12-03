@@ -1,9 +1,7 @@
 package com.kghua.npcai.client.screen;
 
 import com.kghua.npcai.data.Contribution;
-import com.kghua.npcai.network.ApproveContributionPacket;
 import com.kghua.npcai.network.ExportQuestionnairePacket;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -12,7 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 管理端投稿详情页：显示投稿全部内容 + 导出按钮。
+ * 管理端投稿详情页：显示投稿全部内容 + 导出按钮
+ * （10-08 免审改版：审核按钮已移除，投稿提交即发布）。
  */
 public class ContributionDetailScreen extends Screen {
 
@@ -48,29 +47,6 @@ public class ContributionDetailScreen extends Screen {
 
         this.addRenderableWidget(new NoShadowButton(px + 10, py + PANEL_H - 32, 90, 20,
             Component.literal("导出文档"), btn -> export()));
-
-        // 审核按钮（仅未审核作品显示；已审核通过的作品不再显示审核按钮）
-        if (!contribution.isApproved()) {
-            this.addRenderableWidget(new NoShadowButton(px + 106, py + PANEL_H - 32, 80, 20,
-                Component.literal("审核通过"), btn -> approve(true)));
-            this.addRenderableWidget(new NoShadowButton(px + 192, py + PANEL_H - 32, 80, 20,
-                Component.literal("审核不通过"), btn -> approve(false)));
-        }
-    }
-
-    /** 审核操作：发送审核请求 → 刷新管理端列表 → 返回面板 */
-    private void approve(boolean approved) {
-        if (this.minecraft != null && this.minecraft.player != null) {
-            ClientPlayNetworking.send(new ApproveContributionPacket(contribution.getId(), approved));
-        }
-        if (parentScreen instanceof NpcAdminScreen admin) {
-            admin.requestContributionsRefresh();
-        }
-        if (this.minecraft != null && parentScreen != null) {
-            this.minecraft.setScreen(parentScreen);
-        } else {
-            onClose();
-        }
     }
 
     private void export() {

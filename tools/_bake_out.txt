@@ -1,0 +1,12 @@
+贴图 warden.png 512x512（uv 空间 512x512）
+骨骼 151（隐藏组 112 / 隐藏元素 409）
+元素 538 → 四边形 3220（跳过空贴图面 8）
+动画 extra2：6.708333333s loop=hold，animators 83
+轨道 98（bezier 重采样 56 / 原生 42）
+裁剪 t<3.3333s（此前 AllBody.scale=0 全隐）
+自适应重采样新增键 68253（tol pos/rot=0.002）
+bounds x[-1.428,1.428] y[-0.013,3.191] z[-0.749,0.749] 高 3.204 格
+静态旋转 10 根：Left_Hair_Up(2.5, 0.0, 0.0), ysmGlowRightJ(0.0, 0.0, -17.5), ysmGlowLeftJ(0.0, 0.0, 17.5), Left_Ear(0.0, 20.0, -5.0), Right_Ear(0.0, -20.0, 5.0), RightArm(0.0, 0.0, 10.499999999999998), LeftArm(0.0, 0.0, -10.499999999999998), Huan(-37.5, 0.0, 0.0), ysmGlowghostLeft(2.746232192286788, 31.488569831655717, 0.5592282050462113), ysmGlowghostRight(2.746232192286788, -31.488569831655717, -0.5592282050462113)
+已写入 C:\Users\张大妈\Desktop\vibe项目\mcmod\列车ai客服\cowboy_build_src\src\main\resources\assets\western_cowboy\npc_emerge_girl.txt（3718 行 / 3190.3 KB）
+已写入 C:\Users\张大妈\Desktop\vibe项目\mcmod\列车ai客服\cowboy_build_src\src\main\resources\assets\western_cowboy\textures\entity\warden_girl.png（40926 B）
+自检通过：56 条重采样轨在全部原生键时刻连续

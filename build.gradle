@@ -50,7 +50,26 @@ dependencies {
 
     modImplementation files('libs/star_rail_express-4.3.0.jar')
     modImplementation files('libs/wathe-1.3.2-1.21.1.jar')
-    modImplementation files('libs/habitrain_lottery-1.0.1.jar')
+    // 3.0.0（09-29）：1.1.6 → 1.1.43。上游把旧抽奖系统整块删了（LotteryManager/CoinToDrawService/
+    // LotteryConfigService/LotteryHistoryStore 在 1.1.43 命中 0），金币与抽数 API 也全没了，
+    // 新形态是「绿苹果 + 箱子/钥匙 + 每日任务/邮箱/商店」。
+    //
+    // ★ 编译基线 = **1.1.63（当前服务器 pack 版，坑 64「上游 jar 一律以服务器 pack 为准」）**。
+    //   3.4.81 从 1.1.43 升上来，唯一原因：kg 左轮要接上游「皮肤声音开关」——
+    //   SkinSounds / SkinComponents.CUSTOM_SOUND / HabiSkinPlayerApi.setCustomSoundEnabled
+    //   这三样是 1.1.53 才有的 API（1.1.43 里根本不存在），不升编译不过。
+    //   历史坑仍在：DailyTaskSnapshot 在 1.1.43 ↔ 1.1.48+ 之间**互相不兼容**
+    //   （1.1.43 = (…tasks, sources)，1.1.48+ = (…tasks, shopOpen, shop)），
+    //   sources()/shop() 等 1.1.48+ 独有成员一律走 GreenAppleShopBridge / DailySourcesBridge
+    //   的**运行时反射探测**；1.1.63 保留了 tasks()，所以 DailyTaskService 的静态调用没问题。
+    modImplementation files('libs/habitrain_lottery-1.1.63.jar')
+    // HabiTrain Core 2.0.25（服务器 pack 版）：坚守者走 v2 角色扩展 API（habitrain:role_extensions）。
+    // 上游 jar 一律以服务器 pack 为准（坑 64）。
+    // ★ 2.0.20+ 把 RoleBookPage/RoleBookContent 从 api.role.book 移到 api.role.v2.book，
+    //   旧包已删除；对着 2.0.19 编译出来的 jar 在 2.0.24/2.0.25 上会 NoClassDefFoundError 导致整个角色被回滚（3.3.1 事故）。
+    modImplementation files('libs/habitrain_core-2.0.25.jar')
+    // Simple Voice Chat API：仅编译期（运行时由 SVC 模组提供；未装时 voicechat entrypoint 不加载）。
+    compileOnly files('libs/voicechat-api-2.6.18.jar')
 
     modImplementation("me.shedaniel.cloth:cloth-config-fabric:15.0.140") {
         exclude(group: "net.fabricmc.fabric-api")

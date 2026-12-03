@@ -28,3 +28,11 @@ sre_remap*.log
 
 # 临时解包检查目录
 jarcheck/
+
+# 本地构建/临时产物（12-03 清理，不入库）
+bin/
+.settings/
+.tmpjar/
+_preview_out.txt
+ps_tmp.txt
+assets/

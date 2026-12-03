@@ -8,6 +8,7 @@ import com.kghua.npcai.server.TitleManager;
 import com.kghua.npcai.mailbridge.MailBridge;
 import com.kghua.npcai.server.config.ConfigFileManager;
 import com.kghua.npcai.server.config.NpcAiServerConfig;
+import com.kghua.npcai.webbridge.OfflineUuid;
 import com.kghua.npcai.webbridge.WebBridge;
 import io.wifi.starrailexpress.progression.ProgressionDataManager;
 import io.wifi.starrailexpress.progression.ProgressionState;
@@ -15,7 +16,6 @@ import io.wifi.starrailexpress.util.ItemSkinManager;
 import io.wifi.starrailexpress.event.OnPlayerDeath;
 import io.wifi.starrailexpress.event.OnPlayerKilledPlayer;
 import net.minecraft.commands.CommandSourceStack;
-import com.kghua.npcai.entity.CustomerServiceNpcEntity;
 import com.kghua.npcai.item.NpcAdminToolItem;
 import com.kghua.npcai.network.*;
 import com.kghua.npcai.player.PlayerPendingTracker;
@@ -28,15 +28,17 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.Registry;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.TextColor;
-import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.ChatFormatting;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -48,6 +50,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 import org.slf4j.Logger;
@@ -64,14 +67,6 @@ import java.util.*;
 public class NpcAiMod implements ModInitializer {
     public static final String MOD_ID = "western_cowboy";
     public static final Logger LOGGER = LoggerFactory.getLogger("western_cowboy.npcai");
-
-    @SuppressWarnings("unchecked")
-    public static final EntityType<CustomerServiceNpcEntity> CUSTOMER_SERVICE_NPC =
-        EntityType.Builder.<CustomerServiceNpcEntity>of(CustomerServiceNpcEntity::new, MobCategory.MISC)
-            .sized(0.6f, 1.8f)
-            .clientTrackingRange(64)
-            .updateInterval(3)
-            .build("customer_service_npc");
 
     public static final Item NPC_ADMIN_TOOL = new NpcAdminToolItem();
 
@@ -91,16 +86,78 @@ public class NpcAiMod implements ModInitializer {
     public static final Block CEREBELLUM_BOARD_XL_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 9, 9);
     // 小脑榜 7×7 格式
     public static final Block CEREBELLUM_BOARD_7X7_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 7, 7);
-    // 可怜之人系列（3宽1高）：按被脑次数排名各显示 top1/top2/top3
-    public static final Block PITY_BOARD_TOP1_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 3, 1, "最可怜之人");
-    public static final Block PITY_BOARD_TOP2_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 3, 1, "次可怜之人");
-    public static final Block PITY_BOARD_TOP3_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 3, 1, "也可怜之人");
+    // 小脑榜副页（11-11 用户需求）：每个尺寸各一个「第二页」方块，格式与第一页完全一致；
+    // 名单从同尺寸第一页最后一名的下一位接着排，序号连续，标题右侧显示「第二页」。
+    public static final Block CEREBELLUM_BOARD_PAGE2_BLOCK =
+        new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 3, 4, "小脑榜", 1);
+    public static final Block CEREBELLUM_BOARD_MEDIUM_PAGE2_BLOCK =
+        new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 5, 7, "小脑榜", 1);
+    public static final Block CEREBELLUM_BOARD_LARGE_PAGE2_BLOCK =
+        new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 7, 9, "小脑榜", 1);
+    public static final Block CEREBELLUM_BOARD_XL_PAGE2_BLOCK =
+        new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 9, 9, "小脑榜", 1);
+    public static final Block CEREBELLUM_BOARD_7X7_PAGE2_BLOCK =
+        new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 7, 7, "小脑榜", 1);
+    // 被脑榜方块（5×7，09-01）：标题 + 完整榜单（序号/玩家/被脑次数），与 5×7 小脑榜同显示机制，
+    // 数据源 = 被脑次数排名（每日清空）。替代原可怜之人系列（最可怜/次可怜/也可怜 3 个方块，已删除）
+    public static final Block CEREBELLUM_BOARD_BECEREBELLUMED_BLOCK =
+        new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 5, 7, "被脑榜");
+    // 网站方块（09-09 改版）：1×1 静态方块，模型 = kg_WCLyy 皮肤头颅（64×64 皮肤贴图裁剪，
+    // 乱码文字面板已移除——font 缺 CJK 字形导致方块显示乱码，改纯模型后无任何文字渲染）；
+    // 右键 → 客户端弹「是否前往列车小网站」确认屏（S2C OpenWebsiteConfirmPacket）→ 确认后开系统浏览器。
+    public static final Block WEBSITE_BLOCK = new com.kghua.npcai.block.CerebellumBoardBlock(BOARD_PROPS, 1, 1, "网站方块");
+    // K卡展示柜（M5.5）：闪卡/kcard_display_cabinet.glb 烘焙的展示柜模型（占地 1×1、高约 1.66 格，
+    // 柜内四张罕见卡：珠光卡面 + 炫彩卡背）。方块本体 INVISIBLE（BE 渲染器 KcardCabinetRenderer 画
+    // 烘焙四边形）；碰撞/选中保持默认 1×1×1，模型伸出的一截由客户端 KcardCabinetClickHandler 补命中；
+    // 右键 → 打开 K 卡面板（与 /kcard 同链，服务端 KcardSummonService.openPanel）。
+    // 与榜单方块的差异：实心家具（mapColor WOOD/无 noOcclusion）、徒手可掉（不覆写战利品表）；
+    // 10-06 展示柜重置追加：防爆（爆炸不走玩家破坏事件，否则租户剩余天数凭空蒸发）+
+    // 防活塞推（活塞移动不触发破坏链路，会造成「柜没了租约还在」）+ 仅管理员可拆
+    // （PlayerBlockBreakEvents.BEFORE，见 CabinetBreakReporter；破坏后自动上报退款）
+    private static final net.minecraft.world.level.block.state.BlockBehaviour.Properties CABINET_PROPS =
+        net.minecraft.world.level.block.state.BlockBehaviour.Properties.of()
+            .mapColor(net.minecraft.world.level.material.MapColor.WOOD)
+            .strength(1.5f)
+            .explosionResistance(1200f)
+            .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)
+            .sound(net.minecraft.world.level.block.SoundType.WOOD);
+    public static final Block KCARD_DISPLAY_CABINET_BLOCK = new com.kghua.npcai.block.KcardDisplayCabinetBlock(CABINET_PROPS);
+    public static final net.minecraft.world.level.block.entity.BlockEntityType<com.kghua.npcai.block.KcardDisplayCabinetBlockEntity> KCARD_DISPLAY_CABINET_BE =
+        net.minecraft.world.level.block.entity.BlockEntityType.Builder.of(
+            com.kghua.npcai.block.KcardDisplayCabinetBlockEntity::new, KCARD_DISPLAY_CABINET_BLOCK).build(null);
+    // 模型 NPC（S3，批次四）：玩手机摸鱼.bbmodel 烘焙的动画人物（NpcModelData + NpcModelRenderer），
+    // 占地 1×1、两格高、碰撞=模型核心体积（NpcModelBlock 覆写 getShape）；方块本体 INVISIBLE。
+    // 放置/拆除仅 NPC 管理员（NpcModelBlockItem + NpcModelBlock.registerBreakGuard）；不限量；
+    // 数据不随方块走——所有模型 NPC 共用 NpcDataManager 的单例数据（用户口径）。
+    // 防爆/防活塞：与展示柜同理（爆炸/活塞不经过玩家破坏链路，防「人形被强制消失」纠纷）。
+    private static final net.minecraft.world.level.block.state.BlockBehaviour.Properties NPC_MODEL_PROPS =
+        net.minecraft.world.level.block.state.BlockBehaviour.Properties.of()
+            .mapColor(net.minecraft.world.level.material.MapColor.NONE)
+            .noOcclusion()
+            .strength(1.5f)
+            .explosionResistance(1200f)
+            .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)
+            .sound(net.minecraft.world.level.block.SoundType.WOOD);
+    public static final Block NPC_MODEL_BLOCK = new com.kghua.npcai.block.NpcModelBlock(NPC_MODEL_PROPS);
+    /** 接待 NPC：同功能、独立模型（接待动画22s，Alex 体型），共享同一方块实体类型。 */
+    public static final Block NPC_RECEPTION_BLOCK = new com.kghua.npcai.block.NpcReceptionBlock(NPC_MODEL_PROPS);
+    public static final net.minecraft.world.level.block.entity.BlockEntityType<com.kghua.npcai.block.NpcModelBlockEntity> NPC_MODEL_BE =
+        net.minecraft.world.level.block.entity.BlockEntityType.Builder.of(
+            com.kghua.npcai.block.NpcModelBlockEntity::new, NPC_MODEL_BLOCK, NPC_RECEPTION_BLOCK).build(null);
     public static final net.minecraft.world.level.block.entity.BlockEntityType<com.kghua.npcai.block.CerebellumBoardBlockEntity> CEREBELLUM_BOARD_BE =
         net.minecraft.world.level.block.entity.BlockEntityType.Builder.of(
             com.kghua.npcai.block.CerebellumBoardBlockEntity::new,
             CEREBELLUM_BOARD_BLOCK, CEREBELLUM_BOARD_MEDIUM_BLOCK, CEREBELLUM_BOARD_LARGE_BLOCK,
             CEREBELLUM_BOARD_XL_BLOCK, CEREBELLUM_BOARD_7X7_BLOCK,
-            PITY_BOARD_TOP1_BLOCK, PITY_BOARD_TOP2_BLOCK, PITY_BOARD_TOP3_BLOCK).build(null);
+            CEREBELLUM_BOARD_PAGE2_BLOCK, CEREBELLUM_BOARD_MEDIUM_PAGE2_BLOCK,
+            CEREBELLUM_BOARD_LARGE_PAGE2_BLOCK, CEREBELLUM_BOARD_XL_PAGE2_BLOCK,
+            CEREBELLUM_BOARD_7X7_PAGE2_BLOCK,
+            CEREBELLUM_BOARD_BECEREBELLUMED_BLOCK, WEBSITE_BLOCK).build(null);
+
+    // 本模组专属创造栏（10-05）：原「管理员物品」栏里的 9 件物品全部迁到本栏，管理员栏不再放本模组物品。
+    // 图标 = K卡展示柜；K卡本体等「不能直接拿」的物品不进栏（防白嫖，见 KcardMod）。
+    public static final ResourceKey<CreativeModeTab> ITEM_GROUP = ResourceKey.create(
+        Registries.CREATIVE_MODE_TAB, ResourceLocation.fromNamespaceAndPath(MOD_ID, "main"));
 
     @Override
     public void onInitialize() {
@@ -108,12 +165,9 @@ public class NpcAiMod implements ModInitializer {
 
         registerPayloadTypes();
 
-        Registry.register(
-            BuiltInRegistries.ENTITY_TYPE,
-            ResourceLocation.fromNamespaceAndPath(MOD_ID, "customer_service_npc"),
-            CUSTOMER_SERVICE_NPC
-        );
-        FabricDefaultAttributeRegistry.register(CUSTOMER_SERVICE_NPC, CustomerServiceNpcEntity.createAttributes());
+        // 注册自定义指令参数类型（10-03 修复：不注册会在玩家进服同步指令树时抛
+        // Unrecognized argument type → 玩家被踢「无效的玩家数据」）
+        com.kghua.npcai.command.NpcNameArgumentType.register();
 
         Registry.register(
             BuiltInRegistries.ITEM,
@@ -136,32 +190,80 @@ public class NpcAiMod implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_7x7"), CEREBELLUM_BOARD_7X7_BLOCK);
         Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_7x7"),
             new net.minecraft.world.item.BlockItem(CEREBELLUM_BOARD_7X7_BLOCK, new net.minecraft.world.item.Item.Properties()));
-        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "pity_board_top1"), PITY_BOARD_TOP1_BLOCK);
-        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "pity_board_top1"),
-            new net.minecraft.world.item.BlockItem(PITY_BOARD_TOP1_BLOCK, new net.minecraft.world.item.Item.Properties()));
-        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "pity_board_top2"), PITY_BOARD_TOP2_BLOCK);
-        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "pity_board_top2"),
-            new net.minecraft.world.item.BlockItem(PITY_BOARD_TOP2_BLOCK, new net.minecraft.world.item.Item.Properties()));
-        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "pity_board_top3"), PITY_BOARD_TOP3_BLOCK);
-        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "pity_board_top3"),
-            new net.minecraft.world.item.BlockItem(PITY_BOARD_TOP3_BLOCK, new net.minecraft.world.item.Item.Properties()));
+        // 小脑榜副页（11-11）：5 个尺寸的第二页方块
+        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_page2"), CEREBELLUM_BOARD_PAGE2_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_page2"),
+            new net.minecraft.world.item.BlockItem(CEREBELLUM_BOARD_PAGE2_BLOCK, new net.minecraft.world.item.Item.Properties()));
+        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_medium_page2"), CEREBELLUM_BOARD_MEDIUM_PAGE2_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_medium_page2"),
+            new net.minecraft.world.item.BlockItem(CEREBELLUM_BOARD_MEDIUM_PAGE2_BLOCK, new net.minecraft.world.item.Item.Properties()));
+        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_large_page2"), CEREBELLUM_BOARD_LARGE_PAGE2_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_large_page2"),
+            new net.minecraft.world.item.BlockItem(CEREBELLUM_BOARD_LARGE_PAGE2_BLOCK, new net.minecraft.world.item.Item.Properties()));
+        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_xl_page2"), CEREBELLUM_BOARD_XL_PAGE2_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_xl_page2"),
+            new net.minecraft.world.item.BlockItem(CEREBELLUM_BOARD_XL_PAGE2_BLOCK, new net.minecraft.world.item.Item.Properties()));
+        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_7x7_page2"), CEREBELLUM_BOARD_7X7_PAGE2_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_7x7_page2"),
+            new net.minecraft.world.item.BlockItem(CEREBELLUM_BOARD_7X7_PAGE2_BLOCK, new net.minecraft.world.item.Item.Properties()));
+        Registry.register(BuiltInRegistries.BLOCK,
+            ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_becerebellumed"), CEREBELLUM_BOARD_BECEREBELLUMED_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM,
+            ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board_becerebellumed"),
+            new net.minecraft.world.item.BlockItem(CEREBELLUM_BOARD_BECEREBELLUMED_BLOCK, new net.minecraft.world.item.Item.Properties()));
+        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "website_board"), WEBSITE_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "website_board"),
+            new net.minecraft.world.item.BlockItem(WEBSITE_BLOCK, new net.minecraft.world.item.Item.Properties()));
+        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "kcard_display_cabinet"), KCARD_DISPLAY_CABINET_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "kcard_display_cabinet"),
+            new net.minecraft.world.item.BlockItem(KCARD_DISPLAY_CABINET_BLOCK, new net.minecraft.world.item.Item.Properties()));
+        // 模型 NPC（S3）：放置物品用 NpcModelBlockItem（useOn 里做 isAdmin 服务端权威校验）
+        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "npc_model"), NPC_MODEL_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "npc_model"),
+            new com.kghua.npcai.block.NpcModelBlockItem(NPC_MODEL_BLOCK, new net.minecraft.world.item.Item.Properties()));
+        // 接待 NPC（3.4.0）：同放置/拆除/右键功能，独立烘焙模型
+        Registry.register(BuiltInRegistries.BLOCK, ResourceLocation.fromNamespaceAndPath(MOD_ID, "npc_reception_model"), NPC_RECEPTION_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, ResourceLocation.fromNamespaceAndPath(MOD_ID, "npc_reception_model"),
+            new com.kghua.npcai.block.NpcModelBlockItem(NPC_RECEPTION_BLOCK, new net.minecraft.world.item.Item.Properties()));
 
-        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.OP_BLOCKS).register(entries -> {
-            entries.accept(NPC_ADMIN_TOOL);
-            entries.accept(CEREBELLUM_BOARD_BLOCK);
-            entries.accept(CEREBELLUM_BOARD_MEDIUM_BLOCK);
-            entries.accept(CEREBELLUM_BOARD_LARGE_BLOCK);
-            entries.accept(CEREBELLUM_BOARD_XL_BLOCK);
-            entries.accept(CEREBELLUM_BOARD_7X7_BLOCK);
-            entries.accept(PITY_BOARD_TOP1_BLOCK);
-            entries.accept(PITY_BOARD_TOP2_BLOCK);
-            entries.accept(PITY_BOARD_TOP3_BLOCK);
-        });
+        // 本模组专属创造栏（10-05）：取代原 ItemGroupEvents.modifyEntriesEvent(OP_BLOCKS)——
+        // 用户要求模组物品不再挤在管理员栏。栏位追加在原版各栏之后（原版 Builder 无排序 API，可接受）。
+        Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, ITEM_GROUP, FabricItemGroup.builder()
+            .title(Component.translatable("itemGroup.western_cowboy.main"))
+            .icon(() -> new ItemStack(KCARD_DISPLAY_CABINET_BLOCK))
+            .displayItems((context, entries) -> {
+                entries.accept(NPC_ADMIN_TOOL);
+                entries.accept(CEREBELLUM_BOARD_BLOCK);
+                entries.accept(CEREBELLUM_BOARD_MEDIUM_BLOCK);
+                entries.accept(CEREBELLUM_BOARD_LARGE_BLOCK);
+                entries.accept(CEREBELLUM_BOARD_XL_BLOCK);
+                entries.accept(CEREBELLUM_BOARD_7X7_BLOCK);
+                // 小脑榜副页（11-11）：5 个尺寸的第二页
+                entries.accept(CEREBELLUM_BOARD_PAGE2_BLOCK);
+                entries.accept(CEREBELLUM_BOARD_MEDIUM_PAGE2_BLOCK);
+                entries.accept(CEREBELLUM_BOARD_LARGE_PAGE2_BLOCK);
+                entries.accept(CEREBELLUM_BOARD_XL_PAGE2_BLOCK);
+                entries.accept(CEREBELLUM_BOARD_7X7_PAGE2_BLOCK);
+                entries.accept(CEREBELLUM_BOARD_BECEREBELLUMED_BLOCK);
+                entries.accept(WEBSITE_BLOCK);
+                entries.accept(KCARD_DISPLAY_CABINET_BLOCK);
+                entries.accept(NPC_MODEL_BLOCK);
+                entries.accept(NPC_RECEPTION_BLOCK);
+                // 监守者手臂（3.4.31，用户要求）：唯一有实际用途的监守者物品，放进本模组创造栏；
+                // 其余监守者物品只是商店图标/购买凭证，仍不暴露。
+                entries.accept(com.cowboymod.warden.WardenItems.WARDEN_ARM);
+                // 幽匿声爆（3.4.45）：同样有实际用途的监守者物品
+                entries.accept(com.cowboymod.warden.WardenItems.WARDEN_SONIC_BOMB);
+            })
+            .build());
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cerebellum_board"), CEREBELLUM_BOARD_BE);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath(MOD_ID, "kcard_display_cabinet"), KCARD_DISPLAY_CABINET_BE);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath(MOD_ID, "npc_model"), NPC_MODEL_BE);
+
+        // 模型 NPC 拆除门闸：仅 NPC 管理员可拆（Fabric 破坏 veto，非管理员 removeBlock 不发生）
+        com.kghua.npcai.block.NpcModelBlock.registerBreakGuard();
 
         PlayerPendingTracker.registerEvents();
-
-        registerNpcChunkLoadEvent();
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             TallaiCommand.register(dispatcher);
@@ -170,9 +272,15 @@ public class NpcAiMod implements ModInitializer {
 
         registerServerNetworkHandlers();
         DeathEventHandler.register();
+        // 测试角色（3.4.29）：NPC 管理端「测试设置」——窗口内按概率强制刷新角色，并与角色卡互通
+        com.kghua.npcai.service.TestRoleService.register();
+        // 战绩采集（3.2.5 / W4）：谋杀 + 职业轮选逐局记录，局终入磁盘队列上报（game.match）
+        com.kghua.npcai.match.MatchRecorder.register();
 
         // 玩家进入服务器时，将服务端默认 AI API URL 同步给客户端
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            // 3.2.4（W3）：记入名字→实际 UUID 索引（网站 game_id 大小写不一致时的解析依据）
+            PlayerNameIndex.remember(handler.getPlayer());
             String defaultUrl = NpcAiServerConfig.getDefaultAiApiUrl();
             sender.sendPacket(new SyncAiConfigPacket(defaultUrl,
                 PlayerMapGroupStorage.isMember(handler.getPlayer().getUUID()),
@@ -201,7 +309,11 @@ public class NpcAiMod implements ModInitializer {
                     LOGGER.info("Delivered pending compensation mail to player {}", cp.playerName);
                 }
             }
-            // 自动补偿兜底：阈值中途改小、已过倍数但玩家未再被脑时，上线检查一次（幂等，已发倍数不重复发）
+            // 被脑榜每日清空兜底：跨天惰性重置（首次发生重置时顺带清空被脑榜计分板）
+            if (CerebellumStorage.ensureBeDailyReset()) {
+                DeathEventHandler.clearBeScoreboard(server);
+            }
+            // 自动补偿兜底：阈值中途改小、玩家上线时检查一次（幂等，今日已发不重复发）
             checkAutoCompensation(server, joiningComp.getUUID());
 
             // 执行离线排队交易（网站发起的 buy 在买家离线时入队，上线后走在线路径完成）
@@ -242,24 +354,8 @@ public class NpcAiMod implements ModInitializer {
             ensureCerebellumObjectives(server);
             // 启动时补结算：服务器离线期间到期未结算的投稿期
             autoSettleContributionPeriods(server);
-            // 启动时重生所有未删除的NPC数据（支持多个NPC）
-            for (NpcData data : NpcDataManager.loadAll()) {
-                if (!data.hasPosition() || data.isDeleted()) continue;
-                for (ServerLevel level : server.getAllLevels()) {
-                    if (level.dimension().location().toString().equals(data.getLevel())) {
-                        // 确保目标区块已加载后再生成
-                        level.getChunkSource().getChunk(
-                            Mth.floor(data.getX()) >> 4,
-                            Mth.floor(data.getZ()) >> 4,
-                            true
-                        );
-                        if (level.getEntity(data.getNpcUuid()) == null) {
-                            spawnNpcFromData(level, data);
-                        }
-                        break;
-                    }
-                }
-            }
+            // S3：模型 NPC 是新方块体系（管理员用物品手工摆放），不再有实体重生段；
+            // 旧 NPC 数据（NpcData）原样保留、由 mainNpcData 沿用，绝不删除。
 
             // 网站互通桥接：mod 作为 WS 客户端连出（配置在 npcai-server.json 的 web_bridge 节）
             WebBridge.start(server);
@@ -348,10 +444,12 @@ public class NpcAiMod implements ModInitializer {
 
     private void registerPayloadTypes() {
         PayloadTypeRegistry.playC2S().register(RequestNpcDataPacket.TYPE, RequestNpcDataPacket.CODEC);
+        // 模型 NPC 补命中（S3）：客户端命中动画伸出部分 → 服务端 NpcPanelService 统一分发
+        PayloadTypeRegistry.playC2S().register(com.kghua.npcai.network.NpcInteractC2S.TYPE,
+            com.kghua.npcai.network.NpcInteractC2S.CODEC);
         PayloadTypeRegistry.playC2S().register(TeleportRequestPacket.TYPE, TeleportRequestPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(AddTeleportPointPacket.TYPE, AddTeleportPointPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(RemoveTeleportPointPacket.TYPE, RemoveTeleportPointPacket.CODEC);
-        PayloadTypeRegistry.playC2S().register(SaveNpcSettingsPacket.TYPE, SaveNpcSettingsPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(SubmitFeedbackPacket.TYPE, SubmitFeedbackPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(CreateQuestionnairePacket.TYPE, CreateQuestionnairePacket.CODEC);
         PayloadTypeRegistry.playC2S().register(DeleteQuestionnairePacket.TYPE, DeleteQuestionnairePacket.CODEC);
@@ -371,14 +469,17 @@ public class NpcAiMod implements ModInitializer {
         PayloadTypeRegistry.playC2S().register(SaveCompensationRulesPacket.TYPE, SaveCompensationRulesPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(SaveCompensationSettingsPacket.TYPE, SaveCompensationSettingsPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(SendCompensationPacket.TYPE, SendCompensationPacket.CODEC);
+        // 测试角色（3.4.29）：NPC 管理端「测试设置」
+        PayloadTypeRegistry.playC2S().register(com.kghua.npcai.network.SaveTestRolePacket.TYPE,
+            com.kghua.npcai.network.SaveTestRolePacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(com.kghua.npcai.network.RemoveTestRolePacket.TYPE,
+            com.kghua.npcai.network.RemoveTestRolePacket.CODEC);
         PayloadTypeRegistry.playC2S().register(SaveCerebellumSettingsPacket.TYPE, SaveCerebellumSettingsPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(SaveContributionRewardsPacket.TYPE, SaveContributionRewardsPacket.CODEC);
-        PayloadTypeRegistry.playC2S().register(DeleteNpcPacket.TYPE, DeleteNpcPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(SubmitContributionPacket.TYPE, SubmitContributionPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(RequestContributionsPacket.TYPE, RequestContributionsPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(LikeContributionPacket.TYPE, LikeContributionPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(ApproveContributionPacket.TYPE, ApproveContributionPacket.CODEC);
-        PayloadTypeRegistry.playC2S().register(SyncEquipmentPacket.TYPE, SyncEquipmentPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(ExportCerebellumPacket.TYPE, ExportCerebellumPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(ExecuteAiCommandPacket.TYPE, ExecuteAiCommandPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(RequestMapTeleportPacket.TYPE, RequestMapTeleportPacket.CODEC);
@@ -397,23 +498,31 @@ public class NpcAiMod implements ModInitializer {
         PayloadTypeRegistry.playS2C().register(SyncMailBindingPacket.TYPE, SyncMailBindingPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(SyncCompensationRulesPacket.TYPE, SyncCompensationRulesPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(SyncCompensationSettingsPacket.TYPE, SyncCompensationSettingsPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(com.kghua.npcai.network.SyncTestRolesPacket.TYPE,
+            com.kghua.npcai.network.SyncTestRolesPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(SyncCerebellumSettingsPacket.TYPE, SyncCerebellumSettingsPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(SyncContributionRewardsPacket.TYPE, SyncContributionRewardsPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(SyncAiConfigPacket.TYPE, SyncAiConfigPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(SyncContributionsPacket.TYPE, SyncContributionsPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(ExportResultPacket.TYPE, ExportResultPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(ExecuteAiCommandResultPacket.TYPE, ExecuteAiCommandResultPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(OpenWebsiteConfirmPacket.TYPE, OpenWebsiteConfirmPacket.CODEC);
+        // 列车竞猜快捷面板（09-09 需求 5）：C2S 面板选项下注 / S2C 面板数据（predict.panel 下行转发）
+        PayloadTypeRegistry.playC2S().register(GuessingBetPacket.TYPE, GuessingBetPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(OpenGuessingPanelPacket.TYPE, OpenGuessingPanelPacket.CODEC);
     }
 
     private void registerServerNetworkHandlers() {
-        // 玩家请求同步 NPC 数据（打开传送界面时）
-        ServerPlayNetworking.registerGlobalReceiver(RequestNpcDataPacket.TYPE, (payload, context) -> {
+        // 模型 NPC 补命中（S3）：客户端动画四肢/手机伸出选中盒之外的部分命中 → 统一分发
+        ServerPlayNetworking.registerGlobalReceiver(NpcInteractC2S.TYPE, (payload, context) -> {
             context.server().execute(() -> {
-                ServerPlayer player = context.player();
-                if (player.level().getEntity(payload.entityId()) instanceof CustomerServiceNpcEntity npc) {
-                    sendNpcData(player, npc);
-                }
+                com.kghua.npcai.service.NpcPanelService.dispatch(context.player(), payload.blockPos());
             });
+        });
+
+        // 玩家请求同步 NPC 数据（打开传送界面时）——S3：数据来自共用单例，不再查实体
+        ServerPlayNetworking.registerGlobalReceiver(RequestNpcDataPacket.TYPE, (payload, context) -> {
+            context.server().execute(() -> sendNpcData(context.player()));
         });
 
         // 玩家请求传送到某传送点
@@ -425,116 +534,64 @@ public class NpcAiMod implements ModInitializer {
                     player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c游戏中无法使用传送"));
                     return;
                 }
-                // 全局传送点：所有 NPC 共享互通
-                if (player.level().getEntity(payload.entityId()) instanceof CustomerServiceNpcEntity) {
-                    for (TeleportPoint p : TeleportPointStorage.getPoints()) {
-                        if (p.name().equals(payload.pointName())) {
-                            player.teleportTo(p.x(), p.y(), p.z());
-                            player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
-                                "§a已传送到：" + p.name()
-                            ));
-                            return;
-                        }
-                    }
-                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c传送点不存在"));
+                // 门闸：地图组成员或 NPC 管理员（entityId 已废弃，恒忽略）
+                if (!PlayerMapGroupStorage.isMember(player.getUUID()) && !NpcAdminStorage.isAdmin(player.getUUID())) {
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                        "§c你不是地图组成员，无法使用传送面板（请管理员在管理界面添加）"));
+                    return;
                 }
+                // 全局传送点：所有模型 NPC 共享互通
+                for (TeleportPoint p : TeleportPointStorage.getPoints()) {
+                    if (p.name().equals(payload.pointName())) {
+                        player.teleportTo(p.x(), p.y(), p.z());
+                        player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                            "§a已传送到：" + p.name()
+                        ));
+                        return;
+                    }
+                }
+                player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c传送点不存在"));
             });
         });
 
-        // 管理员添加传送点（全局存储，所有 NPC 共享互通）
+        // 管理员添加传送点（全局存储，所有模型 NPC 共享互通）——isAdmin 门闸
         ServerPlayNetworking.registerGlobalReceiver(AddTeleportPointPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer player = context.player();
-                if (player.level().getEntity(payload.entityId()) instanceof CustomerServiceNpcEntity npc) {
-                    // 同名传送点直接替换，避免重复
-                    TeleportPointStorage.addPoint(new TeleportPoint(
-                        payload.name(), payload.x(), payload.y(), payload.z(), System.currentTimeMillis(),
-                        payload.category() != null ? payload.category() : "其他"
-                    ));
-                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
-                        "§a已添加传送点：" + payload.name()
-                    ));
-                    sendNpcData(player, npc);
+                if (!NpcAdminStorage.isAdmin(player.getUUID())) {
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c您不是NPC管理员"));
+                    return;
                 }
+                // 同名传送点直接替换，避免重复
+                TeleportPointStorage.addPoint(new TeleportPoint(
+                    payload.name(), payload.x(), payload.y(), payload.z(), System.currentTimeMillis(),
+                    payload.category() != null ? payload.category() : "其他"
+                ));
+                player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                    "§a已添加传送点：" + payload.name()
+                ));
+                sendNpcData(player);
             });
         });
 
-        // 管理员删除传送点（全局存储）
+        // 管理员删除传送点（全局存储）——isAdmin 门闸
         ServerPlayNetworking.registerGlobalReceiver(RemoveTeleportPointPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer player = context.player();
-                if (player.level().getEntity(payload.entityId()) instanceof CustomerServiceNpcEntity npc) {
-                    TeleportPointStorage.removePoint(payload.name());
-                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
-                        "§a已删除传送点：" + payload.name()
-                    ));
-                    sendNpcData(player, npc);
+                if (!NpcAdminStorage.isAdmin(player.getUUID())) {
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c您不是NPC管理员"));
+                    return;
                 }
+                TeleportPointStorage.removePoint(payload.name());
+                player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                    "§a已删除传送点：" + payload.name()
+                ));
+                sendNpcData(player);
             });
         });
 
-        // 管理员保存设置
-        ServerPlayNetworking.registerGlobalReceiver(SaveNpcSettingsPacket.TYPE, (payload, context) -> {
-            context.server().execute(() -> {
-                ServerPlayer player = context.player();
-                if (player.level().getEntity(payload.entityId()) instanceof CustomerServiceNpcEntity npc) {
-                    npc.setNpcName(payload.displayName());
-                    npc.setSkinName(payload.skinName());
-                    npc.setPos(payload.x(), payload.y(), payload.z());
-                    try {
-                        npc.setFollowMode(NpcData.FollowMode.values()[payload.followMode()]);
-                    } catch (Exception e) {
-                        npc.setFollowMode(NpcData.FollowMode.FIXED);
-                    }
-                    try {
-                        npc.setViewMode(NpcData.ViewMode.values()[payload.viewMode()]);
-                    } catch (Exception e) {
-                        npc.setViewMode(NpcData.ViewMode.RANDOM);
-                    }
-                    npc.setScale(payload.scale());
-                    npc.setHeldItem(payload.heldItem());
-
-                    NpcData data = NpcDataManager.get(npc.getUUID());
-                    data.setDisplayName(payload.displayName());
-                    data.setSkinName(payload.skinName());
-                    data.setFollowMode(npc.getFollowMode());
-                    data.setViewMode(npc.getViewMode());
-                    data.setScale(npc.getScale());
-                    data.setHeldItem(npc.getHeldItemId());
-                    data.setPos(payload.x(), payload.y(), payload.z());
-                    data.setLevel(player.level().dimension().location().toString());
-                    data.setRoamCenter(payload.roamX(), payload.roamY(), payload.roamZ());
-                    data.setRoamRadius(payload.roamRadius());
-                    NpcDataManager.save(data);
-                    // 保存后自动传送到活动中心
-                    if (data.hasRoamLimit()) {
-                        npc.teleportTo(payload.roamX(), payload.roamY(), payload.roamZ());
-                        npc.setDeltaMovement(0, 0, 0);
-                    }
-                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§aNPC 设置已保存"));
-                }
-            });
-        });
-
-        // 管理员删除 NPC
-        ServerPlayNetworking.registerGlobalReceiver(DeleteNpcPacket.TYPE, (payload, context) -> {
-            context.server().execute(() -> {
-                ServerPlayer player = context.player();
-                CustomerServiceNpcEntity npc = null;
-                // 按 entityId 查找
-                if (player.level().getEntity(payload.entityId()) instanceof CustomerServiceNpcEntity e) {
-                    npc = e;
-                }
-                if (npc != null) {
-                    UUID npcUuid = npc.getUUID();
-                    npc.discard();
-                    NpcDataManager.delete(npcUuid);
-                    player.sendSystemMessage(Component.literal("§aNPC 已删除（数据已保留，可重新创建）"));
-                } else {
-                    player.sendSystemMessage(Component.literal("§c未找到NPC"));
-                }
-            });
-        });
+        // S3：旧「保存 NPC 设置 / 删除 NPC」处理器随实体体系退役（设置页签已删；
+        // 模型 NPC 由物品摆放、方块拆除——数据永不删除）。
 
         // 玩家提交反馈
         ServerPlayNetworking.registerGlobalReceiver(SubmitFeedbackPacket.TYPE, (payload, context) -> {
@@ -850,6 +907,42 @@ public class NpcAiMod implements ModInitializer {
             });
         });
 
+        // 测试角色（3.4.29）：管理员添加一条测试角色
+        ServerPlayNetworking.registerGlobalReceiver(com.kghua.npcai.network.SaveTestRolePacket.TYPE, (payload, context) -> {
+            context.server().execute(() -> {
+                ServerPlayer player = context.player();
+                if (!NpcAdminStorage.isAdmin(player.getUUID())) {
+                    player.sendSystemMessage(Component.literal("§c您不是NPC管理员"));
+                    return;
+                }
+                String error = com.kghua.npcai.service.TestRoleService.saveFromAdmin(player, payload);
+                if (error != null) {
+                    player.sendSystemMessage(Component.literal("§c" + error));
+                    return;
+                }
+                player.sendSystemMessage(Component.literal("§a测试角色已添加"));
+                com.kghua.npcai.service.TestRoleService.sync(context.server());
+            });
+        });
+
+        // 测试角色（3.4.29）：管理员删除一条测试角色
+        ServerPlayNetworking.registerGlobalReceiver(com.kghua.npcai.network.RemoveTestRolePacket.TYPE, (payload, context) -> {
+            context.server().execute(() -> {
+                ServerPlayer player = context.player();
+                if (!NpcAdminStorage.isAdmin(player.getUUID())) {
+                    player.sendSystemMessage(Component.literal("§c您不是NPC管理员"));
+                    return;
+                }
+                String error = com.kghua.npcai.service.TestRoleService.removeFromAdmin(player, payload.id());
+                if (error != null) {
+                    player.sendSystemMessage(Component.literal("§c" + error));
+                    return;
+                }
+                player.sendSystemMessage(Component.literal("§a测试角色已删除"));
+                com.kghua.npcai.service.TestRoleService.sync(context.server());
+            });
+        });
+
         // 管理员对被小脑玩家补发补偿（在线立即发放，离线排队上线补发）
         ServerPlayNetworking.registerGlobalReceiver(SendCompensationPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
@@ -905,9 +998,10 @@ public class NpcAiMod implements ModInitializer {
                 c.setAuthorId(player.getUUID());
                 c.setCreatedAt(System.currentTimeMillis());
                 c.setPeriod(Contribution.getCurrentPeriod());
+                c.setApproved(true); // 10-08 免审改版：提交即发布，无需审核
                 ContributionStorage.save(c);
-                // 投稿奖励改为审核通过后发放（管理端审核时发送奖励邮件），此处只提示等待审核
-                player.sendSystemMessage(Component.literal("§a请等待审核通过！奖励会以邮箱形式发送！"));
+                // 10-08 免审改版：奖励=每期各分区（角色/修饰符）点赞前三名固定 50/30/20 K币，期未结算时发邮件
+                player.sendSystemMessage(Component.literal("§a投稿成功，已直接发布！每期各分区点赞前三名可获 50/30/20 K币奖励"));
                 LOGGER.info("New contribution '{}' by {}", c.getTitle(), c.getAuthorName());
             });
         });
@@ -969,7 +1063,7 @@ public class NpcAiMod implements ModInitializer {
             });
         });
 
-        // 管理端审核投稿（通过=发投稿奖励邮件+作品归属期改为通过当期；不通过=删除作品+发驳回邮件）
+        // 管理端审核投稿（10-08 免审改版后为兼容路径：通过=仅改归属期不再发奖励；不通过=删除作品+发驳回邮件）
         ServerPlayNetworking.registerGlobalReceiver(ApproveContributionPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer player = context.player();
@@ -982,32 +1076,16 @@ public class NpcAiMod implements ModInitializer {
                     if (c == null) {
                         return;
                     }
-                    // 防重复审核：已审核通过的作品忽略重复点击（审字与详细页审核按钮同时消失），不会重复发放奖励
+                    // 防重复处理：已发布的作品忽略重复点击
                     if (c.isApproved()) {
                         return;
                     }
                     if (payload.approved()) {
                         // 审核通过：作品归属期数 = 审核通过时间所在期
+                        // 10-08 免审改版：此路径不再发放奖励（奖励=每期各分区点赞前三名固定 K币，期未结算发邮件）
                         c.setApproved(true);
                         c.setPeriod(Contribution.getCurrentPeriod());
                         ContributionStorage.save(c);
-                        // 发送投稿奖励邮件（设置中的每次投稿奖励，永久有效邮箱）
-                        ContributionRewardSettings settings = ContributionRewardStorage.getSettings();
-                        String rewardSummary = buildRewardSummary(settings.getPerSubmitCards(), settings.getPerSubmitLottery());
-                        sendRewardMail(context.server(), c.getAuthorName(), "投稿奖励！",
-                            "恭喜您的投稿通过审核，请点击下方领取投稿奖励！"
-                                + (rewardSummary.isEmpty() ? "" : "\n奖励：" + rewardSummary));
-                        if (c.getAuthorId() != null) {
-                            ServerPlayer author = context.server().getPlayerList().getPlayer(c.getAuthorId());
-                            if (author != null) {
-                                grantReward(author, settings.getPerSubmitCards(), settings.getPerSubmitLottery());
-                                author.sendSystemMessage(Component.literal(
-                                    "§a您的投稿《" + c.getTitle() + "》已通过审核，奖励已发送至邮箱！"));
-                            } else {
-                                // 离线：奖励计入待领，上线时补发
-                                ContributionRewardStorage.addPending(c.getAuthorId(), settings.getPerSubmitCards(), settings.getPerSubmitLottery());
-                            }
-                        }
                         player.sendSystemMessage(Component.literal("§a已审核通过：" + c.getTitle()));
                         LOGGER.info("Contribution approved by {}: {}", player.getName().getString(), c.getTitle());
                     } else {
@@ -1022,7 +1100,7 @@ public class NpcAiMod implements ModInitializer {
                 } catch (Exception e) {
                     LOGGER.error("Failed to process contribution approval {}", payload.contributionId(), e);
                 } finally {
-                    // 无论成功失败都刷新管理端列表，保证审核结果立即可见（审字/审核按钮随之消失）
+                    // 无论成功失败都刷新管理端列表，保证结果立即可见
                     if (player != null) {
                         sendContributionsTo(player);
                     }
@@ -1049,46 +1127,11 @@ public class NpcAiMod implements ModInitializer {
 
         // 投稿奖励结算已改为自动：每期到期后由服务器自动结算（见 autoSettleContributionPeriods）
 
-        // 同步装备：把玩家当前主副手+全部装备复制到NPC（空手/空槽=清空）
-        ServerPlayNetworking.registerGlobalReceiver(SyncEquipmentPacket.TYPE, (payload, context) -> {
-            context.server().execute(() -> {
-                ServerPlayer player = context.player();
-                CustomerServiceNpcEntity npc = null;
-                if (player.level().getEntity(player.getId()) instanceof CustomerServiceNpcEntity e) {
-                    npc = e;
-                } else if (player.getServer() != null) {
-                    // 优先找任意一个已存在的NPC（支持多个NPC）
-                    UUID anyNpcUuid = NpcDataManager.findAnyNpcUuid();
-                    if (anyNpcUuid != null) {
-                        for (ServerLevel level : player.getServer().getAllLevels()) {
-                            if (level.getEntity(anyNpcUuid) instanceof CustomerServiceNpcEntity e) {
-                                npc = e;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (npc == null) {
-                    player.sendSystemMessage(Component.literal("§c未找到NPC客服"));
-                    return;
-                }
-                NpcData data = NpcDataManager.get(npc.getUUID());
-                data.setEquipment(
-                    itemIdOf(player.getMainHandItem()),
-                    itemIdOf(player.getOffhandItem()),
-                    itemIdOf(player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD)),
-                    itemIdOf(player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST)),
-                    itemIdOf(player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.LEGS)),
-                    itemIdOf(player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET))
-                );
-                NpcDataManager.save(data);
-                // 应用到NPC实体
-                npc.refreshEquipmentFromData();
-                player.sendSystemMessage(Component.literal("§a已同步装备到NPC（含主副手和全部装备）"));
-            });
-        });
+        // S3：旧「同步装备到 NPC」随实体体系退役（模型 NPC 渲染烘焙模型，不穿装备；
+        // NpcData 的装备字段保留不动，数据不删）。
 
-        // 地图组成员按X键请求打开传送面板：服务端确认身份 + 查找NPC
+        // 地图组成员按X键请求打开传送面板：服务端确认身份
+        // S3：不再要求存在 NPC（传送点本就是全局存储、所有模型 NPC 共享）——仍限地图组权限。
         ServerPlayNetworking.registerGlobalReceiver(RequestMapTeleportPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer player = context.player();
@@ -1105,25 +1148,8 @@ public class NpcAiMod implements ModInitializer {
                         "§c你不是地图组成员，无法使用传送面板（请管理员在管理界面添加）"));
                     return;
                 }
-                int entityId = -1;
-                String npcName = "";
-                // 支持多个NPC：优先找任意一个已存在的NPC
-                UUID anyNpcUuid = NpcDataManager.findAnyNpcUuid();
-                if (anyNpcUuid != null) {
-                    for (ServerLevel level : context.server().getAllLevels()) {
-                        if (level.getEntity(anyNpcUuid) instanceof CustomerServiceNpcEntity npc) {
-                            entityId = npc.getId();
-                            npcName = npc.getNpcName();
-                            break;
-                        }
-                    }
-                }
-                if (entityId < 0) {
-                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
-                        "§c服务器还没有配置NPC，请先在管理界面添加NPC"));
-                    return;
-                }
-                ServerPlayNetworking.send(player, new OpenMapTeleportPacket(true, entityId, npcName));
+                // npcEntityId/npcName 已废弃：恒 0/空串（客户端不再据此接 NPC 实体面板）
+                ServerPlayNetworking.send(player, new OpenMapTeleportPacket(true, 0, ""));
             });
         });
 
@@ -1218,6 +1244,36 @@ public class NpcAiMod implements ModInitializer {
                 }
             });
         });
+
+        // 快捷竞猜面板选项点击（09-09 需求 5）：C2S → 权威校验（客户端可伪造，pick 三选一 + 金额 10~50）→
+        // 上行网站 predict.bet（addPredictBet 扣款下注）→ 结果经 predict.betAck 下行聊天反馈（PredictHandler）
+        ServerPlayNetworking.registerGlobalReceiver(GuessingBetPacket.TYPE, (payload, context) -> {
+            context.server().execute(() -> {
+                ServerPlayer player = context.player();
+                String pick = payload.pick();
+                int amount = payload.amount();
+                boolean valid = ("good".equals(pick) || "neutral".equals(pick) || "killer".equals(pick))
+                    && amount >= 10 && amount <= 50;
+                if (!valid) {
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                        "§c快捷竞猜参数异常，已忽略（pick=" + pick + " amount=" + amount + "）"));
+                    return;
+                }
+                com.google.gson.JsonObject ev = new com.google.gson.JsonObject();
+                ev.addProperty("type", "event");
+                com.google.gson.JsonObject body = new com.google.gson.JsonObject();
+                body.addProperty("type", "predict.bet");
+                com.google.gson.JsonObject data = new com.google.gson.JsonObject();
+                data.addProperty("gameId", player.getName().getString());
+                data.addProperty("pick", pick);
+                data.addProperty("amount", amount);
+                body.add("data", data);
+                ev.add("event", body);
+                if (!WebBridge.sendReliable(ev)) {
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c列车网站未连接，下注失败"));
+                }
+            });
+        });
     }
 
     private static String formatFeedbackTime(long millis) {
@@ -1262,41 +1318,6 @@ public class NpcAiMod implements ModInitializer {
                 player.sendSystemMessage(Component.literal("§e[提醒] 您有" + questionnaireCount + "个未填问卷！"));
             }
         }
-    }
-
-    private void registerNpcChunkLoadEvent() {
-        ServerChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
-            if (world.isClientSide) return;
-            // 支持多个NPC：遍历所有未删除的NPC数据，命中本区块则重生
-            for (NpcData data : NpcDataManager.loadAll()) {
-                if (!data.hasPosition() || data.isDeleted()) continue;
-                if (!data.getLevel().equals(world.dimension().location().toString())) continue;
-                // 已存在则跳过
-                if (world.getEntity(data.getNpcUuid()) != null) continue;
-
-                ChunkPos npcChunk = new ChunkPos(
-                    Mth.floor(data.getX()) >> 4,
-                    Mth.floor(data.getZ()) >> 4
-                );
-                if (!chunk.getPos().equals(npcChunk)) continue;
-
-                spawnNpcFromData(world, data);
-            }
-        });
-    }
-
-    private static void spawnNpcFromData(ServerLevel world, NpcData data) {
-        if (!data.hasPosition()) return;
-        CustomerServiceNpcEntity npc = new CustomerServiceNpcEntity(
-            data.getNpcUuid(), world, data.getX(), data.getY(), data.getZ(), data.getSkinName(), data.getDisplayName()
-        );
-        npc.setFollowMode(data.getFollowMode());
-        npc.setViewMode(data.getViewMode());
-        npc.setScale(data.getScale());
-        npc.setHeldItem(data.getHeldItem());
-        world.addFreshEntity(npc);
-        LOGGER.info("Respawned NPC from data: {} at [{}, {}, {}] in {}",
-            data.getNpcUuid(), data.getX(), data.getY(), data.getZ(), data.getLevel());
     }
 
     private static void executeCommand(net.minecraft.server.MinecraftServer server, String command) {
@@ -1545,9 +1566,11 @@ public class NpcAiMod implements ModInitializer {
             if (!record.shouldSendTo(playerName)) continue;
             if (record.hasDeliveredPlayer(playerName)) continue;
 
-            // 投递邮件（接入 habitrain_lottery 邮箱；身份卡+抽奖奖励在投递时立即发放）
+            // 投递邮件（接入 habitrain_lottery 邮箱；身份卡+抽奖奖励在投递时立即发放；
+            // 带 mailId+kcoins：K币附件同样在投递时上行 mail.reward 由网站账本入账，09-09）
             MailBridge.sendMail(player, "系统", record.getTitle(), record.getContent(),
-                record.getEndAt(), record.getCards(), record.getLotteryCount());
+                record.getEndAt(), record.getCards(), record.getLotteryCount(),
+                record.getId().toString(), record.getKcoins());
             record.addDeliveredPlayer(playerName);
             MailStorage.save(record);
             LOGGER.info("Delivered pending mail '{}' to player {}", record.getTitle(), playerName);
@@ -1579,23 +1602,23 @@ public class NpcAiMod implements ModInitializer {
     }
 
     /**
-     * 自动补偿检查：被脑次数达到阈值（如 5）或其倍数（5/10/15...）自动发补偿邮件。
-     * 计数不清零，已发倍数水位线记录在 deliveredMultiples（发过不重复）；阈值 &lt;=0 关闭自动发放。
-     * 被脑计数写入点（DeathEventHandler 两处 + JOIN 兜底）调用，幂等。
+     * 自动补偿检查（09-01 改版）：被脑次数 ≥ 阈值且今天还没发过 → 发一次补偿邮件。
+     * 一天只触发一次（deliveredDates 记录 uuid → 日期，跨天重置，与被脑榜每日清空联动）；
+     * 被脑 4 次（阈值 2 时）不会额外再发第二次，第二天被脑榜清零重新计数后再达阈值又发。
+     * 阈值 &lt;=0 关闭自动发放。被脑计数写入点（DeathEventHandler 两处 + JOIN 兜底）调用，幂等。
      */
     public static void checkAutoCompensation(MinecraftServer server, UUID uuid) {
         if (uuid == null || server == null) return;
         int threshold = CompensationSettingsStore.getSettings().getAutoThreshold();
         if (threshold <= 0) return;
         int count = CerebellumStorage.getBeCerebellumedCount(uuid);
-        if (count <= 0) return;
-        int multiple = count / threshold;
-        if (multiple <= 0 || multiple <= CompensationSettingsStore.getDeliveredMultiple(uuid)) return;
+        if (count < threshold) return;
+        if (CompensationSettingsStore.isDeliveredToday(uuid)) return;
         CompensationSendResult r = sendCompensation(server, uuid, count);
         if (r.ok()) {
-            CompensationSettingsStore.setDeliveredMultiple(uuid, multiple);
-            LOGGER.info("自动补偿：{} 被脑 {} 次（阈值 {}，倍数 {}）已发补偿邮件",
-                r.name(), count, threshold, multiple);
+            CompensationSettingsStore.markDelivered(uuid);
+            LOGGER.info("自动补偿：{} 被脑 {} 次（阈值 {}）已发补偿邮件（今日仅一次）",
+                r.name(), count, threshold);
         }
     }
 
@@ -1628,13 +1651,6 @@ public class NpcAiMod implements ModInitializer {
         }
     }
 
-    /** 物品栈 → 注册ID字符串（空栈/空气 → ""） */
-    private static String itemIdOf(net.minecraft.world.item.ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return "";
-        net.minecraft.resources.ResourceLocation key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem());
-        return key != null ? key.toString() : "";
-    }
-
     private static void sendContributionsTo(ServerPlayer player) {
         try {
             List<Contribution> all = ContributionStorage.loadAll();
@@ -1651,14 +1667,6 @@ public class NpcAiMod implements ModInitializer {
         }
     }
 
-    /** 4种身份卡类型（顺序与基座mod进度背包展示一致：杀手/平民/独赢中立/杀手中立） */
-    private static final ProgressionState.FactionCardType[] REWARD_CARD_TYPES = {
-        ProgressionState.FactionCardType.KILLER,
-        ProgressionState.FactionCardType.CIVILIAN,
-        ProgressionState.FactionCardType.NEUTRAL,
-        ProgressionState.FactionCardType.NEUTRAL_FOR_KILLER
-    };
-
     /** 构建奖励摘要文本（全部为0返回空字符串） */
     public static String buildRewardSummary(int[] cards, int lottery) {
         StringBuilder sb = new StringBuilder();
@@ -1673,25 +1681,30 @@ public class NpcAiMod implements ModInitializer {
         return sb.toString().trim();
     }
 
-    /** 发放奖励：身份卡（基座mod进度背包）+抽奖次数（与投稿奖励 grantReward 一致） */
+    /**
+     * 发放投稿奖励。3.0.0（09-29）起转交 {@link com.kghua.npcai.service.RewardGranter}
+     * ——与邮件奖励共用同一条发卡路径（走作者 API，不再直连 SRE 的 ProgressionDataManager）；
+     * 「抽奖次数」在新抽奖系统里已不存在，只记日志不再发放。
+     */
     public static void grantReward(ServerPlayer player, int[] cards, int lottery) {
         try {
-            for (int i = 0; i < 4 && i < cards.length; i++) {
-                if (cards[i] > 0) {
-                    ProgressionDataManager.addFactionCard(player, REWARD_CARD_TYPES[i], cards[i]);
-                }
-            }
-            if (lottery > 0) {
-                ItemSkinManager.addLootChance(player, lottery);
-            }
+            com.kghua.npcai.service.RewardGranter.grantCards(player, cards);
+            com.kghua.npcai.service.RewardGranter.noteLegacyLottery(player, lottery);
         } catch (Exception e) {
             LOGGER.error("Failed to grant contribution reward to {}", player.getName().getString(), e);
         }
     }
 
     /**
+     * 每期每分区（角色/修饰符）点赞前三名的固定 K币奖励（10-08 拍板 50/30/20）。
+     * 10-26 修正：旧值误写 50_000/30_000/20_000（把「50K币」当成五万）——按用户口径
+     * 「N K币 = 字面 N，K 不是千倍乘数」改为 50/30/20；已发错的第 6 期由运营单独更正。
+     */
+    private static final int[] CONTRIBUTION_PLACE_KCOINS = {50, 30, 20};
+
+    /**
      * 自动结算所有已结束且未结算的投稿期（服务器启动时与每60秒检测调用）。
-     * 每期时间一到自动结算：前三名获得奖励。
+     * 每期时间一到自动结算：各分区（角色/修饰符）点赞前三名获得固定 K币奖励。
      */
     private static void autoSettleContributionPeriods(MinecraftServer server) {
         try {
@@ -1707,52 +1720,54 @@ public class NpcAiMod implements ModInitializer {
     }
 
     /**
-     * 结算某期投稿前三名奖励（自动触发，幂等）。
-     * 按点赞数降序（同赞取投稿更早者在前）；
-     * 奖励以永久有效邮箱（无结束时间）发送到玩家邮箱；在线直接发放，离线计入待领（上线补发）。
+     * 结算某期投稿奖励（自动触发，幂等）。
+     * 10-08 免审改版：按分区（角色/修饰符）分别取点赞前三名（同赞取投稿更早者在前），
+     * 固定发放 50/30/20 K币（绿苹果严格分离：只走邮件 K币通道）。
+     * 奖励以永久有效邮箱发送；在线立即投递，离线由 deliverPendingMailToPlayer 上线自动投递。
      */
     private static void settleContributionPeriod(MinecraftServer server, int period) {
         if (period >= Contribution.getCurrentPeriod()) return;
         if (!ContributionRewardStorage.markSettled(period)) return;
-        List<Contribution> list = new ArrayList<>();
-        for (Contribution c : ContributionStorage.loadAll()) {
-            // 仅已审核通过的作品参与排名（未审核/已驳回的不参与）
-            if (c.getPeriod() == period && c.isApproved()) list.add(c);
-        }
-        list.sort(java.util.Comparator.comparingInt(Contribution::getLikes).reversed()
-            .thenComparingLong(Contribution::getCreatedAt));
-
-        ContributionRewardSettings settings = ContributionRewardStorage.getSettings();
         String[] placeNames = {"一", "二", "三"};
         int granted = 0;
-        for (int i = 0; i < 3 && i < list.size(); i++) {
-            Contribution c = list.get(i);
-            int[] cards = settings.getPlaceCards(i);
-            int lottery = settings.getPlaceLottery(i);
-            if (ContributionRewardSettings.isAllZero(cards, lottery)) continue;
-            String rewardSummary = buildRewardSummary(cards, lottery);
-            // 永久有效邮箱（endAt=0 无结束时间）：奖励通知直达玩家邮箱
-            sendRewardMail(server, c.getAuthorName(), "投稿高点赞奖励！",
-                "恭喜您投稿的作品成为本期点赞热度第" + placeNames[i] + "名，请点击下方领取专属奖励！"
-                    + (rewardSummary.isEmpty() ? "" : "\n奖励：" + rewardSummary));
-            ServerPlayer target = server.getPlayerList().getPlayer(c.getAuthorId());
-            if (target != null) {
-                grantReward(target, cards, lottery);
-                target.sendSystemMessage(Component.literal(
-                    "§6恭喜！你在第" + period + "期投稿中获第" + placeNames[i] + "名，奖励已发送至邮箱"));
-            } else {
-                ContributionRewardStorage.addPending(c.getAuthorId(), cards, lottery);
+        for (String type : Contribution.TYPES) {
+            List<Contribution> list = new ArrayList<>();
+            for (Contribution c : ContributionStorage.loadAll()) {
+                // 仅已发布作品参与排名，且按分区分别排名（旧版遗留未发布的不参与）
+                if (c.getPeriod() == period && c.isApproved() && type.equals(c.getType())) list.add(c);
             }
-            granted++;
+            list.sort(java.util.Comparator.comparingInt(Contribution::getLikes).reversed()
+                .thenComparingLong(Contribution::getCreatedAt));
+            for (int i = 0; i < CONTRIBUTION_PLACE_KCOINS.length && i < list.size(); i++) {
+                Contribution c = list.get(i);
+                int kcoins = CONTRIBUTION_PLACE_KCOINS[i];
+                // 永久有效邮箱（endAt=0 无结束时间）：K币随邮件发放（投递时上行 mail.reward 幂等入账）
+                sendRewardMail(server, c.getAuthorName(), "投稿高点赞奖励！",
+                    "恭喜您投稿的作品成为本期【" + type + "】分区点赞热度第" + placeNames[i] + "名，"
+                        + kcoins + " K币奖励已随本邮件发放！", kcoins);
+                ServerPlayer target = server.getPlayerList().getPlayer(c.getAuthorId());
+                if (target != null) {
+                    target.sendSystemMessage(Component.literal(
+                        "§6恭喜！你在第" + period + "期投稿【" + type + "】分区中获第" + placeNames[i] + "名，"
+                            + kcoins + " K币奖励已发送至邮箱"));
+                }
+                granted++;
+            }
         }
-        LOGGER.info("第{}期投稿前三名已自动结算，共发放{}名", period, granted);
+        LOGGER.info("第{}期投稿分区间前三名已自动结算，共发放{}名（固定 K币奖励）", period, granted);
+    }
+
+    /** 发送永久奖励邮件（kcoins=0 的兼容入口）。 */
+    public static void sendRewardMail(MinecraftServer server, String playerName, String title, String content) {
+        sendRewardMail(server, playerName, title, content, 0);
     }
 
     /**
      * 发送永久奖励邮件（endAt=0 = 无结束时间，长期有效）。
      * 白名单单人投递；在线玩家立即投递，离线玩家下次上线时由 deliverPendingMailToPlayer 自动投递。
+     * kcoins>0 时随邮件发放 K币：投递时上行 mail.reward → 网站 grantMailKreward（mail_id+game_id 幂等）。
      */
-    public static void sendRewardMail(MinecraftServer server, String playerName, String title, String content) {
+    public static void sendRewardMail(MinecraftServer server, String playerName, String title, String content, int kcoins) {
         try {
             long now = System.currentTimeMillis();
             MailRecord record = new MailRecord(UUID.randomUUID());
@@ -1763,6 +1778,7 @@ public class NpcAiMod implements ModInitializer {
             record.setStartAt(now);
             record.setEndAt(0); // 0 = 永久有效（无结束时间）
             record.setSentAt(now);
+            record.setKcoins(kcoins);
             MailStorage.save(record);
             ServerPlayer online = server.getPlayerList().getPlayerByName(playerName);
             if (online != null) {
@@ -1773,13 +1789,14 @@ public class NpcAiMod implements ModInitializer {
         }
     }
 
-    private static void sendNpcData(ServerPlayer player, CustomerServiceNpcEntity npc) {
-        NpcData data = NpcDataManager.get(npc.getUUID());
+    /** S3：数据来自共用单例（mainNpcData），entityId 已废弃恒 0。 */
+    private static void sendNpcData(ServerPlayer player) {
+        NpcData data = NpcDataManager.mainNpcData();
         ServerPlayNetworking.send(player, new SyncNpcDataPacket(
-            npc.getId(),
+            0,
             data.getDisplayName(),
             data.getSkinName(),
-            // 全局传送点：所有 NPC 共享互通
+            // 全局传送点：所有模型 NPC 共享互通
             TeleportPointStorage.getPoints()
         ));
     }
@@ -1841,7 +1858,9 @@ public class NpcAiMod implements ModInitializer {
                     }
                 }
                 if (uuid == null) {
-                    uuid = UUID.nameUUIDFromBytes(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    // 3.2.4：三级解析兜底（在线/索引/离线 MD5）——与全链路口径一致；
+                    // 原为裸名 MD5（nameUUIDFromBytes），既非离线 UUID 规则也查不到真数据
+                    uuid = OfflineUuid.of(name);
                 }
                 entries.add(new SyncCerebellumSettingsPacket.CerebellumEntry(
                     uuid, name,
@@ -1887,23 +1906,30 @@ public class NpcAiMod implements ModInitializer {
         }
     }
 
-    public static void openAdminScreen(ServerPlayer player, CustomerServiceNpcEntity npc) {
-        NpcData data = NpcDataManager.get(npc.getUUID());
+    /**
+     * 打开 NPC 管理端（S3：模型 NPC 体系）。
+     * 数据来自共用单例 {@link NpcDataManager#mainNpcData()}（所有模型 NPC 共用一份数据），
+     * entityId 已废弃恒 0；坐标显示为被右键的模型方块位置。
+     */
+    public static void openAdminScreen(ServerPlayer player, net.minecraft.core.BlockPos pos) {
+        NpcData data = NpcDataManager.mainNpcData();
         ServerPlayNetworking.send(player, new OpenNpcAdminPacket(
-            npc.getId(),
+            0,
             data.getDisplayName(),
             data.getSkinName(),
-            npc.getX(), npc.getY(), npc.getZ(),
+            pos.getX(), pos.getY(), pos.getZ(),
             data.getFollowMode().ordinal(),
             data.getViewMode().ordinal(),
             data.getScale(),
             data.getHeldItem(),
-            // 全局传送点：所有 NPC 共享互通
+            // 全局传送点：所有模型 NPC 共享互通
             TeleportPointStorage.getPoints(),
             data.getRoamX(), data.getRoamY(), data.getRoamZ(), data.getRoamRadius()
         ));
         ServerPlayNetworking.send(player, new SyncCompensationRulesPacket(CompensationStorage.getAll()));
         ServerPlayNetworking.send(player, new SyncCompensationSettingsPacket(CompensationSettingsStore.getSettings()));
+        // 测试角色列表（「测试设置」页签）
+        ServerPlayNetworking.send(player, com.kghua.npcai.service.TestRoleService.buildSyncPacket());
         ServerPlayNetworking.send(player, new SyncCerebellumSettingsPacket(
             CerebellumStorage.getSettings(), buildCerebellumLeaderboard(player.getServer()), buildBeCerebellumed(player.getServer())));
     }

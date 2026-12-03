@@ -2,30 +2,40 @@ package com.kghua.npcai.service;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.habitrain.lottery.storage.PlayerLotteryData;
-import com.habitrain.lottery.storage.PlayerLotteryStore;
+import com.habitrain.lottery.api.player.HabiSkinPlayerApi;
+import com.habitrain.lottery.api.skin.SkinDefinition;
+import com.habitrain.lottery.api.skin.SkinQuality;
 import com.kghua.npcai.data.CerebellumStorage;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import io.wifi.starrailexpress.progression.ProgressionDataManager;
 import io.wifi.starrailexpress.progression.ProgressionState;
-import io.wifi.starrailexpress.util.ItemSkinManager;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.ReadOnlyScoreInfo;
 import net.minecraft.world.scores.ScoreHolder;
 
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 
 /**
  * 个人数据聚合（网站 stats.mine/skins.mine）：
- * 战绩 + 小脑（计分板权威）+ 4 身份卡 + 金币/抽奖次数 + 四类皮肤。
+ * 战绩 + 小脑（计分板权威）+ 4 身份卡 + 金币/抽奖次数 + 各类皮肤。
  * 战绩/小脑/金币/皮肤离线可读（habitrain 落盘即权威快照：上线 onPlayerJoin 同步、下线 onPlayerQuit
  * 保存，网站随时读到最近一次在线状态）；身份卡依赖 SRE 在线内存态，离线时缺省。
+ *
+ * <p>2.6.1（09-17）：皮肤清单改由作者 API 驱动（{@link HabiSkinPlayerApi#unlockedAll} +
+ * {@link SkinDefinition#SUPPORTED_TYPES}），硬编码的 SKIN_TYPES 常量已删——
+ * 作者以后注册新的皮肤类型（帽子就是这么进来的），这里不用再改一行。
+ *
+ * <p>3.0.0（09-29）：上游换血后金币与抽数不复存在，`economy` 只剩绿苹果；
+ * 皮肤的颜色/品质/中文名改问 {@link HabiAssets}/{@link LangDict}（不再走 SRE 的 ItemSkinManager，
+ * 它对新一代内容包恒返回灰色），键统一成 **wire 类型**（revolver → gun），与网站既有图标对齐。
  */
 public final class PlayerDataService {
-    private static final String[] SKIN_TYPES = {"knife", "revolver", "bat", "grenade"};
 
     private PlayerDataService() {}
 
@@ -45,24 +55,22 @@ public final class PlayerDataService {
         cer.addProperty("pending", CerebellumStorage.getPendingCount(OfflineUuid.of(gameId)));
         r.add("cerebellum", cer);
 
-        // 身份卡：仅在线（SRE 进度数据无落盘）
+        // 身份卡：仅在线（SRE 进度数据无落盘）——SRE 的类，与本次 habitrain API 迁移无关
         if (player != null) {
             r.add("cards", cardsOf(player));
         }
-        // 金币/抽数/皮肤：habitrain 落盘离线可读（上线 onPlayerJoin 同步、下线 onPlayerQuit 保存）
+        // 绿苹果/皮肤：habitrain 落盘离线可读（走作者 API，在线离线同源）
         UUID uuid = uuidOf(gameId);
-        PlayerLotteryData data = PlayerLotteryStore.get().getOrLoad(uuid);
         JsonObject eco = new JsonObject();
-        eco.addProperty("coins", PlayerLotteryStore.get().getCoinNum(uuid));
-        eco.addProperty("draws", PlayerLotteryStore.get().getLootChance(uuid));
+        eco.addProperty("greenApples", HabiAssets.greenApples(uuid));
         r.add("economy", eco);
-        r.add("skins", skinsOfStore(data));
+        r.add("skins", skinsOf(server, uuid));
         return r;
     }
 
-    /** skins.mine：四类皮肤（name + color，default 恒有；离线读 habitrain 落盘） */
+    /** skins.mine：各类皮肤（name + color，default 恒有；离线读 habitrain 落盘） */
     public static JsonObject skinsOnly(MinecraftServer server, String gameId) {
-        return skinsOfStore(PlayerLotteryStore.get().getOrLoad(uuidOf(gameId)));
+        return skinsOf(server, uuidOf(gameId));
     }
 
     /** 4 种身份卡数量（顺序：杀手/平民/独赢中立/杀手中立，与进度背包一致） */
@@ -77,31 +85,68 @@ public final class PlayerDataService {
         return cards;
     }
 
-    /** 落盘权威皮肤列表（unlocked 以 canonical key 存储 gun→revolver，只遍历 canonical 避免双键重复） */
-    private static JsonObject skinsOfStore(PlayerLotteryData data) {
+    /**
+     * 皮肤列表（作者 API 权威：unlockedAll 已按 canonical 归并）。
+     *
+     * ★ 键一律是 **wire 类型**（revolver → gun）。上游注册表与落盘都用 canonical（revolver），
+     * 但网站上已有 300+ 张 {@code gun_<id>.png} 图标与历史挂牌数据——换成 revolver 会一次性废掉它们。
+     * 换算只在这里做一次（{@link LangDict#wire}），网站永远只看到 gun。
+     *
+     * 类型清单 = 作者注册的全部类型（{@code SkinDefinition.SUPPORTED_TYPES}）∪ 该玩家实际拥有的类型：
+     * 「作者注册类型」这一层是给网站前端的硬约束——「我的」页面直接 mine.skins![t.key].map(...)，
+     * 少一个键整页就崩；而 unlockedAll 只列出「有解锁记录」的类型，新玩家会一个键都没有。
+     *
+     * ★ 颜色/品质/中文名一律问 {@link HabiSkinApi} 与 {@link LangDict}，不再走 SRE 的
+     * {@code ItemSkinManager}——内容包换成 habitrain_skins + pifu 之后，SRE 侧不再注册这些皮肤，
+     * 旧写法对每一张都恒返回灰色（而且换血前它也只认 SRE 自己的命名空间）。
+     */
+    private static JsonObject skinsOf(MinecraftServer server, UUID uuid) {
+        Map<String, List<String>> owned = safeUnlocked(uuid);
+        Set<String> types = new TreeSet<>();
+        for (String t : SkinDefinition.SUPPORTED_TYPES) {
+            types.add(LangDict.wire(LangDict.canonical(t)));
+        }
+        for (String t : owned.keySet()) {
+            types.add(LangDict.wire(LangDict.canonical(t)));
+        }
+
         JsonObject skins = new JsonObject();
-        for (String type : SKIN_TYPES) {
+        for (String type : types) {
             JsonArray arr = new JsonArray();
-            arr.add(skinEntry(type, "default"));
-            Map<String, Boolean> owned = data.unlocked.get(type);
-            if (owned != null) {
-                for (Map.Entry<String, Boolean> e : owned.entrySet()) {
-                    if ("default".equalsIgnoreCase(e.getKey())) continue;
-                    if (!Boolean.TRUE.equals(e.getValue())) continue;
-                    arr.add(skinEntry(type, e.getKey()));
-                }
+            arr.add(skinEntry(server, type, "default"));
+            for (String name : owned.getOrDefault(canonicalOf(type), List.of())) {
+                if (name == null || "default".equalsIgnoreCase(name)) continue;
+                arr.add(skinEntry(server, type, name));
             }
             skins.add(type, arr);
         }
         return skins;
     }
 
-    private static JsonObject skinEntry(String type, String name) {
+    /** wire 类型 → 上游用的 canonical（gun → revolver），用于回查玩家资产 */
+    private static String canonicalOf(String wireType) {
+        return LangDict.canonical(wireType);
+    }
+
+    /** 单条皮肤：id + 中文名 + 颜色 + 品质（网站按 type/id 拼图标、按品质上色） */
+    private static JsonObject skinEntry(MinecraftServer server, String type, String name) {
         JsonObject s = new JsonObject();
         s.addProperty("name", name);
-        ItemSkinManager.Skin skin = ItemSkinManager.getSkins(type).get(name);
-        s.addProperty("color", skin != null ? skin.getColor() : 0x9E9E9E);
+        s.addProperty("label", LangDict.skinName(server, type, name));
+        SkinDefinition def = HabiAssets.skin(canonicalOf(type), name).orElse(null);
+        s.addProperty("color", def != null ? def.color() : 0x9E9E9E);
+        SkinQuality q = def == null ? null : def.quality();
+        s.addProperty("quality", q == null ? "" : q.id());
         return s;
+    }
+
+    private static Map<String, List<String>> safeUnlocked(UUID uuid) {
+        try {
+            Map<String, List<String>> m = HabiSkinPlayerApi.unlockedAll(uuid);
+            return m == null ? Map.of() : m;
+        } catch (Throwable t) {
+            return Map.of();
+        }
     }
 
     /** 计分板只读取值（未上榜=0；不存在该 objective=0） */

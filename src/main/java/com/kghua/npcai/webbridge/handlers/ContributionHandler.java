@@ -36,6 +36,8 @@ public class ContributionHandler implements CommandDispatcher.Handler {
             case "contrib.pending" -> ContributionService.pending(server, gameId);
             case "contrib.export" -> ContributionService.export(server, gameId,
                 HandlerUtil.requireUuid(args, "contributionId"));
+            // 11-11：公开的往期回顾（每期每分区前三名；只读，无权限）
+            case "contrib.archive" -> ContributionService.archive(server);
             case "contrib.history" -> {
                 HandlerUtil.requireAdmin(server, gameId);
                 Integer period = args.has("period") ? args.get("period").getAsInt() : null;
