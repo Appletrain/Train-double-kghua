@@ -41,13 +41,19 @@ public final class KcardBridge {
      * @return true = 已连上网站并送出；false = 网站未连接
      */
     public static boolean sendQuery(ServerPlayer player, long pos) {
+        long reqGen = KcardOwnershipCache.issueQuery(player.getUUID());
+        return sendQuery(player, pos, reqGen);
+    }
+
+    public static boolean sendQuery(ServerPlayer player, long pos, long reqGen) {
         JsonObject out = new JsonObject();
         out.addProperty("type", "event");
         JsonObject ev = new JsonObject();
         ev.addProperty("type", "kcard.query");
         JsonObject data = new JsonObject();
         data.addProperty("gameId", player.getGameProfile().getName()); // 身份口径：玩家名 = gameId
-        data.addProperty("rid", UUID.randomUUID().toString());         // 对账用；网站原样带回
+        data.addProperty("rid", KcardOwnershipCache.encodeRid(player.getUUID(), reqGen));
+        data.addProperty("reqId", reqGen);
         if (pos != 0L) {
             net.minecraft.core.BlockPos bp = net.minecraft.core.BlockPos.of(pos);
             data.addProperty("dimension", player.level().dimension().location().toString());

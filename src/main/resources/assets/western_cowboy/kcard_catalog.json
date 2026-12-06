@@ -1,0 +1,639 @@
+{
+  "level": "legendary",
+  "levelLabel": "传说",
+  "fxLabels": {
+    "star": "星芒",
+    "dot": "光点"
+  },
+  "finishes": {
+    "silver": "银箔",
+    "gold": "烫金",
+    "pearl": "珠光",
+    "exclusive": "专属炫彩"
+  },
+  "backs": {
+    "white": "白色",
+    "black": "黑色",
+    "gold": "金色",
+    "rainbow": "炫彩"
+  },
+  "cards": [
+    {
+      "slug": "yiduck",
+      "title": "一一与小黄鸭",
+      "english": "DUCK",
+      "num": 1,
+      "gen": "gen1",
+      "rare": true,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "yi-avatar",
+      "title": "一一头像",
+      "english": "AVATAR",
+      "num": 2,
+      "gen": "gen1",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "lumberjack",
+      "title": "光头强",
+      "english": "LUMBERJACK",
+      "num": 3,
+      "gen": "gen1",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "light",
+      "title": "夜神月",
+      "english": "LIGHT",
+      "num": 6,
+      "gen": "gen1",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "ultraman",
+      "title": "奥特曼",
+      "english": "ULTRAMAN",
+      "num": 7,
+      "gen": "gen1",
+      "rare": true,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "villain",
+      "title": "宇智波歹徒",
+      "english": "VILLAIN",
+      "num": 8,
+      "gen": "gen1",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "sasuke",
+      "title": "宇智波佐助",
+      "english": "SASUKE",
+      "num": 9,
+      "gen": "gen1",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "lala",
+      "title": "拉拉",
+      "english": "LALA",
+      "num": 10,
+      "gen": "gen1",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "wolf",
+      "title": "狼外婆",
+      "english": "WOLF",
+      "num": 11,
+      "gen": "gen1",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "pikachu",
+      "title": "皮卡丘",
+      "english": "PIKACHU",
+      "num": 12,
+      "gen": "gen1",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "wedding",
+      "title": "结婚",
+      "english": "WEDDING",
+      "num": 13,
+      "gen": "gen1",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "muscle",
+      "title": "肌肉群主",
+      "english": "MUSCLE",
+      "num": 14,
+      "gen": "gen1",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "clue",
+      "title": "蛛丝马迹",
+      "english": "CLUE",
+      "num": 15,
+      "gen": "gen1",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "tigger",
+      "title": "跳跳虎",
+      "english": "TIGGER",
+      "num": 16,
+      "gen": "gen1",
+      "rare": true,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "portrait",
+      "title": "黄鸭头像",
+      "english": "PORTRAIT",
+      "num": 17,
+      "gen": "gen1",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "abstract",
+      "title": "黑一一",
+      "english": "ABSTRACT",
+      "num": 18,
+      "gen": "gen1",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "germany",
+      "title": "德国",
+      "english": "GERMANY",
+      "num": 19,
+      "gen": "gen2",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "minion",
+      "title": "小黄人",
+      "english": "MINION",
+      "num": 20,
+      "gen": "gen2",
+      "rare": true,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "tomjerry",
+      "title": "猫和老鼠",
+      "english": "TOM & JERRY",
+      "num": 21,
+      "gen": "gen2",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "identityv",
+      "title": "第五人格",
+      "english": "IDENTITY V",
+      "num": 22,
+      "gen": "gen2",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "twilight",
+      "title": "紫悦",
+      "english": "TWILIGHT",
+      "num": 23,
+      "gen": "gen2",
+      "rare": false,
+      "fx": true,
+      "exclusive": null
+    },
+    {
+      "slug": "kg",
+      "title": "KG",
+      "english": "KG",
+      "num": 1,
+      "gen": "gen3",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#23232a",
+        "color2": "#c0392b",
+        "edge": [
+          "#23232a",
+          "#c0392b",
+          "#c9a24a"
+        ],
+        "accent": "#f2c6c4"
+      }
+    },
+    {
+      "slug": "xiaoyu",
+      "title": "小鱼",
+      "english": "XIAOYU",
+      "num": 2,
+      "gen": "gen3",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#2aa7cc",
+        "edge": [
+          "#1f63b3",
+          "#3fd0e8",
+          "#f5f3f7"
+        ],
+        "accent": "#c4e2f2"
+      }
+    },
+    {
+      "slug": "apple",
+      "title": "苹果",
+      "english": "APPLE",
+      "num": 3,
+      "gen": "gen3",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#1f5c2e",
+        "color2": "#3fae4a",
+        "edge": [
+          "#3fae4a",
+          "#141414",
+          "#c0392b"
+        ],
+        "accent": "#c4f2c7"
+      }
+    },
+    {
+      "slug": "yiyi",
+      "title": "一一",
+      "english": "YIYI",
+      "num": 4,
+      "gen": "gen3",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#2a4d8f",
+        "color2": "#7fb2e0",
+        "edge": [
+          "#2a4d8f",
+          "#7fb2e0",
+          "#5f3a9e"
+        ],
+        "accent": "#c6daf1"
+      }
+    },
+    {
+      "slug": "kotoba",
+      "title": "小言",
+      "english": "KOTOBA",
+      "num": 5,
+      "gen": "gen3",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#4a2a78",
+        "color2": "#a06ee8",
+        "edge": [
+          "#8c2028",
+          "#e8852e",
+          "#8a4fc0"
+        ],
+        "rim": [
+          "#a979f0"
+        ],
+        "accent": "#d3c4f2"
+      }
+    },
+    {
+      "slug": "duck",
+      "title": "小黄鸭",
+      "english": "DUCK",
+      "num": 6,
+      "gen": "gen3",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#f6b8cf",
+        "edge": [
+          "#f0923a",
+          "#f4a6c2",
+          "#f5f3f7"
+        ],
+        "rim": [
+          "#f6a8c8"
+        ],
+        "accent": "#f2c4d5"
+      }
+    },
+    {
+      "slug": "qiaokeli",
+      "title": "巧克力",
+      "english": "CHOCOLATE",
+      "num": 7,
+      "gen": "gen3",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#b05a18",
+        "color2": "#c89468",
+        "edge": [
+          "#e8852e",
+          "#c89468"
+        ],
+        "rim": [
+          "#ffb84a"
+        ],
+        "accent": "#f2d6c4"
+      }
+    },
+    {
+      "slug": "nanami",
+      "title": "七海",
+      "english": "NANAMI",
+      "num": 8,
+      "gen": "gen3",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#e88ab4",
+        "color2": "#f6c4d8",
+        "edge": [
+          "#f0c8b0",
+          "#f2a7c3",
+          "#f5f3f7"
+        ],
+        "rim": [
+          "#f2a7c3"
+        ],
+        "accent": "#f2c4d6"
+      }
+    },
+    {
+      "slug": "huadao",
+      "title": "花导",
+      "english": "HUADAO",
+      "num": 9,
+      "gen": "gen3",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#7a1f33",
+        "color2": "#c94f7c",
+        "edge": [
+          "#f06aa8",
+          "#c94f7c",
+          "#8c2038"
+        ],
+        "rim": [
+          "#e0488f"
+        ],
+        "accent": "#f2c4d0"
+      }
+    },
+    {
+      "slug": "changsheng",
+      "title": "长生",
+      "english": "CHANGSHENG",
+      "num": 10,
+      "gen": "gen3",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#e8852e",
+        "edge": [
+          "#c8323a",
+          "#e8852e",
+          "#8a4fc0",
+          "#3fae4a"
+        ],
+        "rim": [
+          "#6a3aa0"
+        ],
+        "accent": "#f2d2c4"
+      }
+    },
+    {
+      "slug": "lengmou",
+      "title": "冷眸",
+      "english": "LENGMOU",
+      "num": 11,
+      "gen": "gen3",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#6a3aa8",
+        "color2": "#4a8ae0",
+        "edge": [
+          "#2a6de0",
+          "#f5f3f7",
+          "#8a5fbf"
+        ],
+        "rim": [
+          "#3fd0e8",
+          "#a06ee8",
+          "#f26ab8",
+          "#ffffff"
+        ],
+        "accent": "#c4d2f2"
+      }
+    },
+    {
+      "slug": "sanyin",
+      "title": "三印",
+      "english": "SANYIN",
+      "num": 1,
+      "gen": "gen4",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#bfa05c",
+        "color2": "#5fa848",
+        "edge": [
+          "#c2a35e",
+          "#63ae4a",
+          "#e0483a"
+        ],
+        "rim": [
+          "#ff5a3c"
+        ],
+        "accent": "#ccf2c4"
+      }
+    },
+    {
+      "slug": "yingsong",
+      "title": "千万迎松",
+      "english": "YINGSONG",
+      "num": 2,
+      "gen": "gen4",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#14141e",
+        "color2": "#2fd7ff",
+        "edge": [
+          "#2fd7ff",
+          "#ff3fd0",
+          "#4dff5a",
+          "#9b4fe0"
+        ],
+        "rim": [
+          "#35e0ff"
+        ],
+        "accent": "#c4e4f2"
+      }
+    },
+    {
+      "slug": "kamuka",
+      "title": "卡慕卡",
+      "english": "KAMUKA",
+      "num": 3,
+      "gen": "gen4",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#9fc8e6",
+        "color2": "#d8d2c0",
+        "edge": [
+          "#8fc6ea",
+          "#d8d2c0",
+          "#e03a3a"
+        ],
+        "rim": [
+          "#ff4a3a"
+        ],
+        "accent": "#e4e0d5"
+      }
+    },
+    {
+      "slug": "halei",
+      "title": "哈雷",
+      "english": "HALEI",
+      "num": 4,
+      "gen": "gen4",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#f2f0ea",
+        "color2": "#f2b82a",
+        "edge": [
+          "#f2b82a",
+          "#ff8a2e",
+          "#f5f3f7"
+        ],
+        "rim": [
+          "#ffb020"
+        ],
+        "accent": "#f2dec4"
+      }
+    },
+    {
+      "slug": "yuebing",
+      "title": "玥饼",
+      "english": "YUEBING",
+      "num": 5,
+      "gen": "gen4",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#f2c8d4",
+        "color2": "#37c4d8",
+        "edge": [
+          "#f2a8c0",
+          "#3fc8d8",
+          "#e84a5a"
+        ],
+        "rim": [
+          "#e0356e"
+        ],
+        "accent": "#c4e9f2"
+      }
+    },
+    {
+      "slug": "zisu",
+      "title": "紫苏",
+      "english": "ZISU",
+      "num": 6,
+      "gen": "gen4",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#3a4068",
+        "color2": "#b89ee8",
+        "edge": [
+          "#4a5280",
+          "#b89ee8",
+          "#e8483e"
+        ],
+        "rim": [
+          "#ff5a4a"
+        ],
+        "accent": "#d4c6f0"
+      }
+    },
+    {
+      "slug": "qiuyin",
+      "title": "蚯蚓",
+      "english": "QIUYIN",
+      "num": 7,
+      "gen": "gen4",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#eaf4ee",
+        "color2": "#5fd8a0",
+        "edge": [
+          "#5fd8a0",
+          "#f5f3f7",
+          "#a07ae0"
+        ],
+        "rim": [
+          "#a984ff"
+        ],
+        "accent": "#c4f2d9"
+      }
+    },
+    {
+      "slug": "aka",
+      "title": "阿卡",
+      "english": "AKA",
+      "num": 8,
+      "gen": "gen4",
+      "rare": false,
+      "fx": false,
+      "exclusive": {
+        "color": "#c4322e",
+        "color2": "#f08ab0",
+        "edge": [
+          "#d43a36",
+          "#7a4a38",
+          "#f08ab0"
+        ],
+        "rim": [
+          "#fff0e4"
+        ],
+        "accent": "#f2c4d3"
+      }
+    }
+  ]
+}

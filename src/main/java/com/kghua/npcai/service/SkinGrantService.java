@@ -3,7 +3,7 @@ package com.kghua.npcai.service;
 import com.google.gson.JsonObject;
 import com.habitrain.lottery.api.player.HabiSkinPlayerApi;
 import com.habitrain.lottery.api.skin.SkinDefinition;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import com.kghua.npcai.webbridge.WebException;
 import net.minecraft.network.chat.Component;
@@ -18,11 +18,11 @@ import java.util.UUID;
  * <p>与 {@link SkinGiftService}（玩家之间的皮肤送礼）的区别：<b>无送礼人</b>——网站好感度达标后，
  * 由网站内部直接把这件皮肤解锁到目标玩家账号（离线也发），不消耗任何人的持有、不碰货币。
  *
- * <p>args: {targetGameId, type, skin}
+ * <p>args: {settleId, targetGameId, type, skin}
  * <ul>
  *   <li>这是**网站内部命令**，权限边界就是 webbridge token：不做玩家/admin 校验（网站自动发放时
  *       没有可冒用的管理员身份），也绝不暴露成任何 HTTP 路由；</li>
- *   <li>幂等：已解锁直接回 {granted:false, already:true}（网站重试/重启补发都安全）；</li>
+ *   <li>幂等：稳定 settleId 绑定参数与结果，已解锁可提交为无扣费结果；异常写入需核对；</li>
  *   <li>皮肤必须在该游戏服已注册（{@link HabiAssets#skin}），未注册 → E_VALIDATION（网站据此记 error）。</li>
  * </ul>
  */
@@ -31,6 +31,8 @@ public final class SkinGrantService {
     private SkinGrantService() {}
 
     public static JsonObject grant(MinecraftServer server, JsonObject args) throws WebException {
+        String settleId = str(args, "settleId");
+        SettlementLedger.requireSettleId(settleId);
         String targetGameId = str(args, "targetGameId");
         if (targetGameId.isBlank() || targetGameId.length() > 32) {
             throw new WebException("E_VALIDATION", "玩家游戏ID无效");
@@ -48,26 +50,26 @@ public final class SkinGrantService {
 
         // 在线玩家用真实 UUID，离线走名字索引/MD5 兜底（与皮肤送礼同一口径）
         UUID target = OfflineUuid.of(targetGameId);
-        if (HabiSkinPlayerApi.isUnlocked(target, canonical, skin)) {
-            return result(false, true, targetGameId, canonical, skin);
-        }
-
-        try {
-            HabiAssets.require(HabiSkinPlayerApi.unlock(target, canonical, skin), "皮肤发放失败");
-        } catch (WebException e) {
-            // 并发/重试撞车：解锁接口报重复，但玩家其实已拥有 → 按 already 成功返回（网站按 granted 处理即可）
+        SettlementLedger.Transaction tx = SettlementLedger.start("skin.grant", settleId,
+            "grant|" + target + "|" + canonical + "|" + skin);
+        if (tx.duplicate()) return result(false, true, targetGameId, canonical, skin);
+        return tx.execute(() -> {
+            HabiAssets.requireReady();
             if (HabiSkinPlayerApi.isUnlocked(target, canonical, skin)) {
+                tx.commit("already_unlocked");
                 return result(false, true, targetGameId, canonical, skin);
             }
-            throw e;
-        }
-
-        ServerPlayer online = server == null ? null : server.getPlayerList().getPlayerByName(targetGameId);
-        if (online != null) {
-            online.sendSystemMessage(Component.literal("§6你获得了主播专属周边皮肤：" + canonical + ":" + skin + "！"));
-        }
-        NpcAiMod.LOGGER.info("[周边发放] {} ← {}:{}", targetGameId, canonical, skin);
-        return result(true, false, targetGameId, canonical, skin);
+            tx.mutate("target.unlock", () -> HabiAssets.require(
+                HabiSkinPlayerApi.unlock(target, canonical, skin), "皮肤发放失败"));
+            tx.commit("granted");
+            tx.afterCommit("invalidate", () -> com.cowboymod.kcard.KcardOwnershipCache.invalidate(target));
+            tx.afterCommit("notice", () -> {
+                ServerPlayer online = server == null ? null : server.getPlayerList().getPlayerByName(targetGameId);
+                if (online != null) online.sendSystemMessage(Component.literal(
+                    "§6你获得了主播专属周边皮肤：" + canonical + ":" + skin + "！"));
+            });
+            return result(true, false, targetGameId, canonical, skin);
+        });
     }
 
     /**
@@ -99,7 +101,7 @@ public final class SkinGrantService {
         if (!equipped) {
             HabiAssets.require(HabiSkinPlayerApi.equip(target, canonical, skin), "皮肤装备失败");
         }
-        NpcAiMod.LOGGER.info("[皮肤命令] {} ← {}:{}（新解锁={}，重新装备={}）",
+        NpcAiLog.LOGGER.info("[皮肤命令] {} ← {}:{}（新解锁={}，重新装备={}）",
                 target.getGameProfile().getName(), canonical, skin, !unlocked, !equipped);
         return new GrantResult(canonical, skin, !unlocked, !equipped);
     }

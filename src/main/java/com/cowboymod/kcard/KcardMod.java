@@ -52,6 +52,19 @@ public final class KcardMod {
         // 展示柜拆毁链路（10-06）：BEFORE=仅管理员可拆门闸、AFTER=退款事件入队上报、
         // onReady=断线补发（磁盘队列在 CabinetBreakReporter 内；防爆/防活塞在方块 properties）
         com.kghua.npcai.block.CabinetBreakReporter.register();
+        com.kghua.npcai.webbridge.WebBridge.addOnDisconnect(KcardOwnershipCache::invalidateAll);
+        net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+            KcardOwnershipCache.clearPlayer(handler.getPlayer().getUUID()));
+        net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register(
+            (player, origin, destination) -> KcardOwnershipCache.clearPlayer(player.getUUID()));
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (server.getTickCount() % 20 != 0) return;
+            for (java.util.UUID id : KcardOwnershipCache.expirePending()) {
+                net.minecraft.server.level.ServerPlayer player = server.getPlayerList().getPlayer(id);
+                if (player != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    "§cK卡权威核对超时；请重试，并确认网站已支持原样rid及version回复"), false);
+            }
+        });
         // 不加创造栏（防白嫖，用户拍板默认口径⑥）；OP /give 可用，测试期即靠它取卡
     }
 }

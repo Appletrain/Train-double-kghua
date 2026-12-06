@@ -103,6 +103,11 @@ public final class ActorHandler {
 
     /** 最近一次绑定时的世界（ActorRole.getShopEntries 无 world 参数，用它查观众角色） */
     private static ServerLevel lastWorld = null;
+    private static volatile boolean clientKillerSideAudience = false;
+
+    public static void setClientKillerSideAudience(boolean value) {
+        clientKillerSideAudience = value;
+    }
 
     /** 影帝（有演员时 4% 概率生成并被绑定为观众）：影帝玩家 UUID（null = 本局无影帝） */
     private static UUID emperorUuid = null;
@@ -572,6 +577,12 @@ public final class ActorHandler {
         if (!killerSide) {
             disguiseRoleId = null;
             broadcastKillerDisguise(world, null, null);
+            ServerPlayer actor = world.getServer().getPlayerList().getPlayer(actorUuid);
+            ServerPlayer audience = audienceUuid != null
+                    ? world.getServer().getPlayerList().getPlayer(audienceUuid) : null;
+            if (actor != null && audience != null) {
+                sendAudience(actor, audienceUuid, audience.getName().getString());
+            }
             CowboyMod.LOGGER.info("Actor: 观众 {}（{}）走演员专属商店分支",
                     audienceUuid, audienceRole == null ? "?" : audienceRole.identifier().getPath());
             return;
@@ -611,9 +622,13 @@ public final class ActorHandler {
         broadcastKillerDisguise(world, actorUuid, disguiseRoleId);
         // 观众自知「我是观众」（仅分支2需要：观众视角的演员伪装显示依赖此标志；
         // 分支1观众行为与平常无异，无需知晓）
+        ServerPlayer actor = world.getServer().getPlayerList().getPlayer(actorUuid);
         ServerPlayer audience = world.getServer().getPlayerList().getPlayer(audienceUuid);
+        if (actor != null && audience != null) {
+            sendAudience(actor, audienceUuid, audience.getName().getString());
+        }
         if (audience != null) {
-            ServerPlayNetworking.send(audience, new ActorAudiencePayload(audienceUuid, audience.getName().getString()));
+            ServerPlayNetworking.send(audience, new ActorAudiencePayload(audienceUuid, audience.getName().getString(), false, true));
         }
         CowboyMod.LOGGER.info("Actor: 观众 {} 是杀手方（{}），演员扮演杀手身份 {}",
                 audienceUuid, audienceRole.identifier().getPath(), disguiseRoleId);
@@ -621,7 +636,8 @@ public final class ActorHandler {
 
     /** 观众是否为杀手/杀手方中立（ActorRole.getShopEntries 据此选商店） */
     static boolean isKillerSideAudience() {
-        if (actorUuid == null || audienceUuid == null || !bound || lastWorld == null) return false;
+        if (lastWorld == null) return clientKillerSideAudience;
+        if (actorUuid == null || audienceUuid == null || !bound) return false;
         SRERole role = SREGameWorldComponent.KEY.get(lastWorld).getRole(audienceUuid);
         return role != null && (role.isKiller() || role.isNeutralForKiller());
     }
@@ -1020,7 +1036,9 @@ public final class ActorHandler {
 
     /** 观众 HUD 同步（仅发给演员本人；audienceId == null → 清除） */
     private static void sendAudience(ServerPlayer actor, UUID audienceId, String audienceName) {
-        ServerPlayNetworking.send(actor, new ActorAudiencePayload(audienceId, audienceName));
+        boolean actorFlag = audienceId != null;
+        boolean killerSide = actorFlag && isKillerSideAudience();
+        ServerPlayNetworking.send(actor, new ActorAudiencePayload(audienceId, audienceName, actorFlag, killerSide));
     }
 
     /** 谢幕时刻提示：屏幕中间红色粗体大字「谢幕时刻」（原版 title，3 秒）；普通观众跳过，影帝观众可见 */

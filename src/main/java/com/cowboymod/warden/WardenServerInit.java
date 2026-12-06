@@ -147,6 +147,8 @@ public final class WardenServerInit {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             ServerPlayer player = handler.getPlayer();
             if (player == null) return;
+            WardenPlayerComponent comp = WardenPlayerComponent.getOrNull(player);
+            if (comp != null) WardenRuntime.cleanup(player, comp);
             WardenDarknessService.clearFor(player);
             WardenSoundLedger.clearPlayer(player.getUUID());
             WardenRippleService.clearTarget(player.getUUID());

@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "western_cowboy:item/warden_shrieker"
+  }
+}

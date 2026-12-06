@@ -655,8 +655,7 @@ public class DeathEventHandler {
     private static boolean isCerebellumTrackedMode(SREGameWorldComponent comp) {
         try {
             if (comp == null || comp.gameMode == null || comp.gameMode.identifier == null) return false;
-            return comp.gameMode.identifier.equals(SREGameModes.MURDER_ID)
-                || comp.gameMode.identifier.equals(SREGameModes.ROLE_ROTATION_MODE_ID);
+            return comp.gameMode.identifier.equals(SREGameModes.MURDER_ID);
         } catch (Throwable t) {
             return false; // 拿不到模式一律不观察（保守）
         }

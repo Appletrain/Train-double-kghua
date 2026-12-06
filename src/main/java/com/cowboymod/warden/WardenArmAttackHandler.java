@@ -1,5 +1,6 @@
 package com.cowboymod.warden;
 
+import com.cowboymod.WesternCowboyComponent;
 import com.cowboymod.warden.network.WardenAnimNet;
 import com.cowboymod.warden.network.WardenAnimPayload;
 import com.cowboymod.warden.network.WardenArmAttackPayload;
@@ -13,6 +14,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
+import org.agmas.noellesroles.init.ModEffects;
 
 /**
  * 手臂攻击的服务端结算：与 KnifeStabPayload.Receiver 逐项对齐。
@@ -31,6 +33,10 @@ public final class WardenArmAttackHandler {
 
     public static void handle(ServerPlayer player, WardenArmAttackPayload payload) {
         if (player == null || !player.isAlive() || player.isSpectator()) return;
+        SREGameWorldComponent game = SREGameWorldComponent.KEY.maybeGet(player.serverLevel()).orElse(null);
+        if (game == null || !game.isRunning()) return;
+        if (WesternCowboyComponent.isSafeTime(player)) return;
+        if (player.hasEffect(ModEffects.USED_BANED)) return;
         InteractionHand hand = payload.hand() == 1 ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
         if (!player.getItemInHand(hand).is(WardenItems.WARDEN_ARM)) return;
 
@@ -67,12 +73,12 @@ public final class WardenArmAttackHandler {
         if (target == player || !target.isAlive() || target.isSpectator()) return;
         if (!GameUtils.isPlayerAliveAndSurvival(target)) return;
         if (target.distanceTo(player) > 3.0D) return;
+        if (!player.hasLineOfSight(target)) return;
 
         // 3.4.36：这一下已经「击中」——不管后面死亡门是否放行、是否真的击杀，
         // 只要监守者愤怒 ≥600 就扣 75（非监守者持有者由 WardenHitAngerService 内部忽略）。
         WardenHitAngerService.onHit(player, target);
 
-        SREGameWorldComponent game = SREGameWorldComponent.KEY.get(player.serverLevel());
         SRERole role = game.getRole(player);
         if (role != null && !role.onUseKnifeHit(player, target)) return;
 

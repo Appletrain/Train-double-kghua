@@ -18,10 +18,8 @@ public class WesternCowboyRole extends SRERole {
 
     @Override
     public void serverTick(ServerPlayer player) {
-        // Duelists have no tick logic
-        if (roleId.equals(CowboyMod.KILLER_DUELIST_ID) || roleId.equals(CowboyMod.NEUTRAL_DUELIST_ID)) return;
-        WesternCowboyComponent comp = WesternCowboyComponent.get(player);
-        if (comp != null) comp.serverTick(player);
+        // Duel progression and cooldowns are driven by WesternCowboyComponent.tickServer on END_SERVER_TICK
+        // so role switches or disconnects never stall an active duel.
     }
 
     @Override

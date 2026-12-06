@@ -1,6 +1,7 @@
 package com.kghua.npcai.data;
 
 import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import net.minecraft.resources.ResourceLocation;
 
 import java.io.BufferedReader;
@@ -192,12 +193,12 @@ public final class KcardCabinetData {
     private static Model load() {
         try (InputStream in = KcardCabinetData.class.getResourceAsStream(RES_PATH)) {
             if (in == null) {
-                NpcAiMod.LOGGER.warn("[kcard] 展示柜模型缺失：{}", RES_PATH);
+                NpcAiLog.LOGGER.warn("[kcard] 展示柜模型缺失：{}", RES_PATH);
                 return new Model(Model.NO_GROUPS, FALLBACK_BOUNDS, Model.NO_ANCHORS, Model.NO_ANCHORS);
             }
             return parse(new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)));
         } catch (Exception e) {
-            NpcAiMod.LOGGER.warn("[kcard] 展示柜模型解析失败（按空模型处理）", e);
+            NpcAiLog.LOGGER.warn("[kcard] 展示柜模型解析失败（按空模型处理）", e);
             return new Model(Model.NO_GROUPS, FALLBACK_BOUNDS, Model.NO_ANCHORS, Model.NO_ANCHORS);
         }
     }
@@ -264,7 +265,7 @@ public final class KcardCabinetData {
         }
         Anchor[] slots = slotsById.values().toArray(new Anchor[0]);
         Anchor[] plates = platesById.values().toArray(new Anchor[0]);
-        NpcAiMod.LOGGER.info("[kcard] 展示柜模型已载入：{} 组 / {} 面 / {} 槽锚点 / {} 铭牌锚点",
+        NpcAiLog.LOGGER.info("[kcard] 展示柜模型已载入：{} 组 / {} 面 / {} 槽锚点 / {} 铭牌锚点",
             groups.size(), quadsById.values().stream().mapToInt(List::size).sum(),
             slots.length, plates.length);
         return new Model(groups.toArray(new Group[0]), bounds, slots, plates);

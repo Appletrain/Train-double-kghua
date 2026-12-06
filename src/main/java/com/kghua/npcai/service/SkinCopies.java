@@ -1,6 +1,6 @@
 package com.kghua.npcai.service;
 
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -171,7 +171,7 @@ public final class SkinCopies {
     private static void warnOnce() {
         if (warned) return;
         warned = true;
-        NpcAiMod.LOGGER.warn("[交易] 未接入上游皮肤份数（该 habitrain 版本不支持），回退整行锁定模式");
+        NpcAiLog.LOGGER.warn("[交易] 未接入上游皮肤份数（该 habitrain 版本不支持），回退整行锁定模式");
     }
 
     /** 运行期操作失败告警：同分钟最多一条（防刷屏；不改 available） */
@@ -179,6 +179,6 @@ public final class SkinCopies {
         long now = System.currentTimeMillis();
         if (now - lastOpWarnAt < 60_000) return;
         lastOpWarnAt = now;
-        NpcAiMod.LOGGER.warn("[交易] 皮肤份数{}失败（本次按旧语义/失败处理）", what, t);
+        NpcAiLog.LOGGER.warn("[交易] 皮肤份数{}失败（本次按旧语义/失败处理）", what, t);
     }
 }

@@ -9,26 +9,31 @@ import com.cowboymod.actor.network.ActorDisguisePayload;
 import com.cowboymod.actor.network.ActorKillerDisguisePayload;
 import com.cowboymod.entity.CowboyPuppetEntity;
 import com.cowboymod.network.CowboyDuelPacket;
+import com.cowboymod.network.CowboyDuelSyncS2C;
 import com.cowboymod.network.SkinIconUploadPacket;
+import com.kghua.npcai.data.NpcAiPaths;
 import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.game.GameConstants;
 import net.fabricmc.api.ModInitializer;
-import org.agmas.noellesroles.role.ModRoles;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
+import net.minecraft.server.level.ServerLevel;
+import org.agmas.noellesroles.role.ModRoles;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceLocation;
 import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 public class CowboyMod implements ModInitializer {
     public static final String MOD_ID = "western_cowboy";
-    public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+    public static final Logger LOGGER = CowboyLog.LOGGER;
     // 本体 path 不能用 western_cowboy（与 namespace 同名）——官方 RoleArgumentType 对
     // `western_cowboy:xxx` 输入会截出 namespace 词 `western_cowboy`，而 getPath().startsWith()
     // 会幻影命中 path=western_cowboy 的本体 → 演员/影帝等子角色永远报「存在多重身份」
@@ -45,7 +50,7 @@ public class CowboyMod implements ModInitializer {
 
     public static final EntityType<CowboyPuppetEntity> COWBOY_PUPPET =
         EntityType.Builder.of(CowboyPuppetEntity::new, MobCategory.MISC)
-            .sized(0.6f, 1.8f).clientTrackingRange(64).updateInterval(20).build("cowboy_puppet");
+            .sized(0.6f, 1.8f).clientTrackingRange(64).updateInterval(20).build(null);
 
     @Override
     public void onInitialize() {
@@ -57,7 +62,20 @@ public class CowboyMod implements ModInitializer {
         Registry.register(BuiltInRegistries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cowboy_puppet"), COWBOY_PUPPET);
         FabricDefaultAttributeRegistry.register(COWBOY_PUPPET, CowboyPuppetEntity.createLivingAttributes());
         CowboyDuelPacket.register();
+        CowboyDuelSyncS2C.registerType();
         SkinIconUploadPacket.register();
+
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            NpcAiPaths.bindServer(server);
+            WesternCowboyComponent.resetAll();
+            try { DuelRecoveryStore.loadAndMarkRestarted(); }
+            catch (Exception ex) { LOGGER.error("Duel recovery unavailable; new duels will fail closed", ex); }
+        });
+        ServerLifecycleEvents.SERVER_STOPPING.register(WesternCowboyComponent::endAllActiveDuelsOnServerStop);
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> NpcAiPaths.unbindServer());
+        ServerTickEvents.END_SERVER_TICK.register(WesternCowboyComponent::tickServer);
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                WesternCowboyComponent.onPlayerJoin(handler.getPlayer()));
 
         WESTERN_COWBOY = new WesternCowboyRole(COWBOY_ROLE_ID, 0xFFC4A46C, true, false, SRERole.MoodType.REAL, 100, false)
             .setCanPickUpRevolver(true).setCanSeeCoin(true).setCanUseInstinct(false)
@@ -136,7 +154,7 @@ public class CowboyMod implements ModInitializer {
             Class<?> se = Class.forName("io.wifi.starrailexpress.util.ShopEntry");
             Class<?> st = Class.forName("dev.doctor4t.wathe.util.ShopEntry$Type");
             Object tool = Enum.valueOf((Class<Enum>) st, "TOOL");
-            var lp = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("noellesroles", "lockpick"));
+            var lp = io.wifi.starrailexpress.index.TMMItems.LOCKPICK;
             var dummy = se.getConstructor(net.minecraft.world.item.ItemStack.class, int.class, st)
                 .newInstance(new net.minecraft.world.item.ItemStack(lp), 10000, tool);
             var list = java.util.List.of(dummy);
@@ -197,17 +215,23 @@ public class CowboyMod implements ModInitializer {
             return true;
         });
 
-        // Reset all cowboy state when a new game starts / ends
+        // Reset all cowboy state cleanly when a new game starts / ends (restoring any active duelists first)
         io.wifi.starrailexpress.event.OnGameStarted.EVENT.register(world -> {
-            WesternCowboyComponent.resetAll();
+            if (world instanceof ServerLevel sl) {
+                WesternCowboyComponent.onMatchStarted(sl);
+            }
             LOGGER.info("Western Cowboy: state reset on game started");
         });
         io.wifi.starrailexpress.event.OnGameTrueStarted.EVENT.register(world -> {
-            WesternCowboyComponent.resetAll();
+            if (world instanceof ServerLevel sl) {
+                WesternCowboyComponent.onMatchStarted(sl);
+            }
             LOGGER.info("Western Cowboy: state reset on game true started");
         });
         io.wifi.starrailexpress.event.OnGameEnd.EVENT.register((world, gameWorldComp) -> {
-            WesternCowboyComponent.resetAll();
+            if (world instanceof ServerLevel sl) {
+                WesternCowboyComponent.endAllActiveDuels(sl, true);
+            }
             LOGGER.info("Western Cowboy: state reset on game end");
         });
 
@@ -217,6 +241,7 @@ public class CowboyMod implements ModInitializer {
                     && WesternCowboyComponent.getShieldLayers(sp.getUUID()) > 0
                     && !isDuelParticipant(sp)) {
                 WesternCowboyComponent.consumeShield(sp.getUUID());
+                WesternCowboyComponent.syncPlayer(sp.getServer(), sp.getUUID());
                 sp.displayClientMessage(net.minecraft.network.chat.Component.literal("§e护盾抵消了这次死亡"), true);
                 sp.playNotifySound(net.minecraft.sounds.SoundEvents.ANVIL_LAND,
                         net.minecraft.sounds.SoundSource.MASTER, 0.5F, 1.0F);
@@ -229,6 +254,7 @@ public class CowboyMod implements ModInitializer {
                     && WesternCowboyComponent.getShieldLayers(sp.getUUID()) > 0
                     && !isDuelParticipant(sp)) {
                 WesternCowboyComponent.consumeShield(sp.getUUID());
+                WesternCowboyComponent.syncPlayer(sp.getServer(), sp.getUUID());
                 sp.displayClientMessage(net.minecraft.network.chat.Component.literal("§e护盾抵消了这次死亡"), true);
                 sp.playNotifySound(net.minecraft.sounds.SoundEvents.ANVIL_LAND,
                         net.minecraft.sounds.SoundSource.MASTER, 0.5F, 1.0F);
@@ -241,21 +267,11 @@ public class CowboyMod implements ModInitializer {
         // 这里只挂服务端 tick / 声音来源 / 护盾 / 生命周期清理。
         com.cowboymod.warden.WardenServerInit.register();
 
-        // 玥饼手雷（3.4.54）：YueBing423 主播周边手雷皮肤（皮肤定义 / SRE 皮肤表 / 爆炸 impact / S2C 包）
-        com.cowboymod.grenade.YuebingGrenade.register();
-
-        // 一一刃（3.4.73）：yiyiyiyi1 主播专属刀皮（6 段动画，含左键攻击；
-        //   第三人称 = 由作者「第三人称」动画反解的 3D 物品模型）
-        com.cowboymod.knife.YiyiBlade.register();
-        // 一一圣刃（3.4.73）：同主播专属球棒皮（3 段动画；
-        //   第三人称 = 由作者「第三人称位置」动画反解，双手握点/朝向同模型）
-        com.cowboymod.knife.YiyiHolyBlade.register();
-        // kg 左轮（3.4.80）：枪皮（4 段动画 + 8 个 jar 内音效 + 枪口烟/火光 + 第三人称手臂联动）
-        com.cowboymod.knife.KgRevolver.register();
+        // 皮肤包定义/音效/特效已迁移至 CowboySkinsRegistrar（habitrain_lottery_skins 入口点），
+        // 此处仅保留网络包、服务端开关同步与开箱池生命周期钩子。
+        com.cowboymod.grenade.YuebingGrenade.registerNetwork();
+        com.cowboymod.knife.YiyiBlade.registerNetwork();
         com.cowboymod.knife.KgRevolverServerInit.register();
-        // K护手剑（3.4.85）：球棒皮，4 段动画（拿出 + 挥动1/2/3，每段播完停在末帧）
-        com.cowboymod.knife.KgSword.register();
-        // 一一刃动作开关（3.4.88）：按玩家持久化 + 登录/变更时全量同步（第三人称是否外放）
         com.cowboymod.knife.YiyiBladeActionServerInit.register();
 
         LOGGER.info("Western Cowboy Addon initialized!");

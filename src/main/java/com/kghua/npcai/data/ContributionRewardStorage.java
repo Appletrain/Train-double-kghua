@@ -3,8 +3,7 @@ package com.kghua.npcai.data;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.kghua.npcai.NpcAiMod;
-import net.fabricmc.loader.api.FabricLoader;
+import com.kghua.npcai.NpcAiLog;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -19,22 +18,28 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * 投稿奖励存储。
- * 文件：npctalltome/contribution_rewards.json
- * - 奖励设置（每次投稿 + 每期前三名）
- * - 已结算期数（防止重复结算）
- * - 离线玩家待领奖励（上线时补发）
+ * 投稿奖励存储（随世界存档隔离）。
  */
 public class ContributionRewardStorage {
-    private static final Path FILE = FabricLoader.getInstance()
-        .getGameDir().resolve("npctalltome").resolve("contribution_rewards.json");
-
     private static ContributionRewardSettings settings = new ContributionRewardSettings();
-    /** 已结算过的期数 */
     private static final Set<Integer> SETTLED_PERIODS = new HashSet<>();
-    /** 离线玩家待领奖励：玩家UUID → 待领内容 */
     private static final Map<UUID, PendingReward> PENDING = new HashMap<>();
     private static boolean loaded = false;
+
+    static {
+        NpcAiPaths.registerResetHook(ContributionRewardStorage::resetCache);
+    }
+
+    private static Path file() {
+        return NpcAiPaths.resolve("contribution_rewards.json");
+    }
+
+    private static synchronized void resetCache() {
+        settings = new ContributionRewardSettings();
+        SETTLED_PERIODS.clear();
+        PENDING.clear();
+        loaded = false;
+    }
 
     /** 离线待领奖励：4种卡数量 + 抽奖次数 */
     public static class PendingReward {
@@ -72,13 +77,15 @@ public class ContributionRewardStorage {
         save();
     }
 
-    public static void load() {
+    public static synchronized void load() {
         loaded = true;
+        settings = new ContributionRewardSettings();
         SETTLED_PERIODS.clear();
         PENDING.clear();
-        if (!Files.exists(FILE)) return;
+        Path f = file();
+        if (!Files.exists(f)) return;
         try {
-            String text = Files.readString(FILE, StandardCharsets.UTF_8);
+            String text = Files.readString(f, StandardCharsets.UTF_8);
             JsonObject root = JsonParser.parseString(text).getAsJsonObject();
             if (root.has("settings")) {
                 settings = ContributionRewardSettings.fromJson(root.getAsJsonObject("settings"));
@@ -111,7 +118,7 @@ public class ContributionRewardStorage {
                 }
             }
         } catch (Exception e) {
-            NpcAiMod.LOGGER.error("Failed to load contribution rewards", e);
+            NpcAiLog.LOGGER.error("Failed to load contribution rewards", e);
         }
     }
 
@@ -121,7 +128,6 @@ public class ContributionRewardStorage {
 
     private static void save() {
         try {
-            Files.createDirectories(FILE.getParent());
             JsonObject root = new JsonObject();
             root.add("settings", settings.toJson());
             JsonArray settledArr = new JsonArray();
@@ -139,10 +145,9 @@ public class ContributionRewardStorage {
                 pendingObj.add(entry.getKey().toString(), po);
             }
             root.add("pending", pendingObj);
-            Files.writeString(FILE, new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(root),
-                StandardCharsets.UTF_8);
+            AtomicFiles.writeString(file(), new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(root));
         } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to save contribution rewards", e);
+            NpcAiLog.LOGGER.error("Failed to save contribution rewards", e);
         }
     }
 

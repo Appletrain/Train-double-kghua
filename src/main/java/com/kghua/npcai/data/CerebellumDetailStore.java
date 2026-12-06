@@ -6,10 +6,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.kghua.npcai.NpcAiMod;
-import net.fabricmc.loader.api.FabricLoader;
+import com.kghua.npcai.NpcAiLog;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -18,25 +16,33 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 小脑明细记录（供网站小脑榜"最新30条"与管理端导出使用）。
- * 存 npctalltome/cerebellum_details.json，保留最近 {@value #MAX_ENTRIES} 条。
- * 明细只增不减、只读不写回（写回仅追加），与计分板/惩罚次数无关。
+ * 小脑明细记录（随世界存档隔离）。
  */
 public class CerebellumDetailStore {
     public static final int MAX_ENTRIES = 200;
 
-    /** 明细方式（与计分板 +1 同位记录，见 DeathEventHandler） */
-    public static final String KIND_CIVILIAN_SELF_KILL = "CIVILIAN_SELF_KILL";       // 错杀好人被 shot_innocent 处死（小脑者=死者）
-    public static final String KIND_KILLER_TEAMKILL = "KILLER_TEAMKILL";             // 杀手互杀（小脑者=击杀者）
-    public static final String KIND_KILLER_TEAMKILL_GRENADE = "KILLER_TEAMKILL_GRENADE"; // 杀手手雷互杀
+    public static final String KIND_CIVILIAN_SELF_KILL = "CIVILIAN_SELF_KILL";
+    public static final String KIND_KILLER_TEAMKILL = "KILLER_TEAMKILL";
+    public static final String KIND_KILLER_TEAMKILL_GRENADE = "KILLER_TEAMKILL_GRENADE";
 
-    private static final Path FILE = FabricLoader.getInstance()
-        .getGameDir().resolve("npctalltome").resolve("cerebellum_details.json");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static List<JsonObject> entries = null;
     private static int nextSeq = 1;
 
+    static {
+        NpcAiPaths.registerResetHook(CerebellumDetailStore::resetCache);
+    }
+
     private CerebellumDetailStore() {}
+
+    private static Path file() {
+        return NpcAiPaths.resolve("cerebellum_details.json");
+    }
+
+    private static synchronized void resetCache() {
+        entries = null;
+        nextSeq = 1;
+    }
 
     /** 追加一条明细：小脑玩家 player + 方式 kind + 被小脑玩家（victimUuid/victimName 可为空） */
     public static synchronized void add(UUID playerUuid, String playerName, String kind, UUID victimUuid, String victimName) {
@@ -67,27 +73,23 @@ public class CerebellumDetailStore {
     }
 
     private static void save() {
-        try {
-            Files.createDirectories(FILE.getParent());
-            JsonObject root = new JsonObject();
-            root.addProperty("nextSeq", nextSeq);
-            JsonArray arr = new JsonArray();
-            for (JsonObject e : entries) {
-                arr.add(e);
-            }
-            root.add("entries", arr);
-            Files.writeString(FILE, GSON.toJson(root));
-        } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to save cerebellum details", e);
+        JsonObject root = new JsonObject();
+        root.addProperty("nextSeq", nextSeq);
+        JsonArray arr = new JsonArray();
+        for (JsonObject e : entries) {
+            arr.add(e.deepCopy());
         }
+        root.add("entries", arr);
+        AtomicFiles.writeStringAsync(file(), GSON.toJson(root), "cerebellum_details");
     }
 
     private static void ensureLoaded() {
         if (entries != null) return;
         entries = new ArrayList<>();
         try {
-            if (Files.exists(FILE)) {
-                JsonObject root = JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
+            Path f = file();
+            if (Files.exists(f)) {
+                JsonObject root = JsonParser.parseString(Files.readString(f)).getAsJsonObject();
                 nextSeq = root.has("nextSeq") ? root.get("nextSeq").getAsInt() : 1;
                 if (root.has("entries")) {
                     for (JsonElement el : root.getAsJsonArray("entries")) {
@@ -96,7 +98,7 @@ public class CerebellumDetailStore {
                 }
             }
         } catch (Exception e) {
-            NpcAiMod.LOGGER.error("Failed to load cerebellum details", e);
+            NpcAiLog.LOGGER.error("Failed to load cerebellum details", e);
         }
     }
 }

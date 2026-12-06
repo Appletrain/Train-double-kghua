@@ -4,7 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.habitrain.lottery.api.skin.HabiSkinApi;
 import com.habitrain.lottery.api.skin.SkinDefinition;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import net.minecraft.server.MinecraftServer;
 
 import java.util.LinkedHashSet;
@@ -48,7 +48,7 @@ public final class SkinCatalogService {
         try {
             all = HabiSkinApi.registrations();
         } catch (Throwable t) {
-            NpcAiMod.LOGGER.warn("[skins] 读取皮肤注册表失败: {}", t.toString());
+            NpcAiLog.LOGGER.warn("[skins] 读取皮肤注册表失败: {}", t.toString());
             return r;
         }
         if (all == null || all.isEmpty()) {

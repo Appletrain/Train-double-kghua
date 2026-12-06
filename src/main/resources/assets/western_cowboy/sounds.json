@@ -1,0 +1,55 @@
+{
+  "warden_roar_1": {
+    "subtitle": "subtitles.entity.warden.roar",
+    "sounds": [ { "name": "minecraft:mob/warden/roar_1", "type": "file", "volume": 1.0 } ]
+  },
+  "warden_roar_2": {
+    "subtitle": "subtitles.entity.warden.roar",
+    "sounds": [ { "name": "minecraft:mob/warden/roar_2", "type": "file", "volume": 1.0 } ]
+  },
+  "warden_roar_3": {
+    "subtitle": "subtitles.entity.warden.roar",
+    "sounds": [ { "name": "minecraft:mob/warden/roar_3", "type": "file", "volume": 1.0 } ]
+  },
+  "warden_roar_4": {
+    "subtitle": "subtitles.entity.warden.roar",
+    "sounds": [ { "name": "minecraft:mob/warden/roar_4", "type": "file", "volume": 1.0 } ]
+  },
+  "warden_roar_5": {
+    "subtitle": "subtitles.entity.warden.roar",
+    "sounds": [ { "name": "minecraft:mob/warden/roar_5", "type": "file", "volume": 1.0 } ]
+  },
+
+  "kg_revolver.shot": {
+    "subtitle": "subtitles.western_cowboy.kg_revolver",
+    "sounds": [ { "name": "western_cowboy:kg_revolver/shot", "volume": 1.0 } ]
+  },
+  "kg_revolver.cylinder_open": {
+    "subtitle": "subtitles.western_cowboy.kg_revolver",
+    "sounds": [ { "name": "western_cowboy:kg_revolver/cylinder_open", "volume": 1.0 } ]
+  },
+  "kg_revolver.cylinder_close": {
+    "subtitle": "subtitles.western_cowboy.kg_revolver",
+    "sounds": [ { "name": "western_cowboy:kg_revolver/cylinder_close", "volume": 1.0 } ]
+  },
+  "kg_revolver.hammer": {
+    "subtitle": "subtitles.western_cowboy.kg_revolver",
+    "sounds": [ { "name": "western_cowboy:kg_revolver/hammer", "volume": 1.0 } ]
+  },
+  "kg_revolver.load": {
+    "subtitle": "subtitles.western_cowboy.kg_revolver",
+    "sounds": [ { "name": "western_cowboy:kg_revolver/load", "volume": 1.0 } ]
+  },
+  "kg_revolver.spin_cylinder": {
+    "subtitle": "subtitles.western_cowboy.kg_revolver",
+    "sounds": [ { "name": "western_cowboy:kg_revolver/spin_cylinder", "volume": 1.0 } ]
+  },
+  "kg_revolver.spin_gun": {
+    "subtitle": "subtitles.western_cowboy.kg_revolver",
+    "sounds": [ { "name": "western_cowboy:kg_revolver/spin_gun", "volume": 1.0 } ]
+  },
+  "kg_revolver.trigger": {
+    "subtitle": "subtitles.western_cowboy.kg_revolver",
+    "sounds": [ { "name": "western_cowboy:kg_revolver/trigger", "volume": 1.0 } ]
+  }
+}

@@ -1,6 +1,8 @@
 package com.cowboymod.warden;
 
+import com.cowboymod.WesternCowboyComponent;
 import com.cowboymod.warden.particle.SonicRingParticleOptions;
+import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.game.GameUtils;
 import net.minecraft.server.level.ServerLevel;
@@ -9,6 +11,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.agmas.noellesroles.init.ModEffects;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,7 +38,13 @@ public final class WardenSonicBombService {
      * @return 本次命中的玩家数
      */
     public static int fire(ServerPlayer player, double distance) {
+        if (player == null || !player.isAlive() || player.isSpectator()) return 0;
         ServerLevel level = player.serverLevel();
+        SREGameWorldComponent game = SREGameWorldComponent.KEY.maybeGet(level).orElse(null);
+        if (game == null || !game.isRunning()) return 0;
+        if (WesternCowboyComponent.isSafeTime(player)) return 0;
+        if (player.hasEffect(ModEffects.USED_BANED)) return 0;
+
         Vec3 origin = player.getEyePosition();
         Vec3 dir = player.getLookAngle();
 
@@ -51,7 +60,7 @@ public final class WardenSonicBombService {
 
         List<ServerPlayer> hits = new ArrayList<>();
         for (ServerPlayer target : level.players()) {
-            if (target == player || target.isSpectator() || !target.isAlive()) continue;
+            if (target == player || !GameUtils.isPlayerAliveAndSurvival(target)) continue;
             if (!intersects(target.getBoundingBox(), origin, dir, distance)) continue;
             hits.add(target);
         }

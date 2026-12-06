@@ -34,8 +34,11 @@ public final class KcardClientNet {
         // 渲染层按显示身份 UUID 从缓存取对方的 K 卡；与 SRE 帽子缓存同款做法。
         ClientPlayNetworking.registerGlobalReceiver(KcardWearSyncS2C.TYPE, (payload, context) ->
             context.client().execute(() -> KcardWearClientCache.apply(payload)));
-        // 断线清空（防跨服务器/重连残留上一局的佩戴）
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> KcardWearClientCache.clear());
+        // 断线清空（防跨服务器/重连残留上一局的佩戴和展示柜快照）
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            KcardWearClientCache.clear();
+            KcardCabinetClientCache.clear();
+        });
 
         // 展示柜权威快照（网站 kcard.cabinet.state 转发）：写缓存 + 界面开着则原地刷新。
         ClientPlayNetworking.registerGlobalReceiver(KcardCabinetStateS2C.TYPE, (payload, context) ->

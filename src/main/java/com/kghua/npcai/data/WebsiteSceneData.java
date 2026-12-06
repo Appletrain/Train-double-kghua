@@ -1,6 +1,7 @@
 package com.kghua.npcai.data;
 
 import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import net.minecraft.resources.ResourceLocation;
 
 import java.io.BufferedReader;
@@ -112,12 +113,12 @@ public final class WebsiteSceneData {
     private static Model load() {
         try (InputStream in = WebsiteSceneData.class.getResourceAsStream(RES_PATH)) {
             if (in == null) {
-                NpcAiMod.LOGGER.warn("[website] 场景模型缺失：{}", RES_PATH);
+                NpcAiLog.LOGGER.warn("[website] 场景模型缺失：{}", RES_PATH);
                 return new Model(Model.NO_GROUPS, FALLBACK_BOUNDS);
             }
             return parse(new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)));
         } catch (Exception e) {
-            NpcAiMod.LOGGER.warn("[website] 场景模型解析失败（按空模型处理）", e);
+            NpcAiLog.LOGGER.warn("[website] 场景模型解析失败（按空模型处理）", e);
             return new Model(Model.NO_GROUPS, FALLBACK_BOUNDS);
         }
     }
@@ -164,7 +165,7 @@ public final class WebsiteSceneData {
                 "textures/block/website_scene_" + tex + ".png");
             groups.add(new Group(rl, e.getValue(), tex == canvasTex));
         }
-        NpcAiMod.LOGGER.info("[website] 场景模型已载入：{} 组 / {} 面 / 画布贴图 {}",
+        NpcAiLog.LOGGER.info("[website] 场景模型已载入：{} 组 / {} 面 / 画布贴图 {}",
             groups.size(), byTex.values().stream().mapToInt(List::size).sum(), canvasTex);
         return new Model(groups.toArray(new Group[0]), bounds);
     }

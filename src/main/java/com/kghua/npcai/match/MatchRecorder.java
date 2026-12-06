@@ -2,7 +2,8 @@ package com.kghua.npcai.match;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
+import com.kghua.npcai.data.NpcAiPaths;
 import com.kghua.npcai.webbridge.WebBridge;
 import com.kghua.npcai.webbridge.WebConfig;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -15,6 +16,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 战绩采集（3.2.5 / W4）：对白名单 SRE 模式（谋杀 murder + 职业轮选 role_rotation）逐局记录
@@ -42,14 +47,18 @@ import net.minecraft.world.entity.player.Player;
  */
 public final class MatchRecorder {
 
-    /** 本局草稿；null = 不采集（非白名单模式 / 局间）。回调全在服务器主线程 */
-    private static volatile MatchRoundDraft draft = null;
+    /** 按世界隔离的本局草稿；缺省为非白名单模式或局间（回调全在服务器主线程）。 */
+    private static final Map<ServerLevel, MatchRoundDraft> DRAFTS = new IdentityHashMap<>();
 
-    /**
-     * 已快照、等 END_SERVER_TICK 定稿的局（3.4.28）。
-     * 同一时刻至多一局：新局初始化/开局都会清空，防止上局未定稿串到本局。
-     */
-    private static volatile PendingFinalize pendingFinalize = null;
+    /** 按世界隔离的已快照、等 END_SERVER_TICK 定稿的局（3.4.28）。 */
+    private static final Map<ServerLevel, PendingFinalize> PENDING_FINALIZES = new IdentityHashMap<>();
+
+    static {
+        NpcAiPaths.registerResetHook(() -> {
+            DRAFTS.clear();
+            PENDING_FINALIZES.clear();
+        });
+    }
 
     private record PendingFinalize(MatchRoundDraft draft, SREGameRoundEndComponent roundEnd,
                                    String winnerSide, String customWinner, long endedAt) {}
@@ -62,43 +71,49 @@ public final class MatchRecorder {
         // 局末定稿驱动器：END_SERVER_TICK 必然晚于本 tick 的 finalizeGame（含 recordWinStats）
         ServerTickEvents.END_SERVER_TICK.register(MatchRecorder::onEndServerTick);
 
-        // 游戏初始化（早于游戏状态 ACTIVE）：清上一局泄漏草稿（上局若没走到 End，这里兜底清掉）
+        // 游戏初始化（早于游戏状态 ACTIVE）：按世界清上一局泄漏草稿
         io.wifi.starrailexpress.event.OnGameInitialized.EVENT.register(world -> {
             try {
-                draft = null;
-                pendingFinalize = null;
+                if (world instanceof ServerLevel sl) {
+                    DRAFTS.remove(sl);
+                    PENDING_FINALIZES.remove(sl);
+                }
             } catch (Throwable ignored) {
             }
         });
 
-        // 游戏开始（角色已分配）：白名单模式才建草稿
+        // 游戏开始（角色已分配）：白名单模式才为该世界建草稿
         io.wifi.starrailexpress.event.OnGameStarted.EVENT.register(world -> {
+            if (!(world instanceof ServerLevel sl)) return;
             try {
-                if (world instanceof ServerLevel sl) onGameStarted(sl);
+                onGameStarted(sl);
             } catch (Throwable t) {
-                NpcAiMod.LOGGER.error("[战绩] 开局建草稿失败（本局不采集）", t);
-                draft = null;
-                pendingFinalize = null;
+                NpcAiLog.LOGGER.error("[战绩] 开局建草稿失败（本局不采集）", t);
+                DRAFTS.remove(sl);
+                PENDING_FINALIZES.remove(sl);
             }
         });
 
         // 安全时间结束（正式开打）：刷新角色快照——职业轮选在角色选择完成后才最终分配
         io.wifi.starrailexpress.event.OnGameTrueStarted.EVENT.register(world -> {
             try {
-                MatchRoundDraft d = draft;
-                if (d != null) refreshPlayers(world, d);
+                if (world instanceof ServerLevel sl) {
+                    MatchRoundDraft d = DRAFTS.get(sl);
+                    if (d != null) refreshPlayers(sl, d);
+                }
             } catch (Throwable t) {
-                NpcAiMod.LOGGER.warn("[战绩] 正式开局角色快照刷新失败", t);
+                NpcAiLog.LOGGER.warn("[战绩] 正式开局角色快照刷新失败", t);
             }
         });
 
-        // 局末（recordWinStats 之前、roleMap 清除之前）：快照 + 挂到本 tick 末定稿
+        // 局末（recordWinStats 之前、roleMap 清除之前）：按世界快照 + 挂到本 tick 末定稿
         io.wifi.starrailexpress.event.OnGameEnd.EVENT.register((world, gameComponent) -> {
+            if (!(world instanceof ServerLevel sl)) return;
             try {
-                onGameEnd(world);
+                onGameEnd(sl);
             } catch (Throwable t) {
-                NpcAiMod.LOGGER.error("[战绩] 局末定稿失败（本局放弃上报）", t);
-                draft = null;
+                NpcAiLog.LOGGER.error("[战绩] 局末定稿失败（本局放弃上报）", t);
+                DRAFTS.remove(sl);
             }
         });
 
@@ -133,12 +148,14 @@ public final class MatchRecorder {
     private static void onGameStarted(ServerLevel world) {
         String shortMode = shortModeOf(world);
         if (shortMode == null) {
-            draft = null; // 非白名单模式：整局不采集
+            DRAFTS.remove(world); // 非白名单模式：该世界不采集
+            PENDING_FINALIZES.remove(world);
             return;
         }
         MatchRoundDraft d = new MatchRoundDraft();
+        d.roundId = RoundIds.forRound(world);
         d.modeShort = shortMode;
-        pendingFinalize = null; // 新局开始：上局若还没定稿（异常路径）直接丢弃，绝不串局
+        PENDING_FINALIZES.remove(world); // 新局开始：该世界上局若还没定稿（异常路径）直接丢弃，绝不串局
         try {
             SREGameWorldComponent comp = SREGameWorldComponent.KEY.get(world);
             if (comp != null && comp.gameMode != null && comp.gameMode.identifier != null) {
@@ -148,14 +165,13 @@ public final class MatchRecorder {
         }
         d.startedAt = System.currentTimeMillis();
         refreshPlayers(world, d);
-        draft = d;
-        NpcAiMod.LOGGER.info("[战绩] 开局采集 {}（{}，{} 名玩家）", shortMode, d.modeId, d.players.size());
+        DRAFTS.put(world, d);
+        NpcAiLog.LOGGER.info("[战绩] 开局采集 {}（{}，{} 名玩家）", shortMode, d.modeId, d.players.size());
     }
 
     private static void onGameEnd(ServerLevel world) {
-        MatchRoundDraft d = draft;
+        MatchRoundDraft d = DRAFTS.remove(world);
         if (d == null) return;
-        draft = null;
         // 角色快照以局末为准（roleMap 在 finalizeGame 后段才清，此刻仍可读）
         try {
             refreshPlayers(world, d);
@@ -172,32 +188,30 @@ public final class MatchRecorder {
                 customWinner = roundEnd.CustomWinnerID;
             }
         } catch (Throwable t) {
-            NpcAiMod.LOGGER.warn("[战绩] 读取胜方状态失败（按 none 处理）", t);
+            NpcAiLog.LOGGER.warn("[战绩] 读取胜方状态失败（按 none 处理）", t);
         }
-        d.roundId = RoundIds.next();
+        // The ID was allocated at start and is shared with game.end, not regenerated here.
         final long endedAt = System.currentTimeMillis();
         if (world.getServer() == null) return;
         // 定稿必须晚于 recordWinStats（它在 OnGameEnd 之后、同一次 finalizeGame 里才把权威
-        // hasWin 写进 roundEnd.players）。**不能用 server.execute**：MinecraftServer 继承的
-        // BlockableEventLoop.execute 在服务器主线程上、且当前不在重入任务里时会**同步立即执行**
-        // （scheduleExecutables()==false → runnable.run()）——3.2.5~3.4.27 的「下一 tick 定稿」
-        // 假设是错的，实测日志「定稿上报」打印在「局末」之前，rd.hasWin() 全是初始 false，
-        // 于是全站战绩一律显示失败。END_SERVER_TICK 无论 OnGameEnd 在 tick 里还是任务队列里
+        // hasWin 写进 roundEnd.players）。END_SERVER_TICK 无论 OnGameEnd 在 tick 里还是任务队列里
         // 触发都必然晚于本 tick 的 finalizeGame。
-        pendingFinalize = new PendingFinalize(d, roundEnd, winnerSide, customWinner, endedAt);
-        NpcAiMod.LOGGER.info("[战绩] 局末 {}（{}）：胜方 {}，{} 名玩家，{} 事件，待本 tick 结束定稿",
+        PENDING_FINALIZES.put(world, new PendingFinalize(d, roundEnd, winnerSide, customWinner, endedAt));
+        NpcAiLog.LOGGER.info("[战绩] 局末 {}（{}）：胜方 {}，{} 名玩家，{} 事件，待本 tick 结束定稿",
             d.roundId, d.modeShort, winnerSide, d.players.size(), d.events.size());
     }
 
-    /** END_SERVER_TICK：本 tick 的 finalizeGame 已全部跑完（recordWinStats 已写权威 hasWin）→ 定稿。 */
+    /** END_SERVER_TICK：本 tick 的 finalizeGame 已全部跑完（recordWinStats 已写权威 hasWin）→ 按世界逐一队列化定稿。 */
     private static void onEndServerTick(MinecraftServer server) {
-        PendingFinalize p = pendingFinalize;
-        if (p == null) return;
-        pendingFinalize = null;
-        try {
-            finalizeAndEnqueue(p.draft(), p.roundEnd(), p.winnerSide(), p.customWinner(), p.endedAt());
-        } catch (Throwable t) {
-            NpcAiMod.LOGGER.error("[战绩] 定稿失败（本局放弃上报）", t);
+        if (PENDING_FINALIZES.isEmpty()) return;
+        List<PendingFinalize> batch = List.copyOf(PENDING_FINALIZES.values());
+        PENDING_FINALIZES.clear();
+        for (PendingFinalize p : batch) {
+            try {
+                finalizeAndEnqueue(p.draft(), p.roundEnd(), p.winnerSide(), p.customWinner(), p.endedAt());
+            } catch (Throwable t) {
+                NpcAiLog.LOGGER.error("[战绩] 定稿失败（本局放弃上报）", t);
+            }
         }
     }
 
@@ -206,7 +220,7 @@ public final class MatchRecorder {
                                            String winnerSide, String customWinner, long endedAt) {
         try {
             if (d.players.isEmpty()) {
-                NpcAiMod.LOGGER.info("[战绩] {}（{}）无玩家记录，放弃上报", d.roundId, d.modeShort);
+                NpcAiLog.LOGGER.info("[战绩] {}（{}）无玩家记录，放弃上报", d.roundId, d.modeShort);
                 return;
             }
             // 名册可用性检查：本局 setRoundEndData 写入的 roundEnd.players 与我们的局末快照来自
@@ -271,28 +285,29 @@ public final class MatchRecorder {
             if (d.truncated) data.addProperty("truncated", true);
 
             MatchUploadQueue.enqueue(data);
-            NpcAiMod.LOGGER.info("[战绩] {} 定稿上报：{} 名玩家、{} 事件{}",
+            NpcAiLog.LOGGER.info("[战绩] {} 定稿上报：{} 名玩家、{} 事件{}",
                 d.roundId, players.size(), events.size(), d.truncated ? "（超限截断）" : "");
         } catch (Throwable t) {
-            NpcAiMod.LOGGER.error("[战绩] 定稿入队失败（本局放弃上报）", t);
+            NpcAiLog.LOGGER.error("[战绩] 定稿入队失败（本局放弃上报）", t);
         }
     }
 
     // ---- 局内事件 ----
 
     private static void onDeath(Player victim, Player killer, ResourceLocation deathReason) {
-        MatchRoundDraft d = draft;
-        if (d == null || victim == null) return;
-        String victimName = nameOf(victim);
+        if (!(victim instanceof ServerPlayer sv)) return;
+        MatchRoundDraft d = DRAFTS.get(sv.serverLevel());
+        if (d == null) return;
+        String victimName = nameOf(sv);
         if (victimName.isEmpty()) return;
-        touchPlayer(d, victim);
+        touchPlayer(d, sv);
         String reason = deathReason != null ? deathReason.toString() : "";
         d.addEvent(now(d), "death", victimName, "", reason);
         d.deathsByName.merge(victimName, 1, Integer::sum);
-        if (killer != null && killer != victim) {
-            String killerName = nameOf(killer);
+        if (killer instanceof ServerPlayer sk && sk != sv && sk.serverLevel() == sv.serverLevel()) {
+            String killerName = nameOf(sk);
             if (!killerName.isEmpty()) {
-                touchPlayer(d, killer);
+                touchPlayer(d, sk);
                 d.addEvent(now(d), "kill", killerName, victimName, reason);
                 d.killsByName.merge(killerName, 1, Integer::sum);
             }
@@ -300,8 +315,9 @@ public final class MatchRecorder {
     }
 
     private static void onSkill(ServerPlayer player) {
-        MatchRoundDraft d = draft;
-        if (d == null || player == null) return;
+        if (player == null) return;
+        MatchRoundDraft d = DRAFTS.get(player.serverLevel());
+        if (d == null) return;
         String name = player.getGameProfile().getName();
         if (name.isEmpty()) return;
         touchPlayer(d, player);
@@ -316,9 +332,10 @@ public final class MatchRecorder {
     }
 
     private static void onShield(Player victim, Player killer) {
-        MatchRoundDraft d = draft;
-        if (d == null) return;
         if (!(victim instanceof ServerPlayer sv) || !(killer instanceof ServerPlayer sk)) return;
+        if (sk.serverLevel() != sv.serverLevel()) return;
+        MatchRoundDraft d = DRAFTS.get(sv.serverLevel());
+        if (d == null) return;
         touchPlayer(d, sv);
         touchPlayer(d, sk);
         d.addEvent(now(d), "shield", nameOf(sk), nameOf(sv), "");
@@ -393,7 +410,6 @@ public final class MatchRecorder {
             SREGameWorldComponent comp = SREGameWorldComponent.KEY.get(world);
             if (comp == null || comp.gameMode == null || comp.gameMode.identifier == null) return null;
             if (comp.gameMode.identifier.equals(SREGameModes.MURDER_ID)) return "murder";
-            if (comp.gameMode.identifier.equals(SREGameModes.ROLE_ROTATION_MODE_ID)) return "role_rotation";
         } catch (Throwable ignored) {
         }
         return null;

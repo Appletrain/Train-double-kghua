@@ -2,7 +2,7 @@ package com.kghua.npcai.service;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import com.kghua.npcai.webbridge.WebException;
 import net.minecraft.server.MinecraftServer;
@@ -72,11 +72,11 @@ public final class ShopService {
 
     /**
      * 购买：**先本地复算一遍价格与限购**（防「页面放久了、价格/库存已变」的脏 UI），
-     * 再转调 {@code DailyShopService.buy(player,itemId,count)}，把作者的返回码翻成网站错误码。
+     * 再把核对后的单价传给 {@code DailyShopService.buy}，并将返回码翻成网站错误码。
      *
      * 返回 `{itemId, count, balance, claimed}`；失败一律抛 {@link WebException}（文案为作者语义的中文）。
      */
-    public static JsonObject buy(MinecraftServer server, String gameId, String itemId, int expectedPrice)
+    public static JsonObject buy(MinecraftServer server, String gameId, String itemId, Integer expectedPrice)
         throws WebException {
         if (itemId == null || itemId.isBlank()) {
             throw new WebException("E_VALIDATION", "缺少商品 id");
@@ -92,11 +92,35 @@ public final class ShopService {
 
         // 脏 UI 防线：页面上的价格与当前权威价格必须一致，否则让玩家刷新后重看
         JsonObject row = findRow(player, itemId);
+        return executeBuyValidated(row, expectedPrice, () -> HabiAssets.greenApples(player.getUUID()),
+            authoritativePrice -> GreenAppleShopBridge.buy(player, itemId, authoritativePrice));
+    }
+
+    @FunctionalInterface
+    public interface PurchaseExecutor {
+        String execute(int authoritativePrice);
+    }
+
+    @FunctionalInterface
+    public interface BalanceSupplier {
+        int get();
+    }
+
+    /** Validated buy pipeline shared by runtime requests and self-tests. */
+    public static JsonObject executeBuyValidated(
+            JsonObject row,
+            Integer expectedPrice,
+            BalanceSupplier balanceAfter,
+            PurchaseExecutor executor) throws WebException {
         if (row == null) {
             throw new WebException("E_NOT_FOUND", "该商品已下架，请刷新后重试");
         }
-        int price = intOf(row, "price", 0);
-        if (expectedPrice > 0 && expectedPrice != price) {
+        String itemId = row.has("id") ? row.get("id").getAsString() : "";
+        int price = intOf(row, "price", -1);
+        if (price < 0) {
+            throw new WebException("E_UNAVAILABLE", "暂时无法读取商品价格");
+        }
+        if (expectedPrice != null && expectedPrice != price) {
             throw new WebException("E_VALIDATION", "商品价格已变动（现为 " + price + " 绿苹果），请刷新后重试");
         }
         if (boolOf(row, "owned")) {
@@ -106,7 +130,7 @@ public final class ShopService {
             throw new WebException("E_VALIDATION", "该商品本期已售罄");
         }
 
-        String code = GreenAppleShopBridge.buy(player, itemId, 1);
+        String code = executor.execute(price);
         if (!"ok".equals(code)) {
             throw failure(code);
         }
@@ -114,7 +138,7 @@ public final class ShopService {
         JsonObject r = new JsonObject();
         r.addProperty("itemId", itemId);
         r.addProperty("count", 1);
-        r.addProperty("balance", HabiAssets.greenApples(player.getUUID()));
+        r.addProperty("balance", balanceAfter.get());
         r.addProperty("claimed", true);
         return r;
     }
@@ -136,7 +160,7 @@ public final class ShopService {
             case "outdated" -> new WebException("E_VALIDATION", "商店配置已更新，请刷新页面后重试");
             // broken / failed / not_writable / write_failed / malformed / 以及作者以后新增的码
             default -> {
-                NpcAiMod.LOGGER.warn("[商店] 未预期的返回码: {}", c);
+                NpcAiLog.LOGGER.warn("[商店] 未预期的返回码: {}", c);
                 yield new WebException("E_INTERNAL", "购买失败，请稍后在游戏内重试");
             }
         };

@@ -11,7 +11,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import net.exmo.sre.sync.MysqlPlayerDataStore;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.HolderLookup.Provider;
 import net.minecraft.nbt.CompoundTag;
@@ -284,147 +283,16 @@ public class MailboxComponent implements AutoSyncedComponent, ServerTickingCompo
 
    public void serverTick() {
       if (this.player instanceof ServerPlayer) {
-         if (!this.dbLoaded) {
-            this.dbLoaded = true;
-            this.loadFromDatabase();
-         }
-
          this.tickCounter++;
-         if (this.tickCounter >= 20 && this.dirty) {
+         if (this.tickCounter >= SYNC_INTERVAL && this.dirty) {
             this.tickCounter = 0;
+            this.dirty = false;
             this.sync();
-            this.saveToDatabase();
          }
-      }
-   }
-
-   private void loadFromDatabase() {
-      if (MysqlPlayerDataStore.isAvailable()) {
-         this.databaseLoadPending = true;
-         MysqlPlayerDataStore.loadBatchAsync(this.player.getUUID(), List.of("mailbox")).thenAccept(records -> {
-            MysqlPlayerDataStore.SyncRecord record = records.get("mailbox");
-            if (this.player instanceof ServerPlayer sp && sp.getServer() != null) {
-               sp.getServer().execute(() -> {
-                  this.databaseLoadPending = false;
-                  if (record != null && record.payload() != null && !record.payload().isEmpty()) {
-                     try {
-                        List<Mail> loaded = this.deserializeFromJson(record.payload());
-                        this.mergeFromDatabase(loaded);
-                        this.sync();
-                     } catch (Exception var3x) {
-                        LOGGER.warn("Failed to load mailbox from DB for player {}", this.player.getName().getString(), var3x);
-                     }
-                  }
-               });
-            }
-         }).exceptionally(throwable -> {
-            this.databaseLoadPending = false;
-            LOGGER.warn("Failed to load mailbox from DB for player {}", this.player.getName().getString(), throwable);
-            return null;
-         });
-      }
-   }
-
-   private void mergeFromDatabase(List<Mail> loaded) {
-      boolean changed = false;
-
-      for (Mail dbMail : loaded) {
-         if (!dbMail.isExpired()) {
-            boolean exists = false;
-
-            for (Mail local : this.mails) {
-               if (local.id.equals(dbMail.id)) {
-                  exists = true;
-                  if (dbMail.claimed && !local.claimed) {
-                     local.claimed = true;
-                     changed = true;
-                  }
-
-                  if (dbMail.read && !local.read) {
-                     local.read = true;
-                     changed = true;
-                  }
-                  break;
-               }
-            }
-
-            if (!exists && this.mails.size() < 100) {
-               this.mails.add(dbMail);
-               changed = true;
-            }
-         }
-      }
-
-      if (changed) {
-         this.markDirty();
-      }
-   }
-
-   private boolean saveToDatabase() {
-      if (MysqlPlayerDataStore.isAvailable() && !this.databaseLoadPending) {
-         String json = this.serializeToJson();
-         long now = System.currentTimeMillis();
-         this.dirty = false;
-         MysqlPlayerDataStore.saveBatchAsync(this.player.getUUID(), Map.of("mailbox", json), now).whenComplete((success, throwable) -> {
-            if (throwable != null) {
-               this.dirty = true;
-               LOGGER.warn("Failed to save mailbox to DB for player {}", this.player.getName().getString(), throwable);
-            } else {
-               if (!Boolean.TRUE.equals(success)) {
-                  this.dirty = true;
-                  LOGGER.warn("Mailbox DB save for player {} was rejected by remote revision; reloading first.", this.player.getName().getString());
-                  this.loadFromDatabase();
-               }
-            }
-         });
-         return true;
-      } else {
-         return false;
       }
    }
 
    public boolean flushDatabaseSyncBlocking() {
-      if (MysqlPlayerDataStore.isAvailable() && !this.databaseLoadPending) {
-         boolean success = MysqlPlayerDataStore.saveBatchBlocking(
-            this.player.getUUID(), Map.of("mailbox", this.serializeToJson()), System.currentTimeMillis(), 4000L
-         );
-         if (success) {
-            this.dirty = false;
-            this.tickCounter = 0;
-         } else {
-            this.dirty = true;
-            this.loadFromDatabase();
-         }
-
-         return success;
-      } else {
-         return false;
-      }
-   }
-
-   private String serializeToJson() {
-      JsonArray arr = new JsonArray();
-
-      for (Mail m : this.mails) {
-         if (!m.isExpired()) {
-            arr.add(JsonParser.parseString(m.toJson()));
-         }
-      }
-
-      return GSON.toJson(arr);
-   }
-
-   private List<Mail> deserializeFromJson(String json) {
-      List<Mail> result = new ArrayList<>();
-
-      for (JsonElement e : JsonParser.parseString(json).getAsJsonArray()) {
-         try {
-            result.add(Mail.fromJsonMeta(e.toString()));
-         } catch (Exception var7) {
-            LOGGER.warn("Failed to parse mail from JSON", var7);
-         }
-      }
-
-      return result;
+      return false;
    }
 }

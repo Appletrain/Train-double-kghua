@@ -5,6 +5,7 @@ import com.kghua.npcai.data.ContributionStorage;
 import com.kghua.npcai.data.PlayerMapGroupStorage;
 import com.kghua.npcai.data.TeleportPoint;
 import com.kghua.npcai.data.TeleportPointStorage;
+import com.kghua.npcai.service.TrainStateService;
 import com.kghua.npcai.webbridge.WebBridge;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -124,6 +125,10 @@ public class PlayNpcCommand {
                         }
                         if (!PlayerMapGroupStorage.isMember(player.getUUID())) {
                             ctx.getSource().sendFailure(Component.literal("只有地图组成员可以使用该指令"));
+                            return 0;
+                        }
+                        if (TrainStateService.isTeleportRestricted(player)) {
+                            ctx.getSource().sendFailure(Component.literal("§c对局或休息区期间禁止切换游戏模式"));
                             return 0;
                         }
                         String mode = StringArgumentType.getString(ctx, "mode");

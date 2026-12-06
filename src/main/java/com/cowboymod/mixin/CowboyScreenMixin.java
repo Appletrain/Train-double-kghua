@@ -6,7 +6,6 @@ import io.wifi.starrailexpress.client.gui.screen.ingame.LimitedHandledScreen;
 import io.wifi.starrailexpress.client.gui.screen.ingame.LimitedInventoryScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.world.entity.player.Inventory;
@@ -28,8 +27,7 @@ import java.util.UUID;
 
 @Mixin(LimitedInventoryScreen.class)
 public abstract class CowboyScreenMixin
-        extends LimitedHandledScreen<InventoryMenu>
-        implements PlayerPaginationHelper.ScreenWithChildren {
+        extends LimitedHandledScreen<InventoryMenu> {
 
     @Shadow @Final public LocalPlayer player;
 
@@ -46,23 +44,15 @@ public abstract class CowboyScreenMixin
         super(handler, inv, title);
     }
 
-    // ===== ScreenWithChildren (compiled against real interface — 100% match) =====
-    @Override
-    public void addDrawableChild(Button w) { super.addRenderableWidget(w); }
-    @Override
-    public void removeDrawableChild(Button w) { super.removeWidget(w); }
-    @Override
-    public void clearChildren() { super.clearWidgets(); }
-
     // ===== Mixin injections =====
     @Inject(method = "init", at = @At("RETURN"))
     private void cowboy$onInit(CallbackInfo ci) {
-        getRoleScreenHelper().onInit(this);
+        getRoleScreenHelper().onInit((PlayerPaginationHelper.ScreenWithChildren) (Object) this);
     }
 
     @Inject(method = "render", at = @At("RETURN"))
     private void cowboy$onRender(GuiGraphics ctx, int mx, int my, float d, CallbackInfo ci) {
-        getRoleScreenHelper().onRender(ctx, this);
+        getRoleScreenHelper().onRender(ctx, (PlayerPaginationHelper.ScreenWithChildren) (Object) this);
     }
 
     // ===== Helpers =====
@@ -83,7 +73,7 @@ public abstract class CowboyScreenMixin
         CowboyPlayerWidget w = new CowboyPlayerWidget(
                 (LimitedInventoryScreen) (Object) this, x, y,
                 e.getProfile().getId(), e, idx);
-        addDrawableChild(w);
+        super.addRenderableWidget(w);
         return w;
     }
 

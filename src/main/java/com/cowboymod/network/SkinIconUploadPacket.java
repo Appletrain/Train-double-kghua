@@ -1,20 +1,38 @@
 package com.cowboymod.network;
 
+import com.cowboymod.CowboyLog;
 import com.cowboymod.CowboyMod;
 import com.google.gson.JsonObject;
+import com.habitrain.lottery.api.skin.HabiSkinApi;
+import com.habitrain.lottery.api.skin.SkinDefinition;
+import com.kghua.npcai.service.LangDict;
 import com.kghua.npcai.webbridge.WebBridge;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 /**
@@ -35,15 +53,20 @@ public record SkinIconUploadPacket(String file, byte[] png, String skinType, Str
     public static final CustomPacketPayload.Type<SkinIconUploadPacket> ID = new CustomPacketPayload.Type<>(
         ResourceLocation.fromNamespaceAndPath(CowboyMod.MOD_ID, "skin_icon_upload"));
 
-    /** 图标体积上限：64x64 PNG 正常 1~3KB，超过说明有人在塞东西 */
     private static final int MAX_PNG = 512 * 1024;
-    /** 皮肤 id 白名单（与上游 SkinDefinition 的 [a-z0-9_.-]{1,48} 同构） */
+    private static final int MAX_IMAGE_EDGE = 256;
+    private static final int MAX_UPLOADS_PER_SECOND = 64;
+    private static final Map<UUID, UploadWindow> UPLOAD_WINDOWS = new HashMap<>();
+    private static final ExecutorService UPLOAD_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "skin-icon-upload");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private record UploadWindow(long startNanos, int count) {}
+
     private static final Pattern SAFE_ID = Pattern.compile("[a-z0-9_.-]{1,48}");
-    /** 网站图标文件名前缀（revolver 用既有的 gun） */
-    private static final Set<String> WIRE_TYPES = Set.of("bat", "grenade", "knife", "gun", "hat");
-    /** 上游注册表的规范类型（gun 只是输入别名） */
     private static final Set<String> SKIN_TYPES = Set.of("bat", "grenade", "knife", "revolver", "hat");
-    private static final Set<String> QUALITIES = Set.of("white", "blue", "purple", "gold", "red");
 
     public static final StreamCodec<RegistryFriendlyByteBuf, SkinIconUploadPacket> CODEC = StreamCodec.of(
         (buf, p) -> {
@@ -55,8 +78,8 @@ public record SkinIconUploadPacket(String file, byte[] png, String skinType, Str
             buf.writeInt(p.color);
             buf.writeUtf(p.quality);
         },
-        buf -> new SkinIconUploadPacket(buf.readUtf(), buf.readByteArray(), buf.readUtf(), buf.readUtf(),
-            buf.readUtf(), buf.readInt(), buf.readUtf())
+        buf -> new SkinIconUploadPacket(buf.readUtf(64), buf.readByteArray(MAX_PNG), buf.readUtf(16), buf.readUtf(48),
+            buf.readUtf(16), buf.readInt(), buf.readUtf(16))
     );
 
     @Override
@@ -67,23 +90,57 @@ public record SkinIconUploadPacket(String file, byte[] png, String skinType, Str
     public static void register() {
         PayloadTypeRegistry.playC2S().register(ID, CODEC);
         ServerPlayNetworking.registerGlobalReceiver(ID, (payload, context) -> {
-            MinecraftServer server = context.player().server;
-            server.execute(() -> handle(server, payload));
+            ServerPlayer player = context.player();
+            context.server().execute(() -> handle(player, payload));
         });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+            UPLOAD_WINDOWS.remove(handler.player.getUUID()));
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> UPLOAD_WINDOWS.clear());
     }
 
-    private static void handle(MinecraftServer server, SkinIconUploadPacket p) {
-        if (!valid(p)) {
-            CowboyMod.LOGGER.warn("[skin-icon] 丢弃可疑图标包: file={} type={} id={}", p.file, p.skinType, p.skinId);
+    private static void handle(ServerPlayer player, SkinIconUploadPacket p) {
+        if (!player.hasPermissions(2) || !allowUpload(player.getUUID())) return;
+
+        String skinType = LangDict.canonical(p.skinType);
+        if (!SKIN_TYPES.contains(skinType) || !SAFE_ID.matcher(p.skinId).matches()) return;
+        SkinDefinition skin = HabiSkinApi.find(skinType, p.skinId).orElse(null);
+        if (skin == null) return;
+        String wireType = LangDict.wire(skinType);
+        String file = wireType + "_" + skin.id() + ".png";
+        if (!file.equals(p.file) || !wireType.equals(p.wireType)) return;
+        if (p.png.length == 0 || p.png.length > MAX_PNG) return;
+
+        final Path dir = player.server.getServerDirectory().resolve("lottery_skin_data").resolve("skins");
+        final byte[] rawPng = p.png;
+        final String skinId = skin.id();
+        final int color = skin.color();
+        final String quality = skin.quality() == null ? "" : skin.quality().id();
+        UPLOAD_EXECUTOR.execute(() -> processUpload(dir, file, rawPng, skinType, skinId, wireType, color, quality));
+    }
+
+    private static void processUpload(Path dir, String file, byte[] rawPng, String skinType,
+                                      String skinId, String wireType, int color, String quality) {
+        byte[] png;
+        try {
+            png = validatedPng(rawPng);
+        } catch (IOException | IllegalArgumentException e) {
             return;
         }
+        if (png == null) return;
 
         try {
-            Path dir = server.getServerDirectory().resolve("lottery_skin_data").resolve("skins");
             Files.createDirectories(dir);
-            Path target = dir.resolve(p.file).normalize();
-            if (!target.startsWith(dir)) return;
-            Files.write(target, p.png);
+            Path temporary = Files.createTempFile(dir, "skin-icon-", ".tmp");
+            try {
+                Files.write(temporary, png);
+                try {
+                    Files.move(temporary, dir.resolve(file), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException ignored) {
+                    Files.move(temporary, dir.resolve(file), StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
 
             // 上传网站（base64，事件通道与 chat.game 同构）
             JsonObject ev = new JsonObject();
@@ -91,31 +148,46 @@ public record SkinIconUploadPacket(String file, byte[] png, String skinType, Str
             JsonObject body = new JsonObject();
             body.addProperty("type", "skin.icon");
             JsonObject data = new JsonObject();
-            data.addProperty("file", p.file);
-            data.addProperty("png", Base64.getEncoder().encodeToString(p.png));
-            data.addProperty("skinType", p.skinType);
-            data.addProperty("skinId", p.skinId);
-            data.addProperty("wireType", p.wireType);
-            data.addProperty("color", p.color);
-            data.addProperty("quality", p.quality);
+            data.addProperty("file", file);
+            data.addProperty("png", Base64.getEncoder().encodeToString(png));
+            data.addProperty("skinType", skinType);
+            data.addProperty("skinId", skinId);
+            data.addProperty("wireType", wireType);
+            data.addProperty("color", color);
+            data.addProperty("quality", quality);
             body.add("data", data);
             ev.add("event", body);
             WebBridge.send(ev);
         } catch (Exception e) {
-            CowboyMod.LOGGER.warn("[skin-icon] save/upload failed for {}: {}", p.file, e.toString());
+            CowboyLog.LOGGER.warn("[skin-icon] save/upload failed for {}: {}", file, e.toString());
         }
     }
 
-    /**
-     * 白名单校验：文件名必须是 {@code wireType_skinId.png}，各字段必须落在已知集合内。
-     * 这是对客户端（可能被改包）的唯一防线——文件名直接决定服务端写盘路径，不能只靠正则。
-     */
-    private static boolean valid(SkinIconUploadPacket p) {
-        if (p == null || p.file == null || p.png == null || p.png.length == 0 || p.png.length > MAX_PNG) return false;
-        if (p.skinType == null || p.skinId == null || p.wireType == null || p.quality == null) return false;
-        if (!SKIN_TYPES.contains(p.skinType) || !WIRE_TYPES.contains(p.wireType)) return false;
-        if (!p.quality.isEmpty() && !QUALITIES.contains(p.quality)) return false;
-        if (!SAFE_ID.matcher(p.skinId).matches()) return false;
-        return p.file.equals(p.wireType + "_" + p.skinId + ".png");
+    private static boolean allowUpload(UUID playerId) {
+        long now = System.nanoTime();
+        UploadWindow window = UPLOAD_WINDOWS.get(playerId);
+        if (window == null || now - window.startNanos >= 1_000_000_000L) {
+            UPLOAD_WINDOWS.put(playerId, new UploadWindow(now, 1));
+            return true;
+        }
+        if (window.count >= MAX_UPLOADS_PER_SECOND) return false;
+        UPLOAD_WINDOWS.put(playerId, new UploadWindow(window.startNanos, window.count + 1));
+        return true;
+    }
+
+    static byte[] validatedPng(byte[] bytes) throws IOException {
+        if (bytes.length == 0 || bytes.length > MAX_PNG) return null;
+        var reader = ImageIO.getImageReadersByFormatName("PNG").next();
+        try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+            reader.setInput(input, true, true);
+            int width = reader.getWidth(0);
+            int height = reader.getHeight(0);
+            if (width < 1 || height < 1 || width > MAX_IMAGE_EDGE || height > MAX_IMAGE_EDGE) return null;
+            var image = reader.read(0);
+            var output = new ByteArrayOutputStream();
+            return ImageIO.write(image, "PNG", output) && output.size() <= MAX_PNG ? output.toByteArray() : null;
+        } finally {
+            reader.dispose();
+        }
     }
 }

@@ -1,12 +1,14 @@
 package com.cowboymod.knife;
 
+import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kghua.npcai.NpcAiMod;
-import net.fabricmc.loader.api.FabricLoader;
+import com.kghua.npcai.data.AtomicFiles;
+import com.kghua.npcai.data.NpcAiPaths;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -33,12 +35,24 @@ import java.util.UUID;
  */
 public final class YiyiBladeActionStore {
 
-    private static final Path FILE = FabricLoader.getInstance()
-            .getGameDir().resolve("npctalltome").resolve("yiyi_blade_action.json");
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     /** 已关闭动作的玩家（只存 false）。 */
     private static final Set<UUID> DISABLED = new HashSet<>();
     private static boolean loaded = false;
+
+    static {
+        NpcAiPaths.registerResetHook(YiyiBladeActionStore::resetCache);
+    }
+
+    private static Path file() {
+        return NpcAiPaths.resolve("yiyi_blade_action.json");
+    }
+
+    private static synchronized void resetCache() {
+        DISABLED.clear();
+        loaded = false;
+    }
 
     private YiyiBladeActionStore() {}
 
@@ -76,9 +90,10 @@ public final class YiyiBladeActionStore {
     private static void load() {
         loaded = true;
         DISABLED.clear();
-        if (!Files.exists(FILE)) return;
+        Path file = file();
+        if (!Files.exists(file)) return;
         try {
-            String text = Files.readString(FILE, StandardCharsets.UTF_8);
+            String text = Files.readString(file, StandardCharsets.UTF_8);
             JsonObject root = JsonParser.parseString(text).getAsJsonObject();
             if (root.has("disabled") && root.get("disabled").isJsonArray()) {
                 JsonArray arr = root.getAsJsonArray("disabled");
@@ -97,15 +112,13 @@ public final class YiyiBladeActionStore {
 
     private static void save() {
         try {
-            Files.createDirectories(FILE.getParent());
             JsonArray arr = new JsonArray();
             for (UUID id : new ArrayList<>(DISABLED)) {
                 arr.add(id.toString());
             }
             JsonObject root = new JsonObject();
             root.add("disabled", arr);
-            Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(root),
-                    StandardCharsets.UTF_8);
+            AtomicFiles.writeString(file(), GSON.toJson(root));
         } catch (Exception e) {
             NpcAiMod.LOGGER.error("[一一刃] 动作开关落盘失败", e);
         }

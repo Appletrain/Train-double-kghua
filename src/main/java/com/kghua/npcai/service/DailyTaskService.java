@@ -5,7 +5,7 @@ import com.google.gson.JsonObject;
 import com.habitrain.lottery.api.daily.HabiDailyTaskApi;
 import com.habitrain.lottery.daily.DailyTaskBoardService;
 import com.habitrain.lottery.daily.DailyTaskSnapshot;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.webbridge.WebException;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -60,7 +60,7 @@ public final class DailyTaskService {
         try {
             snap = DailyTaskBoardService.snapshot(player);
         } catch (Throwable t) {
-            NpcAiMod.LOGGER.warn("[每日任务] 读取 {} 的快照失败: {}", gameId, t.toString());
+            NpcAiLog.LOGGER.warn("[每日任务] 读取 {} 的快照失败: {}", gameId, t.toString());
             return r;
         }
         if (snap == null) {
@@ -136,7 +136,7 @@ public final class DailyTaskService {
         try {
             ok = HabiDailyTaskApi.claim(player, id);
         } catch (Throwable t) {
-            NpcAiMod.LOGGER.error("[每日任务] {} 领取 {} 失败", gameId, taskId, t);
+            NpcAiLog.LOGGER.error("[每日任务] {} 领取 {} 失败", gameId, taskId, t);
             throw new WebException("E_INTERNAL", "领取失败，请稍后在游戏内重试");
         }
         if (!ok) {

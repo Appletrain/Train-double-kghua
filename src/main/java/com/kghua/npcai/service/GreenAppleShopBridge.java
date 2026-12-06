@@ -96,14 +96,14 @@ public final class GreenAppleShopBridge {
     }
 
     /** 一行商品 → JSON（字段名与 ShopRow 的访问器一一对应） */
-    private static JsonObject rowJson(Object row) {
+    private static JsonObject rowJson(Object row) throws ReflectiveOperationException {
         JsonObject o = new JsonObject();
         o.addProperty("id", str(row, "id"));
         o.addProperty("title", str(row, "title"));
         o.addProperty("description", str(row, "description"));
         o.addProperty("reward", str(row, "reward"));
         o.addProperty("kind", str(row, "kind"));
-        o.addProperty("price", num(row, "price"));
+        o.addProperty("price", (int) row.getClass().getMethod("price").invoke(row));
         o.addProperty("limited", bool(row, "limited"));
         o.addProperty("limitCount", num(row, "limitCount"));
         o.addProperty("limitDays", num(row, "limitDays"));
@@ -114,16 +114,16 @@ public final class GreenAppleShopBridge {
     }
 
     /**
-     * 购买：转调 {@code DailyShopService.buy(player, itemId, count)}，返回作者的**字符串返回码**
+     * 购买：转调 {@code DailyShopService.buy(player, itemId, expectedPrice)}，返回上游字符串返回码
      * （ok / unavailable / gone / price_changed / sold_out / insufficient / owned / broken / in_match / failed）。
      * 调用方负责把返回码映射成网站错误码与中文文案；本方法不抛。
      */
-    public static String buy(ServerPlayer player, String itemId, int count) {
+    public static String buy(ServerPlayer player, String itemId, int expectedPrice) {
         if (!supported()) {
             return "unavailable";
         }
         try {
-            Object r = BUY.invoke(null, player, itemId, count);
+            Object r = BUY.invoke(null, player, itemId, expectedPrice);
             return r == null ? "failed" : String.valueOf(r);
         } catch (Throwable t) {
             return "failed";

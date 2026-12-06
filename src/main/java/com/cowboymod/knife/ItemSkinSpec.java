@@ -1,12 +1,11 @@
 package com.cowboymod.knife;
 
-import com.cowboymod.CowboyMod;
+import com.cowboymod.skin.SkinProviderScope;
 import com.habitrain.lottery.api.skin.HabiSkinApi;
 import com.habitrain.lottery.api.skin.SkinDefinition;
 import com.habitrain.lottery.api.skin.SkinItems;
 import com.habitrain.lottery.api.skin.SkinQuality;
 import io.wifi.starrailexpress.index.SREDataComponentTypes;
-import io.wifi.starrailexpress.util.ItemSkinManager;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -17,8 +16,8 @@ import net.minecraft.world.item.ItemStack;
  * <p>一一刃 / 一一圣刃共用，于是抽成 {@code type + skinId + 物品 + 颜色} 的小对象。
  * 顺序与玥饼手雷一致：
  * 先 {@link HabiSkinApi}（发放/查询/皮肤柜目录），再 {@link ItemSkinManager}
- * （SRE 侧皮肤表，客户端据此烘焙物品模型）。注册包 try/catch：上游 API 万一变动
- * 只记日志，不影响 mod 启动。
+ * （SRE 侧皮肤表，客户端据此烘焙物品模型）。整个提供者由
+ * {@link SkinProviderScope} 保证回滚；注册异常必须外传给 Lottery 事务。
  */
 public final class ItemSkinSpec {
 
@@ -28,7 +27,7 @@ public final class ItemSkinSpec {
     private final int color;
     private final SkinQuality quality;
     private final ResourceLocation model;
-    private volatile boolean available;
+    private final SkinProviderScope.Availability availability = new SkinProviderScope.Availability();
 
     /**
      * @param type   上游皮肤类型（{@link SkinDefinition#SUPPORTED_TYPES} 里的 "knife" / "bat" …）
@@ -67,24 +66,19 @@ public final class ItemSkinSpec {
 
     /** 上游皮肤 API 是否可用（habitrain_lottery 缺失时为 false，所有钩子直接回落原版）。 */
     public boolean available() {
-        return available;
+        return availability.isAvailable();
     }
 
     public void register() {
-        try {
-            if (!SkinDefinition.SUPPORTED_TYPES.contains(type)) {
-                CowboyMod.LOGGER.warn("[skin] 上游皮肤类型不支持 {}，{} 不注册", type, entry());
-                return;
-            }
-            HabiSkinApi.register(SkinDefinition.builder(type, skinId, quality)
-                    .model(model)
-                    .build());
-            ItemSkinManager.registerACustomSkin(type, skinId, color);
-            available = true;
-            CowboyMod.LOGGER.info("[skin] 皮肤已注册（{}）", entry());
-        } catch (Throwable t) {
-            CowboyMod.LOGGER.warn("[skin] 皮肤注册失败（仅日志，不影响启动）：{}", entry(), t);
+        SkinProviderScope.requireActive();
+        // Track the old flag before any API can throw, including a failed replay's first skin.
+        SkinProviderScope.availableOnSuccess(availability);
+        if (!SkinDefinition.SUPPORTED_TYPES.contains(type)) {
+            throw new IllegalStateException("Unsupported skin type: " + type);
         }
+        HabiSkinApi.register(SkinDefinition.builder(type, skinId, quality)
+                .model(model)
+                .build());
     }
 
     /** 手上/背包里的「这件皮肤」判定（物品类型 + 皮肤名双重命中）。 */

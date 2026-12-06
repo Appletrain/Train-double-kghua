@@ -42,19 +42,13 @@ public final class KgRevolver {
     private KgRevolver() {}
 
     public static void register() {
+        registerSkins();
+    }
+
+    public static void registerSkins() {
         SPEC.register();
-        // 皮肤柜里的「声音开/关」按钮（3.4.81，用户 2026-11-10「没有跟其他皮肤一样的声音开关按钮」）：
-        // 上游红皮 usp_s 的写法就是注册完 SkinDefinition 后紧跟着
-        // SkinSounds.register(type, id)（见 habitrain_skins UspPistolSkin#<clinit>）。
-        // 注册成功后 SkinWardrobeScreen 里才会出现 sound.on/sound.off 按钮；
-        // 开关值由上游写进物品栈的 SkinComponents.CUSTOM_SOUND（见 KgRevolverSounds#enabled）。
-        // 必须在客户端也跑（皮肤柜在客户端查 SkinSounds.supports），所以放公共初始化里。
-        try {
-            com.habitrain.lottery.api.skin.SkinSounds.register(TYPE, SKIN_ID);
-        } catch (Throwable t) {
-            com.cowboymod.CowboyMod.LOGGER.warn(
-                    "[kg_revolver] 注册皮肤音效开关失败（皮肤柜不会显示声音按钮）：{}", t.toString());
-        }
+        // Sound declarations belong to the same provider transaction, not best-effort setup.
+        com.habitrain.lottery.api.skin.SkinSounds.register(TYPE, SKIN_ID);
     }
 
     /** 手上/背包里的「kg 左轮」判定（任何左轮 + 皮肤名命中）。 */

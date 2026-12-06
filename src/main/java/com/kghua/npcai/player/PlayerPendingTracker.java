@@ -3,15 +3,16 @@ package com.kghua.npcai.player;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
+import com.kghua.npcai.data.AtomicFiles;
 import com.kghua.npcai.data.ContributionStorage;
+import com.kghua.npcai.data.NpcAiPaths;
 import com.kghua.npcai.data.Questionnaire;
 import com.kghua.npcai.data.QuestionnaireStorage;
 import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.event.OnGameEnd;
 import io.wifi.starrailexpress.event.OnTeammateKilledTeammate;
 import com.kghua.npcai.mailbridge.MailBridge;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.io.IOException;
@@ -28,8 +29,22 @@ import java.util.concurrent.ConcurrentHashMap;
 public class PlayerPendingTracker {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path FILE = FabricLoader.getInstance()
-        .getGameDir().resolve("npctalltome").resolve("player_pending.json");
+
+    static {
+        NpcAiPaths.registerResetHook(PlayerPendingTracker::resetCache);
+    }
+
+    private static Path file() {
+        return NpcAiPaths.resolve("player_pending.json");
+    }
+
+    private static synchronized void resetCache() {
+        FEEDBACK_PENDING.clear();
+        XIAONAO_PENDING.clear();
+        XIAONAO_RECORDS.clear();
+        XIAONAO_LAST_VICTIM.clear();
+        loaded = false;
+    }
 
     //  persisted flags（以字符串存储 UUID，避免 Gson 序列化问题）
     private static final Set<String> FEEDBACK_PENDING = ConcurrentHashMap.newKeySet();
@@ -64,7 +79,7 @@ public class PlayerPendingTracker {
             if (records.size() >= config.teamKillViolationThreshold) {
                 XIAONAO_PENDING.add(uuid);
                 records.clear();
-                NpcAiMod.LOGGER.info("NPC AI: 玩家 {} 达到小脑惩罚阈值，标记为红点玩家", killer.getName().getString());
+                NpcAiLog.LOGGER.info("NPC AI: 玩家 {} 达到小脑惩罚阈值，标记为红点玩家", killer.getName().getString());
             }
         });
 
@@ -72,7 +87,7 @@ public class PlayerPendingTracker {
             XIAONAO_PENDING.clear();
             XIAONAO_RECORDS.clear();
             XIAONAO_LAST_VICTIM.clear();
-            NpcAiMod.LOGGER.info("NPC AI: 游戏结束，清空小脑惩罚标记");
+            NpcAiLog.LOGGER.info("NPC AI: 游戏结束，清空小脑惩罚标记");
         });
     }
 
@@ -100,8 +115,9 @@ public class PlayerPendingTracker {
 
     private static boolean hasQuestionnairePending(ServerPlayer player) {
         String name = player.getName().getString();
+        UUID uuid = player.getUUID();
         for (Questionnaire q : QuestionnaireStorage.loadAll()) {
-            if (q.isActive() && !q.hasResponded(name)) {
+            if (q.isActive() && !q.hasResponded(uuid, name)) {
                 return true;
             }
         }
@@ -167,33 +183,33 @@ public class PlayerPendingTracker {
         return String.join("、", reasons);
     }
 
-    public static void load() {
+    public static synchronized void load() {
+        FEEDBACK_PENDING.clear();
+        Path file = file();
         try {
-            if (!Files.exists(FILE)) {
+            if (!Files.exists(file)) {
                 loaded = true;
                 return;
             }
-            String json = Files.readString(FILE, StandardCharsets.UTF_8);
+            String json = Files.readString(file, StandardCharsets.UTF_8);
             Type type = new TypeToken<Set<String>>() {}.getType();
             Set<String> loadedSet = GSON.fromJson(json, type);
-            FEEDBACK_PENDING.clear();
             if (loadedSet != null) FEEDBACK_PENDING.addAll(loadedSet);
             loaded = true;
         } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to load player pending flags", e);
+            NpcAiLog.LOGGER.error("Failed to load player pending flags", e);
         }
     }
 
-    public static void save() {
+    public static synchronized void save() {
         try {
-            Files.createDirectories(FILE.getParent());
-            Files.writeString(FILE, GSON.toJson(FEEDBACK_PENDING), StandardCharsets.UTF_8);
+            AtomicFiles.writeString(file(), GSON.toJson(FEEDBACK_PENDING));
         } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to save player pending flags", e);
+            NpcAiLog.LOGGER.error("Failed to save player pending flags", e);
         }
     }
 
-    private static void loadIfNeeded() {
+    private static synchronized void loadIfNeeded() {
         if (!loaded) {
             load();
         }

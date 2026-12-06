@@ -1,11 +1,13 @@
 package com.cowboymod.kcard.cabinet;
 
 import com.cowboymod.kcard.network.KcardCabinetStateS2C;
+import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kghua.npcai.NpcAiMod;
-import net.fabricmc.loader.api.FabricLoader;
+import com.kghua.npcai.data.AtomicFiles;
+import com.kghua.npcai.data.NpcAiPaths;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -44,8 +46,20 @@ import java.util.Map;
  */
 public final class KcardCabinetDisplayRules {
 
-    private static final Path FILE = FabricLoader.getInstance()
-        .getGameDir().resolve("npctalltome").resolve("kcard_cabinet_display.json");
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    static {
+        NpcAiPaths.registerResetHook(KcardCabinetDisplayRules::resetCache);
+    }
+
+    private static Path file() {
+        return NpcAiPaths.resolve("kcard_cabinet_display.json");
+    }
+
+    private static synchronized void resetCache() {
+        PLAYERS.clear();
+        loaded = false;
+    }
 
     private static final class Entry {
         long displayUntil;
@@ -126,9 +140,10 @@ public final class KcardCabinetDisplayRules {
     private static void load() {
         loaded = true;
         PLAYERS.clear();
-        if (!Files.exists(FILE)) return;
+        Path file = file();
+        if (!Files.exists(file)) return;
         try {
-            String text = Files.readString(FILE, StandardCharsets.UTF_8);
+            String text = Files.readString(file, StandardCharsets.UTF_8);
             JsonObject root = JsonParser.parseString(text).getAsJsonObject();
             if (root.has("players") && root.get("players").isJsonObject()) {
                 for (var en : root.getAsJsonObject("players").entrySet()) {
@@ -150,7 +165,6 @@ public final class KcardCabinetDisplayRules {
 
     private static void save() {
         try {
-            Files.createDirectories(FILE.getParent());
             long now = System.currentTimeMillis();
             JsonObject players = new JsonObject();
             Iterator<Map.Entry<String, Entry>> it = PLAYERS.entrySet().iterator();
@@ -170,8 +184,7 @@ public final class KcardCabinetDisplayRules {
             }
             JsonObject root = new JsonObject();
             root.add("players", players);
-            Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(root),
-                StandardCharsets.UTF_8);
+            AtomicFiles.writeString(file(), GSON.toJson(root));
         } catch (Exception e) {
             NpcAiMod.LOGGER.error("[展示柜] 展示/冷却规则落盘失败", e);
         }

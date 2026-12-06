@@ -1,7 +1,7 @@
 package com.cowboymod.client;
 
 import com.cowboymod.CowboyMod;
-import com.cowboymod.WesternCowboyComponent;
+import com.cowboymod.WesternCowboyComponent.DuelState;
 import io.wifi.utils.client.betterrender.FakeGuiGraphics;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -19,29 +19,28 @@ public class CowboyDuelHud {
     private static void render(FakeGuiGraphics g) {
         var c = Minecraft.getInstance();
         if (c.player == null) return;
-        var comp = WesternCowboyComponent.get(c.player);
 
         int sw = g.guiWidth();
         int sh = g.guiHeight();
 
         // 3-2-1 countdown
-        if (comp.getDuelState() == WesternCowboyComponent.DuelState.COUNTDOWN) {
-            int s = (comp.getCountdownTicks() + 19) / 20;
+        if (CowboyDuelClientState.getDuelState() == DuelState.COUNTDOWN) {
+            int s = (CowboyDuelClientState.getCountdownTicks() + 19) / 20;
             String txt = String.valueOf(Math.max(1, s));
             g.drawString(c.font, Component.literal(txt),
                     sw / 2 - c.font.width(txt) / 2, sh / 2 - 40, 0xFFFFAA00);
         }
 
         // 35s fight timer
-        if (comp.getDuelState() == WesternCowboyComponent.DuelState.FIGHTING) {
-            int s = (comp.getDuelTimerTicks() + 19) / 20;
+        if (CowboyDuelClientState.getDuelState() == DuelState.FIGHTING) {
+            int s = (CowboyDuelClientState.getDuelTimerTicks() + 19) / 20;
             String txt = String.valueOf(s);
             g.drawString(c.font, Component.literal(txt),
                     sw / 2 - c.font.width(txt) / 2, sh - 48, 0xFFFFFFFF);
         }
 
-        // Shield layers from SREHumanoidArmorPlayerComponent
-        int shields = comp.getShieldLayers();
+        // Stackable duel shield layers synced from server
+        int shields = CowboyDuelClientState.getShieldLayers();
         if (shields > 0) {
             String txt = "🛡 x" + shields;
             g.drawString(c.font, Component.literal(txt),

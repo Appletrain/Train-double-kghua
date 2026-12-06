@@ -1,5 +1,7 @@
 package com.kghua.npcai;
 
+import com.habitrain.core.api.MatchRestStateApi;
+
 import com.kghua.npcai.command.PlayNpcCommand;
 import com.kghua.npcai.command.TallaiCommand;
 import com.kghua.npcai.data.*;
@@ -12,7 +14,6 @@ import com.kghua.npcai.webbridge.OfflineUuid;
 import com.kghua.npcai.webbridge.WebBridge;
 import io.wifi.starrailexpress.progression.ProgressionDataManager;
 import io.wifi.starrailexpress.progression.ProgressionState;
-import io.wifi.starrailexpress.util.ItemSkinManager;
 import io.wifi.starrailexpress.event.OnPlayerDeath;
 import io.wifi.starrailexpress.event.OnPlayerKilledPlayer;
 import net.minecraft.commands.CommandSourceStack;
@@ -54,7 +55,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -66,7 +66,7 @@ import java.util.*;
 
 public class NpcAiMod implements ModInitializer {
     public static final String MOD_ID = "western_cowboy";
-    public static final Logger LOGGER = LoggerFactory.getLogger("western_cowboy.npcai");
+    public static final Logger LOGGER = NpcAiLog.LOGGER;
 
     public static final Item NPC_ADMIN_TOOL = new NpcAdminToolItem();
 
@@ -291,22 +291,29 @@ public class NpcAiMod implements ModInitializer {
                 CerebellumStorage.getSettings(), buildCerebellumLeaderboard(server), buildBeCerebellumed(server)));
 
             // 同步问卷绑定邮箱状态（管理端按钮显示当前绑定问卷）
-            MailBindingStorage.Binding mb = MailBindingStorage.get();
-            sender.sendPacket(new SyncMailBindingPacket(mb.questionnaireId, bindingTitle(mb.questionnaireId)));
+            MailBindingStorage.Binding mb = null;
+            try {
+                mb = MailBindingStorage.get();
+            } catch (RuntimeException failure) {
+                LOGGER.error("Mail binding unavailable; joining player receives no binding authorization", failure);
+            }
+            sender.sendPacket(new SyncMailBindingPacket(mb == null ? "" : mb.questionnaireId,
+                mb == null ? "" : bindingTitle(mb.questionnaireId)));
 
             // 同步投稿奖励设置（管理端投稿奖励分区显示）
             sender.sendPacket(new SyncContributionRewardsPacket(ContributionRewardStorage.getSettings()));
 
             // 投递未过期且该玩家尚未收到的邮件（含投稿奖励邮箱）
             deliverPendingMailToPlayer(handler.getPlayer());
+            com.kghua.npcai.service.QuestionnaireService.retryPendingRewards();
 
-            // 补发被小脑补偿（管理端补发时玩家离线 → 挂起队列，上线自动发放）
+            // 补发被小脑补偿（挂起队列上线重试，仅投递成功后移除）
             ServerPlayer joiningComp = handler.getPlayer();
             for (CompensationPending cp : CompensationSettingsStore.getPending()) {
                 if (cp.uuid.equals(joiningComp.getUUID())) {
-                    deliverCompensationMail(joiningComp, cp.beCount, cp.cards, cp.lottery);
-                    CompensationSettingsStore.removePending(cp);
-                    LOGGER.info("Delivered pending compensation mail to player {}", cp.playerName);
+                    // Pre-upgrade pending entries have no stable attempt receipt. Do not attach cards
+                    // again when the old send may have succeeded before its local marker was saved.
+                    retainLegacyCompensation(cp);
                 }
             }
             // 被脑榜每日清空兜底：跨天惰性重置（首次发生重置时顺带清空被脑榜计分板）
@@ -332,6 +339,7 @@ public class NpcAiMod implements ModInitializer {
         });
 
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            com.kghua.npcai.data.NpcAiPaths.bindServer(server);
             PlayerPendingTracker.load();
             PlayerMapGroupStorage.load();
             NpcAdminStorage.load();
@@ -350,7 +358,6 @@ public class NpcAiMod implements ModInitializer {
 
         // 服务器启动完成后预生成 NPC，避免玩家进入时区块加载触发卡顿
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-            NpcAdminStorage.ensureBuiltinAdmin(server);
             ensureCerebellumObjectives(server);
             // 启动时补结算：服务器离线期间到期未结算的投稿期
             autoSettleContributionPeriods(server);
@@ -386,6 +393,10 @@ public class NpcAiMod implements ModInitializer {
             if (server.getTickCount() % 40 == 0) {
                 broadcastCerebellumIfChanged(server);
             }
+            if (server.getTickCount() % 200 == 0) {
+                com.kghua.npcai.service.MailService.retryPublished(server);
+                com.kghua.npcai.service.QuestionnaireService.retryPendingRewards();
+            }
             // 每60秒检测：投稿期数到期自动结算（每期时间一到自动结算前三名奖励）
             if (server.getTickCount() % 1200 == 0) {
                 autoSettleContributionPeriods(server);
@@ -393,11 +404,16 @@ public class NpcAiMod implements ModInitializer {
         });
 
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            WebBridge.stop();
             NpcDataManager.saveAll();
             PlayerPendingTracker.save();
             PlayerMapGroupStorage.save();
             TitleStorage.save();
-            WebBridge.stop();
+            com.kghua.npcai.data.AtomicFiles.flushAsync();
+        });
+
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            com.kghua.npcai.data.NpcAiPaths.unbindServer();
         });
 
         LOGGER.info("NPC AI service initialized!");
@@ -607,16 +623,29 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(CreateQuestionnairePacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer player = context.player();
-                Questionnaire q = new Questionnaire(payload.id());
-                q.setTitle(payload.title());
-                q.setQuestions(payload.questions());
-                q.setHints(payload.hints());
-                q.setStartAt(payload.startAt());
-                q.setEndAt(payload.endAt());
-                q.setCreatedAt(System.currentTimeMillis());
-                QuestionnaireStorage.save(q);
-                player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§a问卷已发布：" + q.getTitle()));
-                syncQuestionnaires(player);
+                if (!isNpcAdminOrOp(player)) {
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c无权限操作问卷"));
+                    return;
+                }
+                try {
+                    com.kghua.npcai.service.QuestionnaireService.validateDefinition(
+                        payload.title(), payload.questions(), payload.startAt(), payload.endAt());
+                    Questionnaire q = new Questionnaire(payload.id());
+                    q.setTitle(payload.title().trim());
+                    q.setQuestions(payload.questions());
+                    q.setHints(payload.hints());
+                    q.setStartAt(payload.startAt());
+                    q.setEndAt(payload.endAt());
+                    q.setCreatedAt(System.currentTimeMillis());
+                    if (!QuestionnaireStorage.save(q)) {
+                        player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c问卷保存失败"));
+                        return;
+                    }
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§a问卷已发布：" + q.getTitle()));
+                    syncQuestionnaires(player);
+                } catch (com.kghua.npcai.webbridge.WebException e) {
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c" + e.getMessage()));
+                }
             });
         });
 
@@ -624,6 +653,10 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(DeleteQuestionnairePacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer player = context.player();
+                if (!isNpcAdminOrOp(player)) {
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c无权限操作问卷"));
+                    return;
+                }
                 QuestionnaireStorage.delete(payload.questionnaireId());
                 player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§a问卷已删除"));
                 syncQuestionnaires(player);
@@ -634,6 +667,10 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(ExportQuestionnairePacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer player = context.player();
+                if (!isNpcAdminOrOp(player)) {
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c无权限导出问卷"));
+                    return;
+                }
                 Questionnaire q = QuestionnaireStorage.get(payload.questionnaireId());
                 if (q == null) {
                     player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c问卷不存在"));
@@ -653,37 +690,15 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(SubmitQuestionnaireResponsePacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer player = context.player();
-                Questionnaire q = QuestionnaireStorage.get(payload.questionnaireId());
-                if (q == null) {
-                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c问卷不存在"));
-                    return;
-                }
-                if (q.hasResponded(player.getName().getString())) {
-                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c你已经填写过这份问卷了"));
-                    return;
-                }
-                QuestionnaireStorage.addResponse(payload.questionnaireId(), player.getName().getString(), payload.answers());
-                PlayerPendingTracker.clearQuestionnairePending(player.getUUID(), payload.questionnaireId());
-
-                // 问卷绑定邮箱：绑定后玩家首次提交问卷，自动把绑定模板邮件发送到提交玩家邮箱
-                boolean mailSent = false;
                 try {
-                    MailBindingStorage.Binding binding = MailBindingStorage.get();
-                    if (binding.questionnaireId.equals(q.getId().toString())) {
-                        String pName = player.getName().getString();
-                        if (!binding.mailedPlayers.contains(pName)) {
-                            MailBridge.sendMail(player, "系统", binding.title, binding.content,
-                                binding.endAt, binding.cards, binding.lotteryCount);
-                            binding.mailedPlayers.add(pName);
-                            MailBindingStorage.save();
-                            mailSent = true;
-                        }
-                    }
-                } catch (Exception e) {
-                    NpcAiMod.LOGGER.error("Failed to send bound questionnaire mail", e);
+                    var outcome = com.kghua.npcai.service.QuestionnaireService.submitValidated(
+                        context.server(), player.getUUID(), player.getName().getString(),
+                        payload.questionnaireId(), payload.answers());
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                        outcome.mailSent() ? "§a问卷提交成功，邮件已自动发送到你的邮箱" : "§a问卷提交成功"));
+                } catch (com.kghua.npcai.webbridge.WebException e) {
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c" + e.getMessage()));
                 }
-                player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
-                    mailSent ? "§a问卷提交成功，邮件已自动发送到你的邮箱" : "§a问卷提交成功"));
             });
         });
 
@@ -691,6 +706,10 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(SendMailPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer admin = context.player();
+                if (!isNpcAdminOrOp(admin)) {
+                    admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c无权限发送邮件"));
+                    return;
+                }
                 sendMailToPlayers(admin, payload);
             });
         });
@@ -699,32 +718,17 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(BindMailQuestionnairePacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer admin = context.player();
-                if (!admin.hasPermissions(2)) return;
+                if (!isNpcAdminOrOp(admin)) {
+                    admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c无权限操作"));
+                    return;
+                }
                 try {
+                    com.kghua.npcai.service.MailService.bindQuestionnaire(context.server(), admin.getName().getString(),
+                        payload.questionnaireId(), payload.title(), payload.content(), payload.cards(),
+                        payload.lotteryCount(), payload.endAt());
                     MailBindingStorage.Binding binding = MailBindingStorage.get();
-                    if (payload.questionnaireId().isEmpty()) {
-                        binding.clear();
-                        MailBindingStorage.save();
-                        admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§a已解除问卷绑定"));
-                    } else {
-                        Questionnaire q = QuestionnaireStorage.get(UUID.fromString(payload.questionnaireId()));
-                        if (q == null) {
-                            admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c问卷不存在"));
-                            return;
-                        }
-                        if (!binding.questionnaireId.equals(payload.questionnaireId())) {
-                            binding.mailedPlayers.clear(); // 换绑其他问卷：清空已发记录
-                        }
-                        binding.questionnaireId = payload.questionnaireId();
-                        binding.title = payload.title();
-                        binding.content = payload.content();
-                        binding.cards = payload.cards();
-                        binding.lotteryCount = Math.max(0, payload.lotteryCount());
-                        binding.endAt = payload.endAt();
-                        MailBindingStorage.save();
-                        admin.sendSystemMessage(net.minecraft.network.chat.Component.literal(
-                            "§a已绑定问卷《" + q.getTitle() + "》：玩家首次提交后自动发送邮件"));
-                    }
+                    admin.sendSystemMessage(Component.literal(binding.questionnaireId.isEmpty()
+                        ? "§a已解除问卷绑定" : "§a已绑定问卷：奖励将在提交后自动投递，失败可独立补发"));
                     ServerPlayNetworking.send(admin, new SyncMailBindingPacket(
                         binding.questionnaireId, bindingTitle(binding.questionnaireId)));
                 } catch (Exception e) {
@@ -738,6 +742,7 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(RequestPlayerListPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer admin = context.player();
+                if (!isNpcAdminOrOp(admin)) return;
                 syncPlayerList(admin);
             });
         });
@@ -746,6 +751,10 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(ManagePlayerPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer admin = context.player();
+                if (!isNpcAdminOrOp(admin)) {
+                    admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c无权限管理玩家"));
+                    return;
+                }
                 ServerPlayer target = context.server().getPlayerList().getPlayer(payload.playerId());
                 if (target == null) {
                     admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c目标玩家不在线"));
@@ -753,6 +762,10 @@ public class NpcAiMod implements ModInitializer {
                 }
                 switch (payload.action()) {
                     case "op" -> {
+                        if (!admin.hasPermissions(3)) {
+                            admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c仅 3 级及以上管理员可执行 OP 变更"));
+                            return;
+                        }
                         if (target.hasPermissions(2)) {
                             context.server().getPlayerList().deop(target.getGameProfile());
                             admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§a已取消 " + target.getName().getString() + " 的管理员权限"));
@@ -782,18 +795,24 @@ public class NpcAiMod implements ModInitializer {
                     case "role" -> {
                         String roleName = payload.value().trim();
                         String roleId = RoleRepository.getEnglishId(roleName);
-                        // 补全命名空间：按 path 反查注册表拿完整 ID（SRE 角色为 noellesroles:，牛仔为 western_cowboy:，
-                        // 不能硬编码；修复后的基座要求带命名空间精确匹配，裸 path 会歧义/匹配失败）
-                        if (!roleId.contains(":")) {
-                            for (var r : io.wifi.starrailexpress.api.TMMRoles.ROLES.values()) {
-                                if (r.identifier().getPath().equals(roleId)) {
-                                    roleId = r.identifier().toString();
-                                    break;
-                                }
+                        io.wifi.starrailexpress.api.SRERole matchedRole = null;
+                        for (var r : io.wifi.starrailexpress.api.TMMRoles.ROLES.values()) {
+                            if (r.identifier().toString().equals(roleId)
+                                    || (!roleId.contains(":") && r.identifier().getPath().equals(roleId))) {
+                                matchedRole = r;
+                                break;
                             }
                         }
-                        executeCommand(admin.getServer(), "changeRole " + target.getName().getString() + " " + roleId);
-                        admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§a已给予身份 " + roleName + "(" + roleId + ")，下回合生效"));
+                        if (matchedRole == null) {
+                            admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c未找到身份：" + roleName + "(" + roleId + ")"));
+                            return;
+                        }
+                        var taskComp = io.wifi.starrailexpress.cca.SREPlayerTaskComponent.KEY.get(target);
+                        taskComp.clear();
+                        taskComp.sync();
+                        org.agmas.noellesroles.utils.RoleUtils.changeRole(target, matchedRole, true, false, false);
+                        admin.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                            "§a已给予身份 " + roleName + "(" + matchedRole.identifier() + ")"));
                     }
                     default -> admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c未知操作"));
                 }
@@ -805,6 +824,7 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(RequestFeedbackPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer admin = context.player();
+                if (!isNpcAdminOrOp(admin)) return;
                 List<FeedbackEntry> filtered = new ArrayList<>();
                 for (FeedbackEntry e : FeedbackStorage.loadAll()) {
                     if (e.timestamp() >= payload.startAt() && e.timestamp() <= payload.endAt()) {
@@ -819,6 +839,10 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(ExportFeedbackPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer admin = context.player();
+                if (!isNpcAdminOrOp(admin)) {
+                    admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c无权限导出反馈"));
+                    return;
+                }
                 try {
                     String date = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
                     String fileName = "导出_" + date + ".md";
@@ -843,6 +867,7 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(RequestMailsPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer admin = context.player();
+                if (!isNpcAdminOrOp(admin)) return;
                 ServerPlayNetworking.send(admin, new SyncMailsPacket(MailStorage.loadAll()));
             });
         });
@@ -858,6 +883,10 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(DeleteMailPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer admin = context.player();
+                if (!isNpcAdminOrOp(admin)) {
+                    admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c无权限删除邮件记录"));
+                    return;
+                }
                 MailStorage.delete(payload.mailId());
                 ServerPlayNetworking.send(admin, new SyncMailsPacket(MailStorage.loadAll()));
                 admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§a邮件记录已删除"));
@@ -888,6 +917,11 @@ public class NpcAiMod implements ModInitializer {
         // 管理员保存补偿规则
         ServerPlayNetworking.registerGlobalReceiver(SaveCompensationRulesPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
+                ServerPlayer admin = context.player();
+                if (!isNpcAdminOrOp(admin)) {
+                    admin.sendSystemMessage(Component.literal("§c无权限修改补偿规则"));
+                    return;
+                }
                 CompensationStorage.setAll(payload.rules());
                 SyncCompensationRulesPacket sync = new SyncCompensationRulesPacket(CompensationStorage.getAll());
                 for (ServerPlayer p : context.server().getPlayerList().getPlayers()) {
@@ -899,6 +933,11 @@ public class NpcAiMod implements ModInitializer {
         // 管理员保存被小脑补偿内容设置（四种身份卡张数+抽奖次数，管理端左侧自动保存）
         ServerPlayNetworking.registerGlobalReceiver(SaveCompensationSettingsPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
+                ServerPlayer admin = context.player();
+                if (!isNpcAdminOrOp(admin)) {
+                    admin.sendSystemMessage(Component.literal("§c无权限修改补偿设置"));
+                    return;
+                }
                 CompensationSettingsStore.setSettings(payload.settings());
                 SyncCompensationSettingsPacket sync = new SyncCompensationSettingsPacket(CompensationSettingsStore.getSettings());
                 for (ServerPlayer p : context.server().getPlayerList().getPlayers()) {
@@ -911,7 +950,7 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(com.kghua.npcai.network.SaveTestRolePacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer player = context.player();
-                if (!NpcAdminStorage.isAdmin(player.getUUID())) {
+                if (!isNpcAdminOrOp(player)) {
                     player.sendSystemMessage(Component.literal("§c您不是NPC管理员"));
                     return;
                 }
@@ -929,7 +968,7 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(com.kghua.npcai.network.RemoveTestRolePacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer player = context.player();
-                if (!NpcAdminStorage.isAdmin(player.getUUID())) {
+                if (!isNpcAdminOrOp(player)) {
                     player.sendSystemMessage(Component.literal("§c您不是NPC管理员"));
                     return;
                 }
@@ -946,15 +985,21 @@ public class NpcAiMod implements ModInitializer {
         // 管理员对被小脑玩家补发补偿（在线立即发放，离线排队上线补发）
         ServerPlayNetworking.registerGlobalReceiver(SendCompensationPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
-                if (payload.beCount() < 1) {
-                    context.player().sendSystemMessage(Component.literal("§c被脑次数无效"));
+                ServerPlayer admin = context.player();
+                if (!isNpcAdminOrOp(admin)) {
+                    admin.sendSystemMessage(Component.literal("§c无权限发送补偿"));
                     return;
                 }
-                CompensationSendResult r = sendCompensation(context.server(), payload.playerUuid(), payload.beCount());
+                if (payload.beCount() < 1) {
+                    admin.sendSystemMessage(Component.literal("§c被脑次数无效"));
+                    return;
+                }
+                CompensationSendResult r = sendCompensation(context.server(), payload.playerUuid(), payload.beCount(),
+                    "ingame-compensation:" + UUID.randomUUID());
                 if (r.ok()) {
-                    context.player().sendSystemMessage(Component.literal("§a已向 " + r.name() + " " + r.message()));
+                    admin.sendSystemMessage(Component.literal("§a已向 " + r.name() + " " + r.message()));
                 } else {
-                    context.player().sendSystemMessage(Component.literal("§c" + r.message()));
+                    admin.sendSystemMessage(Component.literal("§c" + r.message()));
                 }
             });
         });
@@ -1018,14 +1063,11 @@ public class NpcAiMod implements ModInitializer {
                 while (cleaned.startsWith("/")) {
                     cleaned = cleaned.substring(1).trim();
                 }
-                String reject = validateAiCommand(player, cleaned);
-                if (reject != null) {
-                    ServerPlayNetworking.send(player, new ExecuteAiCommandResultPacket("§c" + reject));
+                if (cleaned.isEmpty() || !isAiCommandAllowed(player, cleaned)) {
+                    ServerPlayNetworking.send(player, new ExecuteAiCommandResultPacket("§c该指令不可通过 NPC 对话执行"));
                     return;
                 }
-                executeAiCommand(context.server(), player, cleaned);
-                ServerPlayNetworking.send(player, new ExecuteAiCommandResultPacket("§a指令已执行：" + cleaned));
-                LOGGER.info("AI对话指令执行 by {}: {}", player.getName().getString(), cleaned);
+                context.server().getCommands().performPrefixedCommand(player.createCommandSourceStack(), cleaned);
             });
         });
 
@@ -1069,7 +1111,7 @@ public class NpcAiMod implements ModInitializer {
                 ServerPlayer player = context.player();
                 try {
                     // 仅管理端可审核
-                    if (player == null || !NpcAdminStorage.isAdmin(player.getUUID())) {
+                    if (!isNpcAdminOrOp(player)) {
                         return;
                     }
                     Contribution c = ContributionStorage.get(payload.contributionId());
@@ -1090,8 +1132,12 @@ public class NpcAiMod implements ModInitializer {
                         LOGGER.info("Contribution approved by {}: {}", player.getName().getString(), c.getTitle());
                     } else {
                         // 审核不通过：直接删除作品 + 发送驳回邮件（无奖励）
-                        sendRewardMail(context.server(), c.getAuthorName(), "投稿驳回！",
-                            "您的投稿由于特殊原因没有通过审核，无法领取投稿奖励。");
+                        if (!sendRewardMail(context.server(), c.getAuthorId(), c.getAuthorName(), "投稿驳回！",
+                                "您的投稿由于特殊原因没有通过审核，无法领取投稿奖励。", 0,
+                                "contribution-rejected:" + c.getId())) {
+                            player.sendSystemMessage(Component.literal("§c驳回邮件发布保存失败，作品保留以便重试"));
+                            return;
+                        }
                         String title = c.getTitle();
                         ContributionStorage.delete(c.getId());
                         player.sendSystemMessage(Component.literal("§a已驳回并删除投稿：" + title));
@@ -1167,6 +1213,10 @@ public class NpcAiMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(ExportCerebellumPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 ServerPlayer player = context.player();
+                if (!isNpcAdminOrOp(player)) {
+                    player.sendSystemMessage(Component.literal("§c无权限导出小脑榜"));
+                    return;
+                }
                 try {
                     Map<UUID, Integer> deathCounts = CerebellumStorage.getAllCounts();
                     Map<UUID, Integer> punishmentCounts = CerebellumStorage.getAllPunishmentCounts();
@@ -1230,6 +1280,11 @@ public class NpcAiMod implements ModInitializer {
         // 管理员保存小脑设置
         ServerPlayNetworking.registerGlobalReceiver(SaveCerebellumSettingsPacket.TYPE, (payload, context) -> {
             context.server().execute(() -> {
+                ServerPlayer admin = context.player();
+                if (!isNpcAdminOrOp(admin)) {
+                    admin.sendSystemMessage(Component.literal("§c无权限修改小脑设置"));
+                    return;
+                }
                 CerebellumStorage.setSettings(payload.settings());
                 LOGGER.info("小脑设置已保存：由 {} 修改 [诅咒={}, 高大={}, 晕血症={}, 纳税={}, 偏执={}, 沙哑={}, 次数阈值={}]",
                     context.player().getName().getString(),
@@ -1304,8 +1359,9 @@ public class NpcAiMod implements ModInitializer {
             int questionnaireCount = 0;
             try {
                 String playerName = player.getName().getString();
+                UUID playerUuid = player.getUUID();
                 for (com.kghua.npcai.data.Questionnaire q : com.kghua.npcai.data.QuestionnaireStorage.loadAll()) {
-                    if (q.isActive() && !q.hasResponded(playerName)) {
+                    if (q.isActive() && !q.hasResponded(playerUuid, playerName)) {
                         questionnaireCount++;
                     }
                 }
@@ -1320,91 +1376,33 @@ public class NpcAiMod implements ModInitializer {
         }
     }
 
-    private static void executeCommand(net.minecraft.server.MinecraftServer server, String command) {
-        if (server == null) return;
-        CommandSourceStack source = server.createCommandSourceStack().withSuppressedOutput().withPermission(4);
-        server.getCommands().performPrefixedCommand(source, command);
+    public static boolean isNpcAdminOrOp(ServerPlayer player) {
+        return player != null && (NpcAdminStorage.isAdmin(player.getUUID()) || player.hasPermissions(2));
     }
 
-    /** AI对话可用的消息类指令白名单（无权限玩家仅此6种） */
-    private static final java.util.Set<String> AI_MESSAGE_COMMANDS =
-        java.util.Set.of("say", "tell", "me", "teammsg", "tellraw", "title");
+    private static final Set<String> AI_MESSAGE_COMMANDS = Set.of("tell", "me", "teammsg");
 
-    /**
-     * AI对话指令权限校验（服务端权威，防客户端绕过）：
-     * 管理员 = OP玩家（hasPermissions(2)）或 NPC管理员，全部指令；地图组 = 消息类指令 + 模式修改指令 playnpc ditu creative/adventure；
-     * 普通玩家 = 仅消息类指令（say/tell/me/teammsg/tellraw/title）。
-     * 允许 execute as <目标> run <指令> 前缀形式。返回 null 表示允许，否则返回拒绝原因。
-     */
-    private static String validateAiCommand(ServerPlayer player, String rawCommand) {
-        if (NpcAdminStorage.isAdmin(player.getUUID()) || player.hasPermissions(2)) {
-            return null; // OP / NPC管理员：全部指令
+    public static boolean isAiCommandAllowed(ServerPlayer player, String command) {
+        if (player == null || command == null) return false;
+        String normalized = command.trim();
+        if (normalized.isEmpty() || normalized.length() > 512) return false;
+        if (normalized.indexOf('\r') >= 0 || normalized.indexOf('\n') >= 0
+                || normalized.indexOf('\0') >= 0 || normalized.indexOf(';') >= 0) {
+            return false;
         }
-        String cmd = rawCommand.trim();
-        while (cmd.startsWith("/")) {
-            cmd = cmd.substring(1).trim();
-        }
-        String inner = cmd;
-        String[] tokens = cmd.split("\\s+");
-        // 允许 execute as <目标> run <指令> 形式（如 execute as 11 run say 123）
-        if (tokens.length >= 5 && tokens[0].equals("execute") && tokens[1].equals("as")
-            && tokens[3].equals("run")) {
-            StringBuilder sb = new StringBuilder();
-            for (int i = 4; i < tokens.length; i++) {
-                if (i > 4) sb.append(' ');
-                sb.append(tokens[i]);
-            }
-            inner = sb.toString();
-            if (inner.isEmpty()) {
-                return "指令格式错误，无法执行";
-            }
-        }
-        String first = inner.split("\\s+", 2)[0].toLowerCase();
-        if (AI_MESSAGE_COMMANDS.contains(first)) {
-            return null;
-        }
-        if (PlayerMapGroupStorage.isMember(player.getUUID())) {
-            // 地图组额外允许模式修改指令
-            String[] it = inner.split("\\s+");
-            if (it.length == 3 && it[0].equals("playnpc") && it[1].equals("ditu")
-                && (it[2].equals("creative") || it[2].equals("adventure"))) {
-                return null;
-            }
-        }
-        return "该指令不在您的权限范围内，无法执行";
-    }
-
-    /** 以玩家身份（提升至4级权限）执行AI对话指令，保证 playnpc 等命令内的玩家身份校验能通过 */
-    private static void executeAiCommand(net.minecraft.server.MinecraftServer server, ServerPlayer player, String command) {
-        if (server == null || player == null) return;
-        CommandSourceStack source = player.createCommandSourceStack().withSuppressedOutput().withPermission(4);
-        server.getCommands().performPrefixedCommand(source, command);
+        // Brigadier applies the permissions on the player's command source to every command.
+        if (player.hasPermissions(2)) return true;
+        String[] words = normalized.split("\\s+", 4);
+        if (AI_MESSAGE_COMMANDS.contains(words[0])) return true;
+        return words.length == 3 && words[0].equals("playnpc") && words[1].equals("ditu")
+            && (words[2].equals("creative") || words[2].equals("adventure"))
+            && (PlayerMapGroupStorage.isMember(player.getUUID()) || NpcAdminStorage.isAdmin(player.getUUID()))
+            && !isGameInProgressServer(player);
     }
 
     /** 服务端判断当前是否对局进行中（NPC管理员豁免传送限制） */
     private static boolean isGameInProgressServer(ServerPlayer player) {
-        try {
-            if (NpcAdminStorage.isAdmin(player.getUUID())) return false;
-            // 死者休息区（habitrain_core：对局中死亡后返回大厅休息的玩家）同样禁止传送
-            if (isPlayerResting(player)) return true;
-            return io.wifi.starrailexpress.cca.SREGameWorldComponent.KEY.get(player.level()).isRunning();
-        } catch (Exception e) {
-            // 异常时保守拦截
-            return true;
-        }
-    }
-
-    /**
-     * 反射检测 habitrain_core 的"死者休息区"状态（对局中死亡后返回大厅休息）。
-     * 未安装该mod或版本不兼容时返回 false，不影响其他功能。
-     */
-    private static boolean isPlayerResting(ServerPlayer player) {
-        try {
-            Class<?> clazz = Class.forName("com.habitrain.core.game.sre.EliminatedRestAreaService");
-            return (boolean) clazz.getMethod("isResting", ServerPlayer.class).invoke(null, player);
-        } catch (Throwable t) {
-            return false;
-        }
+        return com.kghua.npcai.service.TrainStateService.isTeleportRestricted(player);
     }
 
     private static void syncQuestionnaires(ServerPlayer player) {
@@ -1502,78 +1500,28 @@ public class NpcAiMod implements ModInitializer {
     }
 
     private static void sendMailToPlayers(ServerPlayer admin, SendMailPacket payload) {
-        // 绑定问卷模式（3）：不直接发送，由玩家提交问卷时自动发送
-        if (payload.sendMode() == 3) {
-            admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c绑定问卷模式不会直接发送邮件"));
-            return;
-        }
         try {
-            long sentAt = System.currentTimeMillis();
-            long expiresAt = payload.expiresAt();
-            int[] cards = payload.cards();
-            int lotteryCount = payload.lotteryCount();
-
-            List<ServerPlayer> targets = new ArrayList<>();
-            switch (payload.sendMode()) {
-                case 0 -> targets.addAll(admin.getServer().getPlayerList().getPlayers());
-                case 1 -> {
-                    for (String name : payload.playerNames()) {
-                        ServerPlayer p = admin.getServer().getPlayerList().getPlayerByName(name);
-                        if (p != null) targets.add(p);
-                    }
-                }
-                case 2 -> {
-                    Set<String> blacklist = new HashSet<>(payload.playerNames());
-                    for (ServerPlayer p : admin.getServer().getPlayerList().getPlayers()) {
-                        if (!blacklist.contains(p.getName().getString())) {
-                            targets.add(p);
-                        }
-                    }
-                }
-            }
-            int count = 0;
-            // 保存发布记录，供管理端列表展示及后续上线玩家投递
-            MailRecord record = new MailRecord(UUID.randomUUID());
-            record.setTitle(payload.title());
-            record.setContent(payload.content());
-            record.setCards(cards);
-            record.setLotteryCount(lotteryCount);
-            record.setSendMode(payload.sendMode());
-            record.setPlayerNames(payload.playerNames());
-            record.setStartAt(payload.startAt());
-            record.setEndAt(expiresAt);
-            record.setSentAt(sentAt);
-
-            for (ServerPlayer target : targets) {
-                MailBridge.sendMail(target, admin.getName().getString(), payload.title(), payload.content(),
-                    expiresAt, cards, lotteryCount);
-                record.addDeliveredPlayer(target.getName().getString());
-                count++;
-            }
-            MailStorage.save(record);
-
-            admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§a邮件已发送给 " + count + " 位玩家"));
-        } catch (Exception e) {
-            NpcAiMod.LOGGER.error("Failed to send mail", e);
-            admin.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c邮件发送失败，请检查列车 MOD 邮箱系统是否可用"));
+            var result = com.kghua.npcai.service.MailService.publish(admin.getServer(), admin.getName().getString(),
+                payload.title(), payload.content(), payload.cards(), payload.lotteryCount(), 0,
+                payload.startAt(), payload.expiresAt(), payload.sendMode(), payload.playerNames(),
+                "ingame:" + UUID.randomUUID());
+            admin.sendSystemMessage(Component.literal("§a发布已保存，已完成投递 "
+                + result.get("sent").getAsInt() + " 位玩家；待投递任务会自动重试"));
+        } catch (Exception failure) {
+            LOGGER.error("Failed to publish mail", failure);
+            admin.sendSystemMessage(Component.literal("§c邮件发布失败：" + failure.getMessage()));
         }
     }
 
     private static void deliverPendingMailToPlayer(ServerPlayer player) {
+        UUID playerUuid = player.getUUID();
         String playerName = player.getName().getString();
         for (MailRecord record : MailStorage.loadAll()) {
             if (!record.isActive()) continue;
             if (!record.shouldSendTo(playerName)) continue;
-            if (record.hasDeliveredPlayer(playerName)) continue;
+            if (record.hasDeliveredPlayer(playerUuid, playerName)) continue;
 
-            // 投递邮件（接入 habitrain_lottery 邮箱；身份卡+抽奖奖励在投递时立即发放；
-            // 带 mailId+kcoins：K币附件同样在投递时上行 mail.reward 由网站账本入账，09-09）
-            MailBridge.sendMail(player, "系统", record.getTitle(), record.getContent(),
-                record.getEndAt(), record.getCards(), record.getLotteryCount(),
-                record.getId().toString(), record.getKcoins());
-            record.addDeliveredPlayer(playerName);
-            MailStorage.save(record);
-            LOGGER.info("Delivered pending mail '{}' to player {}", record.getTitle(), playerName);
+            com.kghua.npcai.service.MailService.deliverRecord(record, playerUuid, playerName);
         }
     }
 
@@ -1581,24 +1529,66 @@ public class NpcAiMod implements ModInitializer {
     public record CompensationSendResult(boolean ok, boolean queued, String name, String message) {}
 
     /**
-     * 发放被小脑补偿：在线 → 立即邮箱发放；离线 → 挂起待发队列（上线 JOIN 自动补发）。
-     * 邮箱标题"被小脑补偿！"，内容"由于您被小脑&lt;次数&gt;次，特此补偿以下奖励。领取期限为永久。"，
-     * expiresAt=0（永久有效）。补偿内容全 0 时拒绝（ok=false）。
+     * 发放被小脑补偿：优先通过 UUID 邮箱直接投递（支持在线与离线）；若邮箱未就绪则挂起待上线重试。
      */
     public static CompensationSendResult sendCompensation(MinecraftServer server, UUID targetUuid, int beCount) {
+        return new CompensationSendResult(false, false, "", "补偿请求必须提供稳定 operationId，请升级网站");
+    }
+
+    public static CompensationSendResult sendCompensation(MinecraftServer server, UUID targetUuid, int beCount,
+                                                           String operationId) {
+        if (operationId == null || operationId.isBlank() || operationId.length() > 256)
+            return new CompensationSendResult(false, false, "", "补偿请求缺少稳定 operationId");
         CompensationSettings s = CompensationSettingsStore.getSettings();
+        if (targetUuid == null || beCount < 0)
+            return new CompensationSendResult(false, false, "", "补偿收件人或次数无效");
+        for (CompensationPending legacy : CompensationSettingsStore.getPending()) {
+            if (targetUuid.equals(legacy.uuid)) {
+                retainLegacyCompensation(legacy);
+                return new CompensationSendResult(false, false, legacy.playerName,
+                    "存在升级前未确认补偿，请先核对原投递，不能通过新操作ID重复发奖");
+            }
+        }
+        try {
+            var existing = MailBridge.deliveryStore().find("compensation:" + operationId, targetUuid);
+            if (existing != null) {
+                String expected = "由于您被小脑" + beCount + "次，特此补偿以下奖励。领取期限为永久。";
+                if (!existing.payload().content().equals(expected))
+                    return new CompensationSendResult(false, false, "", "补偿操作ID参数冲突，禁止换键绕过");
+                boolean delivered = MailBridge.retry("compensation:" + operationId, targetUuid);
+                return new CompensationSendResult(true, !delivered, existing.payload().gameId(),
+                    delivered ? "原补偿投递已完成" : "原补偿投递保留待重试/核对");
+            }
+        } catch (java.io.IOException failure) {
+            return new CompensationSendResult(false, false, "", "原补偿意图不可读，已拒绝新投递");
+        }
         if (s.isEmpty()) {
             return new CompensationSendResult(false, false, "", "补偿内容未设置（身份卡/抽奖次数都为0），请先填写补偿内容");
         }
         ServerPlayer target = server.getPlayerList().getPlayer(targetUuid);
-        if (target != null) {
-            deliverCompensationMail(target, beCount, s.toCardsArray(), s.getLottery());
-            return new CompensationSendResult(true, false, target.getName().getString(), "发放被小脑补偿邮件（被脑" + beCount + "次）");
+        String name = target != null
+            ? target.getName().getString()
+            : CerebellumStorage.getBeCerebellumedName(targetUuid);
+        if (name == null || name.isBlank()) {
+            name = targetUuid.toString().substring(0, 8);
         }
-        String name = CerebellumStorage.getBeCerebellumedName(targetUuid);
-        if (name == null) name = targetUuid.toString().substring(0, 8);
-        CompensationSettingsStore.addPending(new CompensationPending(targetUuid, name, beCount, s.toCardsArray(), s.getLottery()));
-        return new CompensationSendResult(true, true, name, "不在线，补偿已排队，上线后自动发放");
+        String operation = "compensation:" + operationId;
+        // Freeze parameters on the first accepted operation; later settings edits cannot change a retry.
+        try {
+            var store = MailBridge.deliveryStore();
+            if (store.find(operation, targetUuid) == null) {
+                MailBridge.validateAttachments(s.toCardsArray());
+                store.prepare(new com.kghua.npcai.mailbridge.MailDeliveryStore.Payload(operation, targetUuid, name,
+                    "系统", "被小脑补偿！", "由于您被小脑" + beCount + "次，特此补偿以下奖励。领取期限为永久。",
+                    0, 0, s.toCardsArray(), s.getLottery(), 0, ""));
+            }
+            boolean delivered = MailBridge.retry(operation, targetUuid);
+            return new CompensationSendResult(true, !delivered, name, delivered
+                ? "补偿邮件已完成投递" : "补偿投递意图已持久保存，将自动重试（不确定任务需核对）");
+        } catch (java.io.IOException | RuntimeException failure) {
+            LOGGER.error("Failed persisting compensation intent for {}", targetUuid, failure);
+            return new CompensationSendResult(false, false, name, "补偿意图保存失败，未确认投递，请保留原操作核对/重试");
+        }
     }
 
     /**
@@ -1614,7 +1604,21 @@ public class NpcAiMod implements ModInitializer {
         int count = CerebellumStorage.getBeCerebellumedCount(uuid);
         if (count < threshold) return;
         if (CompensationSettingsStore.isDeliveredToday(uuid)) return;
-        CompensationSendResult r = sendCompensation(server, uuid, count);
+        String dailyOperation = "auto:" + java.time.LocalDate.now() + ":" + uuid;
+        try {
+            var existing = MailBridge.deliveryStore().find("compensation:" + dailyOperation, uuid);
+            if (existing != null) {
+                // The first threshold crossing fixes today's compensation; a later death count does
+                // not mutate its parameters or invent a second reward operation.
+                MailBridge.retry("compensation:" + dailyOperation, uuid);
+                CompensationSettingsStore.markDelivered(uuid);
+                return;
+            }
+        } catch (java.io.IOException failure) {
+            LOGGER.error("Daily compensation intent unavailable; refusing replacement operation for {}", uuid, failure);
+            return;
+        }
+        CompensationSendResult r = sendCompensation(server, uuid, count, dailyOperation);
         if (r.ok()) {
             CompensationSettingsStore.markDelivered(uuid);
             LOGGER.info("自动补偿：{} 被脑 {} 次（阈值 {}）已发补偿邮件（今日仅一次）",
@@ -1622,13 +1626,15 @@ public class NpcAiMod implements ModInitializer {
         }
     }
 
-    private static void deliverCompensationMail(ServerPlayer target, int beCount, int[] cards, int lottery) {
+    private static void retainLegacyCompensation(CompensationPending pending) {
         try {
-            MailBridge.sendMail(target, "系统", "被小脑补偿！",
-                "由于您被小脑" + beCount + "次，特此补偿以下奖励。领取期限为永久。",
-                0, cards, lottery);
-        } catch (Throwable e) {
-            NpcAiMod.LOGGER.error("Failed to deliver compensation mail to {}", target.getName().getString(), e);
+            String snapshot = pending.toJson().toString();
+            String operation = "legacy-compensation:" + com.kghua.npcai.mailbridge.MailDeliveryStore.parametersDigest(snapshot);
+            MailBridge.deliveryStore().reconcile(new com.kghua.npcai.mailbridge.MailDeliveryStore.Payload(operation,
+                pending.uuid, pending.playerName, "系统", "被小脑补偿！", "旧补偿投递结果需要人工核对", 0, 0,
+                pending.cards, pending.lottery, 0, ""), "Legacy compensation lacks durable mailbox receipt");
+        } catch (java.io.IOException | RuntimeException failure) {
+            LOGGER.error("Retained unresolved legacy compensation for {}", pending.uuid, failure);
         }
     }
 
@@ -1727,7 +1733,8 @@ public class NpcAiMod implements ModInitializer {
      */
     private static void settleContributionPeriod(MinecraftServer server, int period) {
         if (period >= Contribution.getCurrentPeriod()) return;
-        if (!ContributionRewardStorage.markSettled(period)) return;
+        if (ContributionRewardStorage.isSettled(period)) return;
+        boolean allPersisted = true;
         String[] placeNames = {"一", "二", "三"};
         int granted = 0;
         for (String type : Contribution.TYPES) {
@@ -1742,22 +1749,26 @@ public class NpcAiMod implements ModInitializer {
                 Contribution c = list.get(i);
                 int kcoins = CONTRIBUTION_PLACE_KCOINS[i];
                 // 永久有效邮箱（endAt=0 无结束时间）：K币随邮件发放（投递时上行 mail.reward 幂等入账）
-                sendRewardMail(server, c.getAuthorName(), "投稿高点赞奖励！",
+                boolean persisted = persistRewardMail(server, c.getAuthorId(), c.getAuthorName(), "投稿高点赞奖励！",
                     "恭喜您投稿的作品成为本期【" + type + "】分区点赞热度第" + placeNames[i] + "名，"
-                        + kcoins + " K币奖励已随本邮件发放！", kcoins);
+                        + kcoins + " K币奖励已随本邮件发放！", kcoins,
+                    "contribution-period:" + period + ":" + type + ":" + c.getId());
+                allPersisted &= persisted;
                 ServerPlayer target = server.getPlayerList().getPlayer(c.getAuthorId());
-                if (target != null) {
+                if (target != null && persisted) {
                     target.sendSystemMessage(Component.literal(
                         "§6恭喜！你在第" + period + "期投稿【" + type + "】分区中获第" + placeNames[i] + "名，"
-                            + kcoins + " K币奖励已发送至邮箱"));
+                            + kcoins + " K币奖励邮件发布已保存，投递/网站确认由持久队列继续处理"));
                 }
                 granted++;
             }
         }
-        LOGGER.info("第{}期投稿分区间前三名已自动结算，共发放{}名（固定 K币奖励）", period, granted);
+        if (allPersisted) ContributionRewardStorage.markSettled(period);
+        else LOGGER.error("第{}期奖励意图未全部保存，将保留未结算并使用同操作ID重试", period);
+        LOGGER.info("第{}期投稿奖励发布处理，共{}名；全部持久保存={}", period, granted, allPersisted);
     }
 
-    /** 发送永久奖励邮件（kcoins=0 的兼容入口）。 */
+    /** Legacy no-ID overload is retained for binary/source compatibility but rejects delivery. */
     public static void sendRewardMail(MinecraftServer server, String playerName, String title, String content) {
         sendRewardMail(server, playerName, title, content, 0);
     }
@@ -1768,24 +1779,53 @@ public class NpcAiMod implements ModInitializer {
      * kcoins>0 时随邮件发放 K币：投递时上行 mail.reward → 网站 grantMailKreward（mail_id+game_id 幂等）。
      */
     public static void sendRewardMail(MinecraftServer server, String playerName, String title, String content, int kcoins) {
+        LOGGER.error("Rejected reward mail without stable operation ID; caller must retain its business operation");
+    }
+
+    public static boolean sendRewardMail(MinecraftServer server, String playerName, String title,
+                                         String content, int kcoins, String operationId) {
+        return sendRewardMail(server, null, playerName, title, content, kcoins, operationId);
+    }
+
+    public static boolean sendRewardMail(MinecraftServer server, UUID authorUuid, String playerName, String title,
+                                         String content, int kcoins, String operationId) {
+        if (operationId == null || operationId.isBlank() || operationId.length() > 256) return false;
+        return persistRewardMail(server, authorUuid, playerName, title, content, kcoins, "reward:" + operationId);
+    }
+
+    private static boolean persistRewardMail(MinecraftServer server, UUID explicitUuid, String playerName, String title,
+                                              String content, int kcoins, String operation) {
         try {
             long now = System.currentTimeMillis();
-            MailRecord record = new MailRecord(UUID.randomUUID());
-            record.setTitle(title);
-            record.setContent(content);
-            record.setSendMode(1); // 白名单：仅该玩家
-            record.setPlayerNames(java.util.Collections.singletonList(playerName));
-            record.setStartAt(now);
-            record.setEndAt(0); // 0 = 永久有效（无结束时间）
-            record.setSentAt(now);
-            record.setKcoins(kcoins);
-            MailStorage.save(record);
-            ServerPlayer online = server.getPlayerList().getPlayerByName(playerName);
-            if (online != null) {
-                deliverPendingMailToPlayer(online);
+            if (kcoins < 0 || kcoins > 100000) throw new IllegalArgumentException("Invalid reward coin amount");
+            UUID id = UUID.nameUUIDFromBytes(operation.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            String digest = com.kghua.npcai.mailbridge.MailDeliveryStore.parametersDigest(
+                operation.length() + ":" + operation + ":" + playerName.length() + ":" + playerName
+                    + ":" + title.length() + ":" + title + ":" + content + ":" + kcoins);
+            MailRecord record = MailStorage.get(id);
+            if (record == null) {
+                record = new MailRecord(id);
+                record.setTitle(title);
+                record.setContent(content);
+                record.setSendMode(1);
+                record.setPlayerNames(java.util.Collections.singletonList(playerName));
+                record.setStartAt(now);
+                record.setEndAt(0);
+                record.setSentAt(now);
+                record.setKcoins(kcoins);
             }
-        } catch (Exception e) {
-            LOGGER.error("Failed to send reward mail to {}", playerName, e);
+            if (!MailStorage.savePublication(record, "系统", digest)) return false;
+            ServerPlayer online = server == null ? null
+                : (explicitUuid != null ? server.getPlayerList().getPlayer(explicitUuid)
+                    : server.getPlayerList().getPlayerByName(playerName));
+            UUID targetUuid = explicitUuid != null ? explicitUuid
+                : (online != null ? online.getUUID() : OfflineUuid.of(playerName));
+            String canonicalName = online != null ? online.getName().getString() : playerName;
+            com.kghua.npcai.service.MailService.deliverRecord(record, targetUuid, canonicalName);
+            return true; // Publication, not website credit, is durable; retryPublished owns deferred recipients.
+        } catch (Exception failure) {
+            LOGGER.error("Failed to persist reward mail operation {}", operation, failure);
+            return false;
         }
     }
 

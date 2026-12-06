@@ -13,9 +13,20 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -65,8 +76,7 @@ public final class SkinIconExporter {
 
     /** 等 10 秒再开始：让资源包/皮肤注册表就绪 */
     private static final int WAIT_TICKS = 200;
-    /** 每帧渲染几张（离屏渲染有成本，几百张摊到几秒） */
-    private static final int PER_FRAME = 2;
+    private static final int PER_TICK = 1;
     /** 图标边长（px） */
     private static final int ICON_PX = 64;
     /** 模型占画面多少像素（物品在渲染器里是 -0.5~0.5 的归一化立方体） */
@@ -84,24 +94,42 @@ public final class SkinIconExporter {
     private record Tex(ResourceLocation rl, byte[] png) {}
 
     private static final Deque<Entry> QUEUE = new ArrayDeque<>();
+    private static final AtomicInteger EPOCH = new AtomicInteger();
+    private static final AtomicInteger PENDING = new AtomicInteger();
+    private static String srvKey = "";
+    private static String catHash = "";
     private static boolean queued = false;
     private static boolean done = false;
     private static boolean renderBroken = false;
     private static int total = 0;
     private static int ok = 0;
     private static int skipped = 0;
+    private static int imagesRemainingThisTick;
     private static TextureTarget target;
+    private static final ByteBuffer PIXEL_BUF = ByteBuffer.allocateDirect(ICON_PX * ICON_PX * 4);
 
     private SkinIconExporter() {}
 
     public static void init() {
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            if (done) return;
-            if (mc.player == null || mc.level == null) return;
+            imagesRemainingThisTick = 0;
+            if (done || mc.player == null || !mc.player.hasPermissions(2) || mc.level == null) return;
+            if (!ClientPlayNetworking.canSend(SkinIconUploadPacket.ID)) return;
             if (mc.level.getGameTime() < WAIT_TICKS) return;
             if (!queued) {
                 queued = true;
-                queueAll();
+                queueAll(mc);
+            }
+            imagesRemainingThisTick = PER_TICK;
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            EPOCH.incrementAndGet(); PENDING.set(0); srvKey = ""; catHash = ""; QUEUE.clear();
+            queued = false;
+            done = false;
+            imagesRemainingThisTick = 0;
+            total = ok = skipped = 0;
+            if (target != null) {
+                RenderSystem.recordRenderCall(SkinIconExporter::releaseTarget);
             }
         });
         // 出图放在 HUD 回调：此时渲染线程有合法的帧与 GL 上下文，离屏 FBO 才能拿到确定像素
@@ -114,7 +142,42 @@ public final class SkinIconExporter {
     // ---------- 排队 ----------
 
     /** 枚举内容包注册的全部皮肤并入队（只算元数据，不碰资源） */
-    private static void queueAll() {
+    private static boolean checkCache(Minecraft mc, List<Entry> list) {
+        var s = mc.getCurrentServer();
+        srvKey = (s != null && s.ip != null && !s.ip.isBlank()) ? s.ip.trim().toLowerCase(Locale.ROOT) : "local";
+        try {
+            var cp = new ArrayList<>(list);
+            cp.sort(Comparator.comparing(Entry::file));
+            var md = MessageDigest.getInstance("SHA-256");
+            for (Entry e : cp) md.update((e.file()+"|"+e.type()+"|"+e.id()+"|"+e.color()+"|"+e.quality()+"\n").getBytes(StandardCharsets.UTF_8));
+            catHash = HexFormat.of().formatHex(md.digest());
+            Path f = FabricLoader.getInstance().getConfigDir().resolve("western_cowboy_skin_icons.cache");
+            if (!Boolean.getBoolean("western_cowboy.forceSkinIconExport") && Files.isRegularFile(f)) {
+                for (String ln : Files.readAllLines(f, StandardCharsets.UTF_8)) {
+                    if (ln.trim().equals(srvKey + "=" + catHash)) return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+    private static void saveCache(String k, String h) {
+        if (k.isEmpty() || h.isEmpty()) return;
+        try {
+            Path f = FabricLoader.getInstance().getConfigDir().resolve("western_cowboy_skin_icons.cache");
+            Map<String, String> m = new LinkedHashMap<>();
+            if (Files.isRegularFile(f)) {
+                for (String ln : Files.readAllLines(f, StandardCharsets.UTF_8)) {
+                    int eq = ln.indexOf('=');
+                    if (eq > 0) m.put(ln.substring(0, eq).trim(), ln.substring(eq + 1).trim());
+                }
+            }
+            m.put(k, h);
+            StringBuilder sb = new StringBuilder();
+            m.forEach((kk, vv) -> sb.append(kk).append('=').append(vv).append('\n'));
+            Files.writeString(f, sb.toString(), StandardCharsets.UTF_8);
+        } catch (Exception ignored) {}
+    }
+    private static void queueAll(Minecraft mc) {
         List<SkinDefinition> all;
         try {
             all = HabiSkinApi.registrations();
@@ -146,8 +209,10 @@ public final class SkinIconExporter {
         }
 
         total = QUEUE.size();
-        if (total == 0) {
-            done = true;
+        if (total == 0) { done = true; return; }
+        if (checkCache(mc, new ArrayList<>(QUEUE))) {
+            QUEUE.clear(); done = true;
+            CowboyMod.LOGGER.info("[skin-icon] 皮肤目录指纹未变（{} 条），跳过重复导出", total);
             return;
         }
         CowboyMod.LOGGER.info("[skin-icon] 排队 {} 张图标（共 {} 条注册）", total, all.size());
@@ -160,26 +225,37 @@ public final class SkinIconExporter {
     // ---------- 出图 ----------
 
     private static void pump(Minecraft mc) {
-        for (int i = 0; i < PER_FRAME && !QUEUE.isEmpty(); i++) {
+        int ep = EPOCH.get();
+        String k = srvKey, h = catHash;
+        while (imagesRemainingThisTick > 0 && !QUEUE.isEmpty()) {
+            imagesRemainingThisTick--;
             Entry e = QUEUE.poll();
             if (e == null) break;
-
-            byte[] png = renderIcon(mc, e);
-            if (png == null) {
-                png = flatTexture(mc, e); // 渲染不可用时的兜底：只有平面贴图皮肤能出图
-            }
-            if (png == null) {
-                skipped++;
-                continue;
-            }
-            ClientPlayNetworking.send(new SkinIconUploadPacket(
-                e.file(), png, e.type(), e.id(), e.wireType(), e.color(), e.quality()));
-            ok++;
+            byte[] raw = renderIcon(mc, e);
+            PENDING.incrementAndGet();
+            Util.ioPool().execute(() -> {
+                if (ep != EPOCH.get()) return;
+                byte[] png = raw != null ? encodeRgba(raw) : null;
+                if (png == null) png = flatTexture(mc, e);
+                byte[] outPng = png;
+                mc.execute(() -> {
+                    if (ep != EPOCH.get()) return;
+                    if (outPng != null && ClientPlayNetworking.canSend(SkinIconUploadPacket.ID)) {
+                        ClientPlayNetworking.send(new SkinIconUploadPacket(
+                            e.file(), outPng, e.type(), e.id(), e.wireType(), e.color(), e.quality()));
+                        ok++;
+                    } else {
+                        skipped++;
+                    }
+                    if (QUEUE.isEmpty() && PENDING.decrementAndGet() <= 0 && !done) {
+                        done = true; releaseTarget();
+                        if (ok > 0) saveCache(k, h);
+                        CowboyMod.LOGGER.info("[skin-icon] 导出完成：成功 {}，跳过 {}（共 {}）", ok, skipped, total);
+                    }
+                });
+            });
         }
-        if (QUEUE.isEmpty() && !done) {
-            done = true;
-            CowboyMod.LOGGER.info("[skin-icon] 导出完成：成功 {}，跳过 {}（共 {}）", ok, skipped, total);
-        }
+        if (QUEUE.isEmpty() && target != null) releaseTarget();
     }
 
     /**
@@ -263,32 +339,30 @@ public final class SkinIconExporter {
     /** 读回 FBO 颜色缓冲 → PNG（GL 原点在左下，逐行翻转） */
     private static byte[] readPixels() {
         try {
-            ByteBuffer buf = ByteBuffer.allocateDirect(ICON_PX * ICON_PX * 4);
-            RenderSystem.readPixels(0, 0, ICON_PX, ICON_PX, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
-            buf.rewind();
-
+            PIXEL_BUF.clear();
+            RenderSystem.readPixels(0, 0, ICON_PX, ICON_PX, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, PIXEL_BUF);
+            PIXEL_BUF.rewind();
+            byte[] raw = new byte[ICON_PX * ICON_PX * 4];
+            PIXEL_BUF.get(raw);
+            for (int i = 3; i < raw.length; i += 4) if (raw[i] != 0) return raw;
+            return null;
+        } catch (Throwable t) { return null; }
+    }
+    private static byte[] encodeRgba(byte[] raw) {
+        try {
             BufferedImage img = new BufferedImage(ICON_PX, ICON_PX, BufferedImage.TYPE_INT_ARGB);
-            int[] row = new int[ICON_PX];
-            boolean any = false;
+            int[] row = new int[ICON_PX]; int idx = 0;
             for (int y = 0; y < ICON_PX; y++) {
                 for (int x = 0; x < ICON_PX; x++) {
-                    int r = buf.get() & 0xFF;
-                    int g = buf.get() & 0xFF;
-                    int b = buf.get() & 0xFF;
-                    int a = buf.get() & 0xFF;
-                    if (a != 0) any = true;
+                    int r = raw[idx++] & 0xFF, g = raw[idx++] & 0xFF, b = raw[idx++] & 0xFF, a = raw[idx++] & 0xFF;
                     row[x] = (a << 24) | (r << 16) | (g << 8) | b;
                 }
                 img.setRGB(0, ICON_PX - 1 - y, ICON_PX, 1, row, 0, ICON_PX);
             }
-            if (!any) return null; // 全透明 = 没画上（模型缺失/状态不对），让上层走兜底
-
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream(2048);
             ImageIO.write(img, "png", out);
             return out.toByteArray();
-        } catch (Throwable t) {
-            return null;
-        }
+        } catch (Throwable t) { return null; }
     }
 
     private static TextureTarget target(Minecraft mc) {
@@ -300,6 +374,16 @@ public final class SkinIconExporter {
         } catch (Throwable t) {
             CowboyMod.LOGGER.warn("[skin-icon] 创建离屏缓冲失败: {}", t.toString());
             return null;
+        }
+    }
+
+    private static void releaseTarget() {
+        if (target != null) {
+            try {
+                target.destroyBuffers();
+            } catch (Throwable ignored) {
+            }
+            target = null;
         }
     }
 

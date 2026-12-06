@@ -1,6 +1,5 @@
 package com.cowboymod.client;
 
-import com.cowboymod.WesternCowboyComponent;
 import com.cowboymod.network.CowboyDuelPacket;
 import io.wifi.starrailexpress.client.gui.screen.ingame.LimitedInventoryScreen;
 import io.wifi.starrailexpress.util.ShopEntry;
@@ -71,9 +70,8 @@ public class CowboyPlayerWidget extends Button {
         var skinId = skin.texture();
         if (skinId == null) return;
 
-        // Check cooldown (shared static map in singleplayer)
-        var comp = WesternCowboyComponent.get(client.player);
-        int cd = comp.getCooldownTicks();
+        // Read client-side synced cooldown snapshot (never touch server static state)
+        int cd = CowboyDuelClientState.getCooldownTicks();
         boolean onCd = cd > 0;
 
         if (onCd) {

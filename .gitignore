@@ -2,6 +2,7 @@
 build/
 .gradle/
 *.jar
+!/gradle/wrapper/gradle-wrapper.jar
 
 # 依赖 jar（第三方/官方产物，不重新分发；README 说明获取方式）
 libs/
@@ -10,12 +11,13 @@ libs/
 run/
 *.pem
 *.key
-config/
+/config/
 npcai-server.json
 *_server.json
 
 # 本地构建日志/中间产物
 *.log
+logs/
 build_log.txt
 cowboy_build.err
 shop_get.txt
@@ -35,4 +37,4 @@ bin/
 .tmpjar/
 _preview_out.txt
 ps_tmp.txt
-assets/
+/assets/

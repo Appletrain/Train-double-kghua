@@ -5,8 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.GsonBuilder;
-import com.kghua.npcai.NpcAiMod;
-import net.fabricmc.loader.api.FabricLoader;
+import com.kghua.npcai.NpcAiLog;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -19,21 +18,35 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 玩家投稿存储。
- * 目录：npctalltome/juesetougao/
+ * 玩家投稿存储（随世界存档隔离）。
+ * 目录：world/npctalltome/juesetougao/
  * - 每投稿一个 JSON：{id}.json
  * - 点赞记录：likes.json
  */
 public class ContributionStorage {
-    private static final Path DIR = FabricLoader.getInstance()
-        .getGameDir().resolve("npctalltome").resolve("juesetougao");
-    private static final Path LIKES_FILE = DIR.resolve("likes.json");
-
     private static final Map<UUID, Contribution> CACHE = new ConcurrentHashMap<>();
     private static boolean loaded = false;
 
     // 点赞记录: {"yyyy-MM-dd": {"玩家UUID": ["投稿id", ...]}}
     private static final Map<String, Map<String, List<String>>> LIKES = new HashMap<>();
+
+    static {
+        NpcAiPaths.registerResetHook(ContributionStorage::resetCache);
+    }
+
+    private static Path dir() {
+        return NpcAiPaths.resolve("juesetougao");
+    }
+
+    private static Path likesFile() {
+        return dir().resolve("likes.json");
+    }
+
+    private static synchronized void resetCache() {
+        CACHE.clear();
+        LIKES.clear();
+        loaded = false;
+    }
 
     public static final int DAILY_LIKE_LIMIT = 3;
     /** 每期每玩家两个分区合计最大投稿数 */
@@ -74,29 +87,30 @@ public class ContributionStorage {
     public static void delete(UUID id) {
         ensureLoaded();
         CACHE.remove(id);
-        try {
-            Files.deleteIfExists(DIR.resolve(id + ".json"));
-        } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to delete contribution {}", id, e);
-        }
+        Path target = dir().resolve(id + ".json");
+        AtomicFiles.submitIo(() -> {
+            try {
+                Files.deleteIfExists(target);
+            } catch (IOException e) {
+                NpcAiLog.LOGGER.error("Failed to delete contribution {}", id, e);
+            }
+        });
     }
 
     private static void writeToDisk(Contribution c) {
-        try {
-            Files.createDirectories(DIR);
-            Path file = DIR.resolve(c.getId() + ".json");
-            Files.writeString(file, c.toJson().toString(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to save contribution {}", c.getId(), e);
-        }
+        Path file = dir().resolve(c.getId() + ".json");
+        AtomicFiles.writeStringAsync(file, c.toJson().toString(), "contribution:" + c.getId());
     }
 
-    private static void ensureLoaded() {
+    private static synchronized void ensureLoaded() {
         if (loaded) return;
         loaded = true;
+        CACHE.clear();
+        LIKES.clear();
         try {
-            if (Files.exists(DIR)) {
-                try (var stream = Files.list(DIR)) {
+            Path d = dir();
+            if (Files.exists(d)) {
+                try (var stream = Files.list(d)) {
                     stream.filter(p -> p.getFileName().toString().endsWith(".json")
                             && !p.getFileName().toString().equals("likes.json"))
                         .forEach(p -> {
@@ -105,21 +119,22 @@ public class ContributionStorage {
                                 Contribution c = Contribution.fromJson(JsonParser.parseString(text).getAsJsonObject());
                                 CACHE.put(c.getId(), c);
                             } catch (Exception e) {
-                                NpcAiMod.LOGGER.warn("Failed to load contribution {}", p, e);
+                                NpcAiLog.LOGGER.warn("Failed to load contribution {}", p, e);
                             }
                         });
                 }
             }
             loadLikes();
         } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to list contributions", e);
+            NpcAiLog.LOGGER.error("Failed to list contributions", e);
         }
     }
 
     private static void loadLikes() {
-        if (!Files.exists(LIKES_FILE)) return;
+        Path lf = likesFile();
+        if (!Files.exists(lf)) return;
         try {
-            String text = Files.readString(LIKES_FILE, StandardCharsets.UTF_8);
+            String text = Files.readString(lf, StandardCharsets.UTF_8);
             JsonObject root = JsonParser.parseString(text).getAsJsonObject();
             for (Map.Entry<String, JsonElement> dayEntry : root.entrySet()) {
                 JsonObject dayObj = dayEntry.getValue().getAsJsonObject();
@@ -133,27 +148,22 @@ public class ContributionStorage {
                 }
             }
         } catch (Exception e) {
-            NpcAiMod.LOGGER.error("Failed to load likes", e);
+            NpcAiLog.LOGGER.error("Failed to load likes", e);
         }
     }
 
     private static void saveLikes() {
-        try {
-            Files.createDirectories(DIR);
-            JsonObject root = new JsonObject();
-            for (Map.Entry<String, Map<String, List<String>>> dayEntry : LIKES.entrySet()) {
-                JsonObject dayObj = new JsonObject();
-                for (Map.Entry<String, List<String>> playerEntry : dayEntry.getValue().entrySet()) {
-                    JsonArray arr = new JsonArray();
-                    for (String id : playerEntry.getValue()) arr.add(id);
-                    dayObj.add(playerEntry.getKey(), arr);
-                }
-                root.add(dayEntry.getKey(), dayObj);
+        JsonObject root = new JsonObject();
+        for (Map.Entry<String, Map<String, List<String>>> dayEntry : LIKES.entrySet()) {
+            JsonObject dayObj = new JsonObject();
+            for (Map.Entry<String, List<String>> playerEntry : dayEntry.getValue().entrySet()) {
+                JsonArray arr = new JsonArray();
+                for (String id : playerEntry.getValue()) arr.add(id);
+                dayObj.add(playerEntry.getKey(), arr);
             }
-            Files.writeString(LIKES_FILE, new GsonBuilder().setPrettyPrinting().create().toJson(root), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to save likes", e);
+            root.add(dayEntry.getKey(), dayObj);
         }
+        AtomicFiles.writeStringAsync(likesFile(), new GsonBuilder().setPrettyPrinting().create().toJson(root), "contribution_likes");
     }
 
     private static String today() {
@@ -256,7 +266,7 @@ public class ContributionStorage {
             }
             return new String[]{fileName, sb.toString()};
         } catch (Exception e) {
-            NpcAiMod.LOGGER.error("Failed to build contribution export {}", c.getId(), e);
+            NpcAiLog.LOGGER.error("Failed to build contribution export {}", c.getId(), e);
             return null;
         }
     }

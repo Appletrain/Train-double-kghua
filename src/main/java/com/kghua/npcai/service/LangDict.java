@@ -3,7 +3,7 @@ package com.kghua.npcai.service;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.resources.Resource;
@@ -70,11 +70,11 @@ public final class LangDict {
                     }
                 }
             } catch (Throwable t) {
-                NpcAiMod.LOGGER.warn("[lang-dict] 扫描语言文件失败，中文名将回退原值: {}", t.toString());
+                NpcAiLog.LOGGER.warn("[lang-dict] 扫描语言文件失败，中文名将回退原值: {}", t.toString());
             }
             dict = fresh;
             loadedFor = rm;
-            NpcAiMod.LOGGER.info("[lang-dict] 服务端中文词典就绪：{} 个语言文件，{} 条", files, fresh.size());
+            NpcAiLog.LOGGER.info("[lang-dict] 服务端中文词典就绪：{} 个语言文件，{} 条", files, fresh.size());
         }
     }
 

@@ -5,7 +5,7 @@ import com.google.gson.JsonObject;
 import com.habitrain.lottery.api.skin.SkinQuality;
 import com.habitrain.lottery.crate.CrateCatalog;
 import com.habitrain.lottery.crate.CrateService;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import com.kghua.npcai.webbridge.WebException;
 import net.minecraft.server.MinecraftServer;
@@ -175,7 +175,7 @@ public final class CrateFacade {
         try {
             res = CrateService.open(player, crateId, useKey);
         } catch (Throwable t) {
-            NpcAiMod.LOGGER.error("[开箱] {} 开 {} 失败", gameId, crateId, t);
+            NpcAiLog.LOGGER.error("[开箱] {} 开 {} 失败", gameId, crateId, t);
             throw new WebException("E_INTERNAL", "开箱服务异常，请稍后在游戏内查看仓库");
         }
         if (res == null) {

@@ -13,7 +13,8 @@ import java.util.UUID;
  * 客户端用它渲染右下角灰色「观众：%s」HUD 与观众灰色高亮（outline）。
  * audienceId == null → 清除（观众死亡/演员变身/游戏结束）。
  */
-public record ActorAudiencePayload(@Nullable UUID audienceId, @Nullable String audienceName)
+public record ActorAudiencePayload(@Nullable UUID audienceId, @Nullable String audienceName,
+        boolean isActor, boolean killerSideAudience)
         implements CustomPacketPayload {
     public static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath("western_cowboy", "actor_audience");
     public static final Type<ActorAudiencePayload> TYPE = new Type<>(ID);
@@ -26,6 +27,8 @@ public record ActorAudiencePayload(@Nullable UUID audienceId, @Nullable String a
                 buf.writeBoolean(pkt.audienceName() != null);
                 if (pkt.audienceName() != null) buf.writeUtf(pkt.audienceName());
             }
+            buf.writeBoolean(pkt.isActor());
+            buf.writeBoolean(pkt.killerSideAudience());
         },
         buf -> {
             UUID audienceId = null;
@@ -34,7 +37,9 @@ public record ActorAudiencePayload(@Nullable UUID audienceId, @Nullable String a
                 audienceId = buf.readUUID();
                 if (buf.readBoolean()) audienceName = buf.readUtf();
             }
-            return new ActorAudiencePayload(audienceId, audienceName);
+            boolean isActor = buf.readBoolean();
+            boolean killerSideAudience = buf.readBoolean();
+            return new ActorAudiencePayload(audienceId, audienceName, isActor, killerSideAudience);
         });
 
     @Override

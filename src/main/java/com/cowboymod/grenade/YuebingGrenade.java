@@ -1,6 +1,6 @@
 package com.cowboymod.grenade;
 
-import com.cowboymod.CowboyMod;
+import com.cowboymod.skin.SkinProviderScope;
 import com.cowboymod.grenade.network.YuebingBoomS2C;
 import com.habitrain.lottery.api.skin.HabiSkinApi;
 import com.habitrain.lottery.api.skin.SkinAnimation;
@@ -9,7 +9,6 @@ import com.habitrain.lottery.api.skin.SkinEffects;
 import com.habitrain.lottery.api.skin.SkinQuality;
 import io.wifi.starrailexpress.index.SREDataComponentTypes;
 import io.wifi.starrailexpress.index.TMMItems;
-import io.wifi.starrailexpress.util.ItemSkinManager;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -38,7 +37,7 @@ import net.minecraft.world.item.ItemStack;
  *
  * <p>注册顺序有讲究：{@link SkinEffects#registerImpact} 会检查皮肤定义是否已存在
  * （否则只打一条 warning，功能仍然生效），所以先登记 {@code SkinDefinition}。
- * 全部包在 try/catch 里：上游 API 万一变动只记日志，不影响 mod 启动。
+ * 任何注册步骤失败均外传，由整个提供者 scope 与 Lottery 事务共同恢复旧状态。
  */
 public final class YuebingGrenade {
 
@@ -57,56 +56,46 @@ public final class YuebingGrenade {
             ResourceLocation.fromNamespaceAndPath("starrailexpress", "item/skins/grenade/yuebing");
 
     /** 上游皮肤 API 是否可用（habitrain_lottery 缺失时为 false，所有钩子直接回落原版）。 */
-    private static volatile boolean available;
+    private static final SkinProviderScope.Availability AVAILABILITY = new SkinProviderScope.Availability();
 
     private YuebingGrenade() {}
 
     public static void register() {
+        registerNetwork();
+        registerSkins();
+    }
+
+    public static void registerNetwork() {
         // payload 注册与皮肤无关：无论上游能否注册皮肤，客户端都要能收到/注册这个类型，
         // 否则 ClientPlayNetworking.registerGlobalReceiver 会因「类型未注册」抛异常。
         PayloadTypeRegistry.playS2C().register(YuebingBoomS2C.TYPE, YuebingBoomS2C.CODEC);
-        try {
-            if (!SkinDefinition.SUPPORTED_TYPES.contains(TYPE)) {
-                CowboyMod.LOGGER.warn("[yuebing] 上游皮肤类型不支持 {}，玥饼手雷不注册", TYPE);
-                return;
-            }
-            // 1) 皮肤定义（发放/查询/皮肤柜目录都走这里；重复注册返回 false 不抛错）
-            //    3.4.63：品质 GOLD → RED（用户 2026-10-31 口径「改为红皮，能按红皮概率从箱子里开出来」）。
-            //    品质只决定开箱池里的档位与皮肤柜配色，不影响模型/动画/爆炸。
-            HabiSkinApi.register(SkinDefinition.builder(TYPE, SKIN_ID, SkinQuality.RED)
-                    .model(MODEL)
-                    .build());
-            // 2) SRE 侧皮肤表：客户端 GeneralModel 按这张表烘焙 item/skins/grenade/yuebing[_in_hand]
-            ItemSkinManager.registerACustomSkin(TYPE, SKIN_ID, COLOR);
-            // 3) 专属爆炸：注册后上游 GrenadeImpactEffectMixin 会拦掉该皮肤手雷的三次原版爆炸粒子
-            SkinEffects.registerImpact(TYPE, SKIN_ID, YuebingGrenadeImpact::onImpact);
-            // 4) 收窄到原版手雷物品：黏性/定时雷即使带上标记也不替换、不拦粒子
-            SkinEffects.restrictToItems(TYPE, SKIN_ID, BuiltInRegistries.ITEM.getKey(TMMItems.GRENADE));
-            // 5) 手持自转（3.4.62）：与「事件视界」BlackHoleGrenadeSkin 同一套官方声明式动画。
-            //    上游 SkinAnimationModels 会把这段动画包进物品模型的 display transform
-            //    （ItemTransform.apply），渲染时 ItemRenderer 的 translate(-0.5) 是最内层变换，
-            //    等于先把模型居中到原点再自转 —— 所以是**原地在饼面内转**，不是绕一角公转。
-            //    9.0 °/tick × 20 tick = 180 °/s → 2 秒一圈（用户口径）。
-            //    只给 HELD：背包图标/掉落物/展示框静止，不跟着转。
-            SkinEffects.registerAnimation(TYPE, SKIN_ID, SkinAnimation.builder()
-                    .spin(SkinAnimation.SpinAxis.Y, 9.0F)
-                    .slots(SkinAnimation.Slot.HELD)
-                    .build());
-            available = true;
-            // 6) 开箱池（3.4.64）：皮肤注册 ≠ 进箱子。customPool 固定为 true，只有 skinWeights 里
-            //    显式配置且权重为正的皮肤才会被抽到。用户口径「有箱子中有视界，那么就有玥饼」→
-            //    在 SERVER_STARTED（延后一 tick）用上游 CrateService.configJson()/applyConfigJson()
-            //    扫描全部箱子，凡含 grenade/black_hole 的箱子都补一条 grenade/yuebing（幂等，只补缺）。
-            YuebingCratePool.register();
-            CowboyMod.LOGGER.info("[yuebing] 玥饼手雷皮肤已注册（{}）", ENTRY);
-        } catch (Throwable t) {
-            CowboyMod.LOGGER.warn("[yuebing] 玥饼手雷皮肤注册失败（仅日志，不影响启动）", t);
+        YuebingCratePool.register();
+    }
+
+    public static void registerSkins() {
+        SkinProviderScope.requireActive();
+        SkinProviderScope.availableOnSuccess(AVAILABILITY);
+        if (!SkinDefinition.SUPPORTED_TYPES.contains(TYPE)) {
+            throw new IllegalStateException("Unsupported skin type: " + TYPE);
         }
+        // 1) 皮肤定义（发放/查询/皮肤柜目录；相同定义重放返回 false）
+        HabiSkinApi.register(SkinDefinition.builder(TYPE, SKIN_ID, SkinQuality.RED)
+                .model(MODEL)
+                .build());
+        // 3) 专属爆炸
+        SkinEffects.registerImpact(TYPE, SKIN_ID, YuebingGrenadeImpact::onImpact);
+        // 4) 收窄到原版手雷物品
+        SkinEffects.restrictToItems(TYPE, SKIN_ID, BuiltInRegistries.ITEM.getKey(TMMItems.GRENADE));
+        // 5) 手持自转
+        SkinEffects.registerAnimation(TYPE, SKIN_ID, SkinAnimation.builder()
+                .spin(SkinAnimation.SpinAxis.Y, 9.0F)
+                .slots(SkinAnimation.Slot.HELD)
+                .build());
     }
 
     /** 上游皮肤 API 是否可用。 */
     public static boolean isAvailable() {
-        return available;
+        return AVAILABILITY.isAvailable();
     }
 
     /**
@@ -162,7 +151,7 @@ public final class YuebingGrenade {
      * {@code NoHeavyWaterInfluencedThrowableItemProjectile} 的**兄弟类**，不是它的子类。
      */
     public static boolean isYuebingProjectile(net.minecraft.world.entity.Entity entity) {
-        if (!available || !(entity instanceof io.wifi.starrailexpress.content.entity.GrenadeEntity grenade)) {
+        if (!isAvailable() || !(entity instanceof io.wifi.starrailexpress.content.entity.GrenadeEntity grenade)) {
             return false;
         }
         try {

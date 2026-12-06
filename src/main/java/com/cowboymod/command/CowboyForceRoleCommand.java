@@ -46,7 +46,7 @@ public final class CowboyForceRoleCommand {
                 .then(Commands.literal("forcerole")
                     .requires(src -> src.hasPermission(SREConfig.instance().forceRoleRequiredPermission))
                     .then(Commands.argument("player", EntityArgument.player())
-                        .then(Commands.argument("role", com.mojang.brigadier.arguments.StringArgumentType.word())
+                        .then(Commands.argument("role", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
                             .suggests(CowboyForceRoleCommand::suggestRoles)
                             .executes(CowboyForceRoleCommand::execute)))));
         });
@@ -72,7 +72,7 @@ public final class CowboyForceRoleCommand {
 
     private static int execute(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         ServerPlayer target = EntityArgument.getPlayer(context, "player");
-        SRERole role = resolveRole(com.mojang.brigadier.arguments.StringArgumentType.getString(context, "role"));
+        SRERole role = resolveRole(com.mojang.brigadier.arguments.StringArgumentType.getString(context, "role").trim());
         Harpymodloader.addToForcedRoles(role, target);
         Component roleText = Harpymodloader.getRoleName(role)
             .withColor(role.color())

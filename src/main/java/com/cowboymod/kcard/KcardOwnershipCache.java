@@ -1,79 +1,127 @@
 package com.cowboymod.kcard;
 
-import java.util.Collection;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
+import com.kghua.npcai.data.NpcAiPaths;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
 
-/**
- * 服务端持有缓存：UUID → 该玩家「持有中」的变体 key 集合（网站回包写入，见 {@link KcardWebHandler}）。
- *
- * <p><b>为什么要有这个</b>：召唤的唯一凭据是网站账本，但物品只能由服务端给——不能让客户端自报持有
- * （可伪造）。所以召唤时查这里（网站 kcard.holdings 回包的最新快照），未命中/过期 → 重查网站 + 挂起请求，
- * 网站回包后由 {@link KcardSummonService#onHoldings} 补发。物品是零价值纪念品（用户拍板定位），
- * 缓存只需 30 分钟 TTL 级别的最终一致，不做签名链路。
- *
- * <p>线程模型：handler 分发已在主线程；本类仍用 ConcurrentHashMap 防跨线程访问误用（如未来从其它入口调用）。
- */
+/** Display cache is never an action credential. Each action needs its own correlated fresh reply. */
 public final class KcardOwnershipCache {
     private KcardOwnershipCache() {}
-
-    private record CacheEntry(Set<String> keys, long atMs) {}
-
-    /** 挂起动作类型（网站回包后按此分派；见 {@link KcardSummonService#onHoldings}）。 */
-    public static final int ACTION_SUMMON = 0;
-    public static final int ACTION_WEAR = 1;
-
-    private record PendingEntry(String variantKey, int action, int slot, long atMs) {}
-
-    /** 取出的挂起请求（slot 仅 ACTION_WEAR 有意义）。 */
+    private record CacheEntry(Set<String> keys, long atMs, long ledgerVersion, String rid) {}
+    private record Query(long generation, String rid, long atMs) {}
+    private record PendingEntry(String variantKey, int action, int slot, long atMs, String rid, String dimension) {}
     public record Pending(String variantKey, int action, int slot) {}
-
-    /** 持有快照有效期：30 分钟（过期重新查网站）。 */
-    private static final long TTL_MS = 30 * 60 * 1000L;
-    /** 挂起召唤有效期：30 秒（网站迟迟不回就作废，玩家可重试）。 */
-    private static final long PENDING_TTL_MS = 30_000L;
-
-    private static final Map<UUID, CacheEntry> CACHE = new ConcurrentHashMap<>();
-    private static final Map<UUID, PendingEntry> PENDING = new ConcurrentHashMap<>();
-
-    /** 网站回包写入：整份替换（网站账本是最新权威，不做增量合并）。 */
-    public static void put(UUID playerId, Collection<String> variantKeys) {
-        CACHE.put(playerId, new CacheEntry(Set.copyOf(variantKeys), System.currentTimeMillis()));
+    public static final int ACTION_SUMMON = 0, ACTION_WEAR = 1;
+    private static final long TTL_MS = 30 * 60 * 1000L, PENDING_TTL_MS = 30_000L;
+    private static final AtomicLong SEQUENCE = new AtomicLong();
+    private static String session = UUID.randomUUID().toString();
+    private static final Map<UUID, CacheEntry> CACHE = new HashMap<>();
+    private static final Map<UUID, Long> VERSIONS = new HashMap<>();
+    private static final Map<UUID, CacheEntry> AUTHORIZED = new HashMap<>();
+    private static final Map<UUID, Query> QUERIES = new HashMap<>();
+    private static final Map<UUID, PendingEntry> PENDING = new HashMap<>();
+    static { NpcAiPaths.registerResetHook(KcardOwnershipCache::clearAll); }
+    private static java.util.function.LongSupplier clock = () -> System.nanoTime() / 1_000_000L;
+    private static long now() { return clock.getAsLong(); }
+    static synchronized void setTestClock(java.util.function.LongSupplier value) {
+        clock = value == null ? () -> System.nanoTime() / 1_000_000L : value;
+        clearAll();
     }
 
-    /** 快照是否在有效期内（false = 必须重查网站，不能凭缓存下结论）。 */
-    public static boolean fresh(UUID playerId) {
-        CacheEntry e = CACHE.get(playerId);
-        return e != null && System.currentTimeMillis() - e.atMs() < TTL_MS;
+    public static synchronized long issueQuery(UUID playerId) {
+        if (playerId == null) return 0;
+        long gen = SEQUENCE.incrementAndGet();
+        QUERIES.put(playerId, new Query(gen, session + ":" + playerId + ":" + gen, now()));
+        PENDING.remove(playerId);
+        AUTHORIZED.remove(playerId);
+        return gen;
     }
-
-    /** 缓存是否声称持有某变体（调用方必须先确认 {@link #fresh}）。 */
-    public static boolean owns(UUID playerId, String variantKey) {
-        CacheEntry e = CACHE.get(playerId);
-        return e != null && e.keys().contains(variantKey);
+    public static synchronized String encodeRid(UUID playerId, long reqGen) {
+        return playerId == null || reqGen <= 0 ? "" : session + ":" + playerId + ":" + reqGen;
     }
+    public static void put(UUID playerId, Collection<String> keys) { acceptHoldings(playerId, "", -1, keys); }
 
-    /** 挂起一次召唤：缓存过期时先记下要召唤的变体，网站回包核对通过后补发。 */
-    public static void setPending(UUID playerId, String variantKey) {
-        PENDING.put(playerId, new PendingEntry(variantKey, ACTION_SUMMON, -1, System.currentTimeMillis()));
+    /** Missing rid/version is display-only. Supplied rid must match the entire opaque issued token. */
+    public static synchronized boolean acceptHoldings(UUID playerId, String rid, long version, Collection<String> keys) {
+        if (playerId == null || keys == null) return false;
+        rid = rid == null ? "" : rid;
+        Query q = QUERIES.get(playerId);
+        if (!rid.isBlank() && (q == null || !q.rid().equals(rid) || now() - q.atMs() > PENDING_TTL_MS)) return false;
+        if (version >= 0 && version < VERSIONS.getOrDefault(playerId, -1L)) return false;
+        if (version >= 0) VERSIONS.put(playerId, version);
+        CacheEntry entry = new CacheEntry(Set.copyOf(keys), now(), version, rid);
+        CACHE.put(playerId, entry);
+        CacheEntry auth = AUTHORIZED.get(playerId);
+        if (!rid.isBlank() || (auth != null && version > auth.ledgerVersion())) {
+            AUTHORIZED.remove(playerId);
+            if (!rid.isBlank() && version >= 0) AUTHORIZED.put(playerId, entry);
+        }
+        return true;
     }
-
-    /** 挂起一次佩戴（与召唤共用同一挂起位——单卡槽语义下天然互斥，后到者覆盖前者）。 */
-    public static void setPendingWear(UUID playerId, String variantKey, int slot) {
-        PENDING.put(playerId, new PendingEntry(variantKey, ACTION_WEAR, slot, System.currentTimeMillis()));
+    public static synchronized boolean fresh(UUID id) {
+        CacheEntry e = CACHE.get(id); return e != null && now() - e.atMs() < TTL_MS;
     }
-
-    /** 取出挂起请求（无论结果都移除；过期返回 null = 作废，玩家可重试）。 */
-    public static Pending takePending(UUID playerId) {
-        PendingEntry p = PENDING.remove(playerId);
+    public static synchronized boolean owns(UUID id, String key) {
+        CacheEntry e = CACHE.get(id); return e != null && e.keys().contains(key);
+    }
+    public static synchronized void setPending(UUID id, String key) { setPending(id, key, currentGen(id)); }
+    public static synchronized void setPending(UUID id, String key, long gen) { setPending(id, key, gen, ""); }
+    public static synchronized void setPending(UUID id, String key, long gen, String dimension) {
+        pending(id, key, ACTION_SUMMON, -1, gen, dimension);
+    }
+    public static synchronized void setPendingWear(UUID id, String key, int slot) { setPendingWear(id, key, slot, currentGen(id)); }
+    public static synchronized void setPendingWear(UUID id, String key, int slot, long gen) { setPendingWear(id, key, slot, gen, ""); }
+    public static synchronized void setPendingWear(UUID id, String key, int slot, long gen, String dimension) {
+        pending(id, key, ACTION_WEAR, slot, gen, dimension);
+    }
+    private static void pending(UUID id, String key, int action, int slot, long gen, String dimension) {
+        Query query = QUERIES.get(id);
+        if (query == null || query.generation() != gen || PENDING.containsKey(id)
+                || now() - query.atMs() > PENDING_TTL_MS) return;
+        String rid = query.rid();
+        // A query becomes one immutable action intent, never a reply cached before that action.
+        AUTHORIZED.remove(id);
+        PENDING.put(id, new PendingEntry(key, action, slot, query.atMs(), rid, dimension));
+    }
+    public static Pending takePending(UUID id) { return takePending(id, ""); }
+    public static Pending takePending(UUID id, String rid) { return takePending(id, rid, ""); }
+    public static synchronized Pending takePending(UUID id, String rid, String dimension) {
+        PendingEntry p = PENDING.get(id);
         if (p == null) return null;
-        if (System.currentTimeMillis() - p.atMs() > PENDING_TTL_MS) return null;
+        if (now() - p.atMs() > PENDING_TTL_MS || !Objects.equals(p.dimension(), dimension)) {
+            clearPending(id); return null;
+        }
+        CacheEntry auth = AUTHORIZED.get(id);
+        if (rid == null || rid.isBlank() || !p.rid().equals(rid) || auth == null || !rid.equals(auth.rid())) return null;
+        PENDING.remove(id);
+        AUTHORIZED.remove(id);
+        QUERIES.remove(id);
+        // Negative ownership is also consumed once; caller gives a denial, never a stale cached grant.
+        if (!auth.keys().contains(p.variantKey())) return new Pending(p.variantKey(), -1, p.slot());
         return new Pending(p.variantKey(), p.action(), p.slot());
     }
-
-    public static void clearPending(UUID playerId) {
-        PENDING.remove(playerId);
+    public static synchronized void clearPending(UUID id) { PENDING.remove(id); AUTHORIZED.remove(id); QUERIES.remove(id); }
+    public static synchronized void invalidate(UUID id) {
+        if (id == null) return; CACHE.remove(id); clearPending(id);
+    }
+    public static synchronized void invalidateAll() { clearAll(); }
+    public static synchronized void clearPlayer(UUID id) { invalidate(id); }
+    public static synchronized void clearAll() {
+        CACHE.clear(); VERSIONS.clear(); AUTHORIZED.clear(); QUERIES.clear(); PENDING.clear(); session = UUID.randomUUID().toString();
+    }
+    public static synchronized List<UUID> expirePending() {
+        List<UUID> expired = PENDING.entrySet().stream().filter(e -> now() - e.getValue().atMs() > PENDING_TTL_MS)
+            .map(Map.Entry::getKey).toList();
+        expired.forEach(KcardOwnershipCache::clearPending);
+        List<UUID> expiredQueries = QUERIES.entrySet().stream()
+            .filter(e -> now() - e.getValue().atMs() > PENDING_TTL_MS).map(Map.Entry::getKey).toList();
+        expiredQueries.forEach(KcardOwnershipCache::clearPending);
+        return expired;
+    }
+    private static long currentGen(UUID id) { Query q = QUERIES.get(id); return q == null ? 0 : q.generation(); }
+    static long parseReqGen(String rid) {
+        if (rid == null) return -1;
+        try { return Long.parseLong(rid.substring(rid.lastIndexOf(':') + 1)); }
+        catch (RuntimeException e) { return -1; }
     }
 }

@@ -1,6 +1,7 @@
 package com.kghua.npcai.webbridge.handlers;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonElement;
 import com.kghua.npcai.service.ShopService;
 import com.kghua.npcai.webbridge.CommandDispatcher;
 import com.kghua.npcai.webbridge.HandlerUtil;
@@ -25,8 +26,21 @@ public class ShopHandler implements CommandDispatcher.Handler {
             case "shop.list" -> ShopService.list(server, gameId);
             case "shop.buy" -> ShopService.buy(server, gameId,
                 HandlerUtil.optString(args, "itemId", ""),
-                (int) HandlerUtil.optLong(args, "expectedPrice", 0));
+                readExpectedPrice(args.get("expectedPrice")));
             default -> throw new WebException("E_UNSUPPORTED", "未支持的命令: " + cmd);
         };
+    }
+
+    static Integer readExpectedPrice(JsonElement value) throws WebException {
+        if (value == null || value.isJsonNull()) return null;
+        if (value.isJsonPrimitive()) {
+            try {
+                int price = value.getAsBigDecimal().intValueExact();
+                if (price >= 0) return price;
+            } catch (ArithmeticException | NumberFormatException ignored) {
+                // Report an invalid quote rather than treating it as absent.
+            }
+        }
+        throw new WebException("E_VALIDATION", "expectedPrice 必须是非负整数");
     }
 }

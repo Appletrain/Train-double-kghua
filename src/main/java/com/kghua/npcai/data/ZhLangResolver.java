@@ -3,7 +3,7 @@ package com.kghua.npcai.data;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 
@@ -30,7 +30,7 @@ public final class ZhLangResolver {
         load("/assets/harpymodloader/lang/zh_cn.json");
         // 本 mod 自己的中文语言文件（图鉴服务端直读演员等角色条目）
         load("/assets/western_cowboy/lang/zh_cn.json");
-        NpcAiMod.LOGGER.info("[zh-lang] 服务端中文词典加载完成，共 {} 条", TRANSLATIONS.size());
+        NpcAiLog.LOGGER.info("[zh-lang] 服务端中文词典加载完成，共 {} 条", TRANSLATIONS.size());
     }
 
     private ZhLangResolver() {}
@@ -38,7 +38,7 @@ public final class ZhLangResolver {
     private static void load(String path) {
         try (InputStream in = ZhLangResolver.class.getResourceAsStream(path)) {
             if (in == null) {
-                NpcAiMod.LOGGER.warn("[zh-lang] 资源不存在：{}", path);
+                NpcAiLog.LOGGER.warn("[zh-lang] 资源不存在：{}", path);
                 return;
             }
             JsonObject obj = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
@@ -48,7 +48,7 @@ public final class ZhLangResolver {
                 }
             }
         } catch (Exception e) {
-            NpcAiMod.LOGGER.warn("[zh-lang] 加载 {} 失败", path, e);
+            NpcAiLog.LOGGER.warn("[zh-lang] 加载 {} 失败", path, e);
         }
     }
 

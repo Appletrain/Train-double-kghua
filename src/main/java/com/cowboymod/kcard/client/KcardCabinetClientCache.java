@@ -27,4 +27,8 @@ public final class KcardCabinetClientCache {
         KcardCabinetStateS2C s = latest;
         return (s != null && s.pos() == pos) ? s : null;
     }
+
+    public static void clear() {
+        latest = null;
+    }
 }

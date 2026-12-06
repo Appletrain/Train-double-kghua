@@ -3,7 +3,7 @@ package com.kghua.npcai.service;
 import com.habitrain.core.api.role.v2.RoleForceApi;
 import com.habitrain.core.api.role.v2.RoleKey;
 import com.habitrain.lottery.card.SelfSelectForces;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.data.NpcAdminStorage;
 import com.kghua.npcai.data.TestRoleEntry;
 import com.kghua.npcai.data.TestRoleStorage;
@@ -61,7 +61,7 @@ public final class TestRoleService {
         OnGamePlayerRolesConfirm.EVENT.register(TestRoleService::dedupe);
         OnGameEnd.EVENT.register((level, game) -> restoreExclusions(false));
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> restoreExclusions(false));
-        NpcAiMod.LOGGER.info("NPC AI: TestRoleService registered");
+        NpcAiLog.LOGGER.info("NPC AI: TestRoleService registered");
     }
 
     // ---------------- 对局钩子 ----------------
@@ -93,7 +93,7 @@ public final class TestRoleService {
             ResourceLocation roleId = ResourceLocation.tryParse(entry.roleId());
             SRERole role = roleId == null ? null : TMMRoles.getRole(roleId);
             if (role == null) {
-                NpcAiMod.LOGGER.warn("[TestRole] 角色不存在，跳过：{}", entry.roleId());
+                NpcAiLog.LOGGER.warn("[TestRole] 角色不存在，跳过：{}", entry.roleId());
                 continue;
             }
 
@@ -103,7 +103,7 @@ public final class TestRoleService {
 
             int roll = ThreadLocalRandom.current().nextInt(100) + 1; // 1..100
             boolean hit = roll <= entry.chance();
-            NpcAiMod.LOGGER.info("[TestRole] role={} chance={}% roll={} hit={}",
+            NpcAiLog.LOGGER.info("[TestRole] role={} chance={}% roll={} hit={}",
                     roleId, entry.chance(), roll, hit);
             if (!hit) continue;
 
@@ -112,22 +112,22 @@ public final class TestRoleService {
             // 测试板块绝不能再随机塞给第二个人——否则分配确认时会有两个该角色，
             // 去重反而把玩家本人改成平民（2026-10-21 用户实机问题）。
             if (isRoleClaimed(roleId)) {
-                NpcAiMod.LOGGER.info("[TestRole] {} 已被玩家用角色卡/指令锁定，跳过随机强制", roleId);
+                NpcAiLog.LOGGER.info("[TestRole] {} 已被玩家用角色卡/指令锁定，跳过随机强制", roleId);
                 continue;
             }
 
             ServerPlayer target = pickTarget(role, players, chosen);
             if (target == null) {
-                NpcAiMod.LOGGER.warn("[TestRole] {} 命中但找不到可强制目标（其余玩家都持不同阵营的角色卡）", roleId);
+                NpcAiLog.LOGGER.warn("[TestRole] {} 命中但找不到可强制目标（其余玩家都持不同阵营的角色卡）", roleId);
                 continue;
             }
             if (RoleForceApi.instance().queueExact(target, RoleKey.of(roleId))) {
                 chosen.add(target.getUUID());
                 FORCED_TARGETS.put(roleId, target.getUUID());
-                NpcAiMod.LOGGER.info("[TestRole] 强制 {} -> {} ({})",
+                NpcAiLog.LOGGER.info("[TestRole] 强制 {} -> {} ({})",
                         roleId, target.getName().getString(), target.getUUID());
             } else {
-                NpcAiMod.LOGGER.error("[TestRole] queueExact 失败：{} -> {}",
+                NpcAiLog.LOGGER.error("[TestRole] queueExact 失败：{} -> {}",
                         roleId, target.getName().getString());
             }
         }
@@ -199,7 +199,7 @@ public final class TestRoleService {
             for (Player p : holders) {
                 if (p == keeper) continue;
                 roleAssignments.put(p, TMMRoles.CIVILIAN);
-                NpcAiMod.LOGGER.warn("[TestRole] {} 出现重复，{} 改为平民",
+                NpcAiLog.LOGGER.warn("[TestRole] {} 出现重复，{} 改为平民",
                         roleId, p.getName().getString());
             }
         }
@@ -297,7 +297,7 @@ public final class TestRoleService {
                 endMs,
                 player.getName().getString(),
                 System.currentTimeMillis()));
-        NpcAiMod.LOGGER.info("[TestRole] 管理员 {} 添加：role={} chance={}% {}~{}min",
+        NpcAiLog.LOGGER.info("[TestRole] 管理员 {} 添加：role={} chance={}% {}~{}min",
                 player.getName().getString(), roleId, chance, startMinute, endMinute);
         return null;
     }
@@ -306,7 +306,7 @@ public final class TestRoleService {
     public static String removeFromAdmin(ServerPlayer player, String id) {
         if (id == null || id.isBlank()) return "条目无效";
         if (!TestRoleStorage.remove(id)) return "条目不存在或已被删除";
-        NpcAiMod.LOGGER.info("[TestRole] 管理员 {} 删除条目 {}", player.getName().getString(), id);
+        NpcAiLog.LOGGER.info("[TestRole] 管理员 {} 删除条目 {}", player.getName().getString(), id);
         return null;
     }
 

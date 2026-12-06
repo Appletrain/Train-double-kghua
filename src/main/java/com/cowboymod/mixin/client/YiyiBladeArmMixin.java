@@ -12,6 +12,7 @@ import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -33,8 +34,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(PlayerModel.class)
 public abstract class YiyiBladeArmMixin {
 
-    private static final float[] ROT = new float[3];
-    private static final double[] SCRATCH = new double[3];
+    @Unique private static final float[] cowboy$yiyiBladeRot = new float[3];
+    @Unique private static final double[] cowboy$yiyiBladeScratch = new double[3];
 
     @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
     private void cowboy$yiyiBladeArm(LivingEntity entity, float limbSwing, float limbSwingAmount,
@@ -55,26 +56,27 @@ public abstract class YiyiBladeArmMixin {
         if (clip == null) return;
 
         PlayerModel<?> self = (PlayerModel<?>) (Object) this;
-        apply(self.rightArm, self.rightSleeve, model, "Right_Arm", clip.time());
+        cowboy$yiyiBladeApply(self.rightArm, self.rightSleeve, model, "Right_Arm", clip.time());
         // 左手不绑（用户明确要求：一一刃的左手没有修改，保持正常手）
     }
 
-    private static void apply(ModelPart arm, ModelPart sleeve,
+    @Unique
+    private static void cowboy$yiyiBladeApply(ModelPart arm, ModelPart sleeve,
                               NpcModelData.Model model, String boneName, float t) {
         int id = YiyiKnifeRenderer.boneId(model, boneName);
         if (id < 0) return;
-        ROT[0] = 0F;
-        ROT[1] = 0F;
-        ROT[2] = 0F;
-        NpcModelData.sampleTrack(model.track(id, NpcModelData.CHAN_ROT), t, ROT, SCRATCH);
+        cowboy$yiyiBladeRot[0] = 0F;
+        cowboy$yiyiBladeRot[1] = 0F;
+        cowboy$yiyiBladeRot[2] = 0F;
+        NpcModelData.sampleTrack(model.track(id, NpcModelData.CHAN_ROT), t, cowboy$yiyiBladeRot, cowboy$yiyiBladeScratch);
         NpcModelData.Bone bone = model.bones()[id];
-        ROT[0] += bone.staticRotX();
-        ROT[1] += bone.staticRotY();
-        ROT[2] += bone.staticRotZ();
+        cowboy$yiyiBladeRot[0] += bone.staticRotX();
+        cowboy$yiyiBladeRot[1] += bone.staticRotY();
+        cowboy$yiyiBladeRot[2] += bone.staticRotZ();
 
-        float x = -(float) Math.toRadians(ROT[0]);
-        float y = -(float) Math.toRadians(ROT[1]);
-        float z = (float) Math.toRadians(ROT[2]);
+        float x = -(float) Math.toRadians(cowboy$yiyiBladeRot[0]);
+        float y = -(float) Math.toRadians(cowboy$yiyiBladeRot[1]);
+        float z = (float) Math.toRadians(cowboy$yiyiBladeRot[2]);
         arm.xRot = x;
         arm.yRot = y;
         arm.zRot = z;

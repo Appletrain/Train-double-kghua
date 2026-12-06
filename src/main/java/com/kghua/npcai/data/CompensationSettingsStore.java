@@ -5,10 +5,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.kghua.npcai.NpcAiMod;
-import net.fabricmc.loader.api.FabricLoader;
+import com.kghua.npcai.NpcAiLog;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -19,17 +17,28 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 被小脑补偿设置存储：补偿内容（四卡+抽奖+自动发放阈值）+ 离线待补发队列 + 每日已发记录。
- * 文件：&lt;游戏目录&gt;/npctalltome/compensation_settings.json（"settings" + "pending" + "deliveredDates" 三节）。
+ * 被小脑补偿设置存储（随世界存档隔离）。
  */
 public class CompensationSettingsStore {
-    private static final Path FILE = FabricLoader.getInstance()
-        .getGameDir().resolve("npctalltome").resolve("compensation_settings.json");
     private static CompensationSettings settings = new CompensationSettings();
     private static final List<CompensationPending> PENDING = new ArrayList<>();
-    /** 每日已发补偿记录（uuid → 发放日期 yyyy-MM-dd）：一天只触发一次，跨天重置（被脑榜每日清空联动） */
     private static final Map<UUID, String> DELIVERED_DATES = new HashMap<>();
     private static boolean loaded = false;
+
+    static {
+        NpcAiPaths.registerResetHook(CompensationSettingsStore::resetCache);
+    }
+
+    private static Path file() {
+        return NpcAiPaths.resolve("compensation_settings.json");
+    }
+
+    private static synchronized void resetCache() {
+        settings = new CompensationSettings();
+        PENDING.clear();
+        DELIVERED_DATES.clear();
+        loaded = false;
+    }
 
     public static CompensationSettings getSettings() {
         ensureLoaded();
@@ -75,27 +84,22 @@ public class CompensationSettingsStore {
     }
 
     private static void save() {
-        try {
-            Files.createDirectories(FILE.getParent());
-            JsonObject root = new JsonObject();
-            root.add("settings", settings.toJson());
-            JsonArray pending = new JsonArray();
-            for (CompensationPending p : PENDING) {
-                pending.add(p.toJson());
-            }
-            root.add("pending", pending);
-            JsonObject delivered = new JsonObject();
-            for (Map.Entry<UUID, String> e : DELIVERED_DATES.entrySet()) {
-                delivered.addProperty(e.getKey().toString(), e.getValue());
-            }
-            root.add("deliveredDates", delivered);
-            Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(root));
-        } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to save compensation settings", e);
+        JsonObject root = new JsonObject();
+        root.add("settings", settings.toJson());
+        JsonArray pending = new JsonArray();
+        for (CompensationPending p : PENDING) {
+            pending.add(p.toJson());
         }
+        root.add("pending", pending);
+        JsonObject delivered = new JsonObject();
+        for (Map.Entry<UUID, String> e : DELIVERED_DATES.entrySet()) {
+            delivered.addProperty(e.getKey().toString(), e.getValue());
+        }
+        root.add("deliveredDates", delivered);
+        AtomicFiles.writeStringAsync(file(), new GsonBuilder().setPrettyPrinting().create().toJson(root), "compensation_settings");
     }
 
-    private static void ensureLoaded() {
+    private static synchronized void ensureLoaded() {
         if (loaded) return;
         load();
         loaded = true;
@@ -103,8 +107,9 @@ public class CompensationSettingsStore {
 
     private static void load() {
         try {
-            if (Files.exists(FILE)) {
-                JsonObject root = JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
+            Path f = file();
+            if (Files.exists(f)) {
+                JsonObject root = JsonParser.parseString(Files.readString(f)).getAsJsonObject();
                 if (root.has("settings")) {
                     settings = CompensationSettings.fromJson(root.getAsJsonObject("settings"));
                 }
@@ -134,7 +139,7 @@ public class CompensationSettingsStore {
                 }
             }
         } catch (Exception e) {
-            NpcAiMod.LOGGER.error("Failed to load compensation settings", e);
+            NpcAiLog.LOGGER.error("Failed to load compensation settings", e);
         }
     }
 }

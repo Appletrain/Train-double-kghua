@@ -5,7 +5,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.habitrain.lottery.crate.CrateCatalog;
 import com.habitrain.lottery.crate.CrateService;
-import com.kghua.npcai.NpcAiMod;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import com.kghua.npcai.webbridge.WebException;
 import net.minecraft.resources.ResourceLocation;
@@ -27,7 +26,7 @@ import java.util.regex.Pattern;
  * 箱子与钥匙的真身在 habitrain 背包（{@code PlayerLotteryData.systemItems}，离线 JSON 落盘，
  * 在线/离线同一份 store），网站只做撮合/展示，箱/钥匙的增减一律走本服务：
  * - crate.snapshot：玩家持有的箱子/钥匙数量（在线离线都可读，**永不抛「未就绪」**）。
- * - crate.transfer：批量增减（幂等 settleId + 整批按玩家累计预检 + 逐项执行 + 失败反向回滚）。
+ * - crate.transfer：批量增减（稳定 settleId + 按实际物品累计预检 + 逐项持久意图 + 不确定结果待核对）。
  *
  * 与 {@link CrateFacade} 的分工：那边是「目录 + 开箱」，这边只做**库存搬运**，不碰开箱逻辑，
  * 也不读绿苹果——本服务是 {@link HabiAssets} 仅有的两个写方法（grant/consumeSystemItem）的唯一调用方，
@@ -53,14 +52,6 @@ public final class CrateTradeService {
     private static final String KIND_KEY = "key";
     /** 与 CrateCatalog 注册条目时的 id 规则一致（{@code [a-z0-9_.-]{1,48}}） */
     private static final Pattern CRATE_ID = Pattern.compile("^[a-z0-9_.-]{1,48}$");
-
-    /** 已处理 settleId 的 LRU（防网站重试/Node 重启重放导致重复搬运；≤5000 内存有界） */
-    private static final Map<String, Boolean> SEEN = new LinkedHashMap<>(5000, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
-            return size() > 5000;
-        }
-    };
 
     private CrateTradeService() {}
 
@@ -117,7 +108,7 @@ public final class CrateTradeService {
      * - delta 为带符号增量（卖家付箱 = 负数、买家得箱 = 正数），限 -1000..1000 且非 0；
      * - 整批按玩家累计预检（同一玩家多条 delta 先累加再比余量，否则会漏检），任一不足 → E_NO_ITEM，一条都不执行；
      * - 幂等 settleId（重复请求返回 duplicate:true，不重复执行）；
-     * - 执行中任一项失败 → 反向回滚已完成项并抛 E_MUTATE（网站侧不动库）。
+     * - 执行中任一项失败 → 保留阶段/参数并抛 E_RECONCILIATION；失败结果不能证明该项未落盘。
      */
     public static JsonObject transfer(MinecraftServer server, JsonObject args) throws WebException {
         String settleId;
@@ -140,19 +131,9 @@ public final class CrateTradeService {
         }
         HabiAssets.requireReady();
 
-        synchronized (SEEN) {
-            if (SEEN.containsKey(settleId)) {
-                JsonObject r = new JsonObject();
-                r.addProperty("applied", false);
-                r.addProperty("duplicate", true);
-                return r;
-            }
-        }
-
-        // 解析 + 整批预检（整批失败则一条都不执行）
+        // 解析参数并计算摘要（不修改库存）
         List<Entry> parsed = new ArrayList<>(items.size());
-        Map<String, Map<String, Integer>> counts = new HashMap<>();   // gameId → (kind:crateId → 预计余量)
-        Map<String, Map<String, Integer>> invCache = new HashMap<>(); // gameId → 库存原始键值（每位玩家只读一次）
+        StringBuilder digestRaw = new StringBuilder("crates");
         for (JsonElement el : items) {
             if (!el.isJsonObject()) throw new WebException("E_VALIDATION", BAD_ITEM_MSG);
             JsonObject it = el.getAsJsonObject();
@@ -167,11 +148,11 @@ public final class CrateTradeService {
                     ? it.get("kind").getAsString().toLowerCase(Locale.ROOT) : "";
                 crateId = it.has("crateId") && !it.get("crateId").isJsonNull()
                     ? it.get("crateId").getAsString() : "";
-                delta = it.get("delta").getAsInt();
+                delta = SettlementArguments.integer(it, "delta", 0);
             } catch (Exception e) {
                 throw new WebException("E_VALIDATION", BAD_ITEM_MSG);
             }
-            if (gameId.isBlank() || gameId.length() > 32
+            if (gameId.isBlank() || gameId.length() > 32 || gameId.contains("|") || gameId.contains(":")
                 || crateId.isBlank() || !CRATE_ID.matcher(crateId).matches()
                 || delta == 0 || delta > MAX_DELTA || delta < -MAX_DELTA
                 || (!KIND_CRATE.equals(kind) && !KIND_KEY.equals(kind))) {
@@ -181,83 +162,69 @@ public final class CrateTradeService {
             if (entry == null || entry.archived()) {
                 throw new WebException("E_UNKNOWN_CRATE", UNKNOWN_CRATE_MSG);
             }
-            if (delta < 0) {
-                Map<String, Integer> own = counts.computeIfAbsent(gameId, g -> new HashMap<>());
-                String itemKey = kind + ":" + crateId;
-                Integer remain = own.get(itemKey);
-                if (remain == null) {
-                    Map<String, Integer> inv = invCache.computeIfAbsent(gameId,
-                        g -> inventory(resolveUuid(server, g)));
-                    remain = heldCount(inv, entry, kind, crateId);
-                }
-                if (remain + delta < 0) {
-                    // 同批多项累计，防「分两项各扣 6 个但只有 10 个」漏检
-                    throw new WebException("E_NO_ITEM", KIND_KEY.equals(kind) ? NO_KEY_MSG : NO_CRATE_MSG);
-                }
-                own.put(itemKey, remain + delta);
-            }
             parsed.add(new Entry(gameId, kind, crateId, delta));
+            digestRaw.append('|').append(gameId).append(':').append(kind).append(':').append(crateId).append(':').append(delta);
         }
 
-        // 执行（失败反向回滚已完成项）
-        List<Entry> done = new ArrayList<>(parsed.size());
-        for (Entry e : parsed) {
-            String err = applyOne(server, e);
-            if (err != null) {
-                rollback(server, done);
-                throw new WebException("E_MUTATE", err);
+        final String ledgerOp = "crate.transfer";
+        SettlementLedger.Transaction tx = SettlementLedger.start(ledgerOp, settleId, digestRaw.toString());
+        if (tx.duplicate()) {
+            JsonObject r = new JsonObject();
+            r.addProperty("applied", false);
+            r.addProperty("duplicate", true);
+            return r;
+        }
+        return tx.execute(() -> {
+            Map<String, UUID> identities = new LinkedHashMap<>();
+            Map<UUID, Map<String, Integer>> counts = new HashMap<>();
+            Map<UUID, Map<String, Integer>> invCache = new HashMap<>();
+            List<Mutation> mutations = new ArrayList<>();
+            for (int i = 0; i < parsed.size(); i++) {
+                Entry e = parsed.get(i);
+                UUID uuid = identities.computeIfAbsent(e.gameId, name -> resolveUuid(server, name));
+                String itemId = KIND_KEY.equals(e.kind)
+                    ? CrateService.keyItemId(e.crateId) : CrateService.crateItemId(e.crateId);
+                if (itemId == null || itemId.isBlank()) throw new WebException("E_VALIDATION", BAD_ITEM_MSG);
+                ResourceLocation id = ResourceLocation.parse(itemId);
+                Map<String, Integer> own = counts.computeIfAbsent(uuid, ignored -> new HashMap<>());
+                Integer have = own.get(itemId); // Different crates can share a key: aggregate by actual item ID.
+                if (have == null) {
+                    Map<String, Integer> inv = invCache.get(uuid);
+                    if (inv == null) {
+                        inv = CrateService.inventory(uuid); // Never use the display helper that swallows IO errors.
+                        if (inv == null) throw new WebException("E_INTERNAL", "库存读取失败");
+                        invCache.put(uuid, inv);
+                    }
+                    // The pinned HabiSystemItemApi mutates exactly this full ID; legacy display
+                    // aliases are not spendable balances and must not pass mutation preflight.
+                    have = inv.getOrDefault(itemId, 0);
+                }
+                long after = (long) have + e.delta;
+                if (after < 0) throw new WebException("E_NO_ITEM", KIND_KEY.equals(e.kind) ? NO_KEY_MSG : NO_CRATE_MSG);
+                if (after > Integer.MAX_VALUE) throw new WebException("E_VALIDATION", "物品数量超限");
+                own.put(itemId, (int) after);
+                mutations.add(new Mutation(uuid, id, e.delta, (int) after));
+                tx.checkpoint("preflight:item[" + i + "];uuid=" + uuid + ";item=" + id + ";before=" + have);
             }
-            done.add(e);
-        }
-
-        synchronized (SEEN) {
-            SEEN.put(settleId, Boolean.TRUE);
-        }
-        JsonObject r = new JsonObject();
-        r.addProperty("applied", true);
-        r.addProperty("duplicate", false);
-        return r;
+            for (int i = 0; i < mutations.size(); i++) {
+                Mutation mutation = mutations.get(i);
+                int after = tx.mutate("item[" + i + "];uuid=" + mutation.uuid + ";item=" + mutation.id + ";delta=" + mutation.delta,
+                    () -> mutation.delta > 0
+                        ? HabiAssets.grantSystemItem(mutation.uuid, mutation.id, mutation.delta)
+                        : HabiAssets.consumeSystemItem(mutation.uuid, mutation.id, -mutation.delta));
+                if (after != mutation.expected) {
+                    throw new WebException("E_INTERNAL", "物品变更后数量不符，需核对实际应用量");
+                }
+            }
+            tx.commit("items=" + parsed.size());
+            JsonObject r = new JsonObject();
+            r.addProperty("applied", true);
+            r.addProperty("duplicate", false);
+            return r;
+        });
     }
 
-    /** 单项执行：返回 null 表示成功，否则返回失败文案（作者 API 的中文 message 直接可用） */
-    private static String applyOne(MinecraftServer server, Entry e) {
-        try {
-            CrateCatalog.Entry entry = findCrate(e.crateId);
-            if (entry == null) return UNKNOWN_CRATE_MSG;
-            // 物品 id 必须经上游构造（前缀特判），命名空间错 = 操作失败
-            String itemId = KIND_KEY.equals(e.kind)
-                ? CrateService.keyItemId(e.crateId) : CrateService.crateItemId(e.crateId);
-            if (itemId == null || itemId.isBlank()) return "物品变更失败";
-            ResourceLocation id = ResourceLocation.parse(itemId);
-            UUID uuid = resolveUuid(server, e.gameId);
-            int amount = Math.abs(e.delta);
-            if (e.delta > 0) {
-                HabiAssets.grantSystemItem(uuid, id, amount);
-            } else {
-                HabiAssets.consumeSystemItem(uuid, id, amount);
-            }
-            return null;
-        } catch (WebException we) {
-            return we.getMessage() == null || we.getMessage().isBlank() ? "物品变更失败" : we.getMessage();
-        } catch (Throwable t) {
-            NpcAiMod.LOGGER.warn("[箱子交易] 变更失败 {} {} {} {}", e.gameId, e.kind, e.crateId, e.delta, t);
-            return "物品变更失败：" + t.getClass().getSimpleName();
-        }
-    }
-
-    /** 反向回滚（尽力而为：逐项取反已完成的变更；回滚本身失败只记日志，网站侧仍按失败处理） */
-    private static void rollback(MinecraftServer server, List<Entry> done) {
-        for (int i = done.size() - 1; i >= 0; i--) {
-            Entry e = done.get(i);
-            String err = applyOne(server, new Entry(e.gameId, e.kind, e.crateId, -e.delta));
-            if (err != null) {
-                NpcAiMod.LOGGER.error("[箱子交易] 回滚失败 {} {} {} {}：{}", e.gameId, e.kind, e.crateId, e.delta, err);
-            }
-        }
-        if (!done.isEmpty()) {
-            NpcAiMod.LOGGER.warn("[箱子交易] 已回滚 {} 项", done.size());
-        }
-    }
+    private record Mutation(UUID uuid, ResourceLocation id, int delta, int expected) {}
 
     // ---------- 工具 ----------
 

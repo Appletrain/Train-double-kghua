@@ -23,9 +23,7 @@ public class GameHandler implements CommandDispatcher.Handler {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             JsonObject p = new JsonObject();
             p.addProperty("gameId", player.getGameProfile().getName());
-            // 对局中死亡回休息区的玩家（habitrain 休息区）优先判 dead
-            p.addProperty("playerState", TrainStateService.isPlayerResting(player)
-                    ? "dead" : TrainStateService.computePlayerState(player));
+            p.addProperty("playerState", TrainStateService.computePlayerState(player));
             players.add(p);
         }
 

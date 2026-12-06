@@ -2,6 +2,7 @@ package com.cowboymod.knife.client;
 
 import com.cowboymod.knife.net.YiyiBladeActionSyncS2C;
 import com.cowboymod.knife.net.YiyiBladeActionToggleC2S;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -36,6 +37,7 @@ public final class YiyiBladeActionClient {
                     STATES.clear();
                     STATES.putAll(payload.states());
                 }));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> STATES.clear());
     }
 
     /** 这个玩家的一一刃第三人称动作是否外放。 */

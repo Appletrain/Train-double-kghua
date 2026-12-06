@@ -11,34 +11,12 @@
 
 **残月哈比快车（苹果小车）服务器的整合附属模组**，当前版本 **3.4.101**。
 
-一句话：**本模组 = 3 个自研阵营角色 + 10 个自研修饰符 + 游戏内 AI 客服 / 服主运营后台 + 与配套网站的实时数据通道 + 一整套自研皮肤与 K 卡表现层。**
+一句话：**本模组 = 5 个自研阵营角色 + 10 个自研修饰符 + 游戏内 AI 客服 / 服主运营后台 + 与配套网站的实时数据通道 + 一整套自研皮肤与 K 卡表现层。**
 
 配套网站：**[https://www.kgpaly.cloud/train/](https://www.kgpaly.cloud/train/)**（列车小网站，HABITRAIN v3 视觉）
 
 > 抽奖 / 开箱系统属于第三方作者模组 **`habitrain_lottery`（哈比列车抽奖补齐）**，不是本模组的作品。
-> 本模组只通过该作者提供的官方玩家 API 与网站桥接命令做集成（见下文「🧩 其他游戏内容」与「网站互通」）。
-
----
-
-## 配套网站（当前功能）
-
-网站与游戏服通过 WebSocket 长连接实时互通，页面为 2026-12 重制的 **HABITRAIN v3「Kinetic Flat 3D」** 设计（暗夜站台 / 白日蓝图双主题、2.5D 开场、五轨音效、级联动效）。
-
-| 板块 | 当前功能 |
-| --- | --- |
-| 首页 | 战绩概览、已解锁皮肤、服务器宣传视频 / 地图展示、六步入服教程、玩家自建声明 |
-| 角色图鉴 | 全部角色 / 修饰符 / 道具，分类筛选、搜索、简介 / 详细介绍 / 商店 / 初始物品 / 故事 / 设定 / 关联内容 |
-| 个人数据 | 战绩总览、各角色历史明细（角色名中文化）、资产、个人仓库（全部 / 外观 / 角色卡 / 箱子 / 道具分类，物品带图标与中文名）、改游戏 ID、改密码、对局记录时间线 |
-| 箱子 | 只读奖池预览（箱子内容、奖励模式、附加奖励）；不显示剩余配额，开箱请在游戏内进行 |
-| 交易中心 | 皮肤买卖（含改价）、按天租借（搜索 / 分类 / 撤销预约下架）、**官方回收（5 K币/份，品质多选 + 一键全选 + 一键出售）**、仓库回收记录与 **500 K币/份赎回**、角色卡以物易物（满减券）、开箱交易（箱子 / 钥匙中文名）、每周商城、我的仓库 |
-| K 卡 | 四个卡池抽包、3D 环绕展示（真实卡图，悬停暂停）、卡库、交易中心、官方收购、概率与价目表、全屏 3D 卡面查看器 |
-| 视频 · 直播 | B 站直播间绑定 / 开播检测、主播列表与详情、粉丝团、好感度、送礼与礼物流水、主播专属皮肤购买、社区视频投稿（封面图 + 20 K币奖励）、对局中禁看直播 |
-| 休息区 | 斗地主（大厅 + 独立牌桌页、v3 扑克牌、邀请 / 挂起 / 恢复 / 强关事件）、每日 K币 额度、在线玩家浮窗 |
-| 公告 | 富文本公告、未读红点（打开公告页即已读）、K币 / 限定 K 卡领取 |
-| 投稿 | 当期浏览 / 投稿 / 我的投稿 / 往期回顾（往期点赞）、期数倒计时、每日点赞限制 |
-| 问卷 / 反馈 | 问卷填写（已填自动隐藏、奖励进游戏邮箱）、匿名反馈 |
-| 服务器 | 服务器状态、近两小时游戏 / 网页公屏聊天（对局中防窥屏屏蔽） |
-| 管理端 | 玩家诊断、密码重置、网站流水、服务器信息 / 配置、小脑榜（榜单 / 明细 / 设置 / 导出）、补偿、公告（富文本）、问卷发布 / 导出、投稿归档 / 导出、反馈列表 / 导出、商城设置、交易审计 / 清空 / 皮肤份数修复、视频审核 |
+> 本模组通过 `habitrain_lottery` 的官方玩家 API 与 `habitrain_lottery_skins` 皮肤提供者入口集成，通过 `habitrain_core` 的 `habitrain:role_extensions` 与 `MatchRestStateApi` 集成。
 
 ---
 
@@ -49,222 +27,140 @@
 ### 西部牛仔（`western_cowboy:cowboy`）
 
 - **阵营**：平民
-- **决斗**：打开背包花费 **250 金币**，选择 18 格内一名玩家发起决斗（不可拉正在疯魔的玩家；安全时间 / 冷却 / 目标不在地面各有独立提示）；
-- **流程**：对方临时成为「对决者」，双方各持牛仔左轮背对背站立，**3 秒倒计时**后在 **35 秒**内先击中对方者获胜；
-- **结算**：双方状态还原；胜者获得可叠加护盾，败者 1 秒后被巫毒魔法杀死；
-- **特殊事件**：愚者会议 / 亡命徒时刻会强制拉出决斗，**冷却与金币全额返还**；事件期间无法发起决斗。
+- **决斗**：打开背包花费 **200 金币**，选择 **18 格**内一名玩家发起决斗（不可拉正在疯魔的玩家；安全时间 / 冷却 / 疯魔 / 里世界各有独立提示）；
+- **流程**：**双方保留原有职业**（不强制更换为对决者），传送至决斗场地背对背站立，**3 秒倒计时**后在 **35 秒**内先击中对方者获胜；
+- **状态同步**：决斗倒计时、对战计时、冷却与护盾层数由服务端通过 `western_cowboy:duel_sync` 同步给客户端专用状态缓存；
+- **结算与恢复**：双方恢复原维度、位置与背包，修饰符及胜败死亡仅在原有效对局内恢复/执行；胜者获得可叠加护盾，败者 1 秒后被巫毒魔法杀死。世界级日志（`duel_recovery.json`）配合玩家持久收据处理断线 / 停服 / 崩溃；旧无收据日志、新库存或重启模糊窗口保留待核对，不保证跨文件故障均能自动回滚；
+- **特殊事件**：愚者会议 / 难民事件等会强制拉出决斗并还原状态；事件期间无法发起决斗。
 
-### 对决者（`killer_duelist` / `neutral_duelist`）
+### 演员（`western_cowboy:actor`）
 
-被牛仔拉入决斗时**临时获得**的身份，决胜后还原，不进入常规随机池。
+- **阵营**：独赢中立（`CustomWinnerRole`）
+- **机制**：开局绑定一名观众；场上存活仅剩演员与观众时进入「谢幕时刻」，演员不受黑灯影响，持有专属道具武器（不可捡拾地面左轮）；
+- **胜负与变身**：观众在谢幕前死亡时，演员继承观众的身份/物品/修饰符并继续对局；非影帝观众在谢幕时刻击杀演员时，演员获胜。
+
+### 影帝（`western_cowboy:yidi`）
+
+- **阵营**：独赢中立（`CustomWinnerRole`，紫色 `0xFF9C27B0`）
+- **出场与机制**：演员的对立反制角色，有演员的对局以 **4%** 概率生成并绑定为演员的观众（不进常规随机池）；免疫常规环境/摔落/黑暗/中毒与他杀，仅在与演员的谢幕互动中分胜负；
+- **获胜条件**：谢幕时刻被演员亲手击杀则影帝存活获胜；若影帝在谢幕前死亡，演员转为失忆患者；若影帝在谢幕时刻意外死亡或演员死亡，则演员获胜。
 
 ### 连环杀手（`huarolemods:vengeance_agent`）
 
 - **阵营**：杀手
 - **出场**：12 人起，每局 1 人，60% 概率；
-- **暗杀委托**：商店购买委托（$30）标记两名随机好人为目标，目标在视角中紫色高亮，击杀委托目标获得**双倍报酬**；
-- **晶状体**：$125 启用后可透视一名委托目标的背包（蹲下 + 技能键切换目标，站立 + 技能键打开，冷却 60 秒）；
+- **暗杀委托**：商店购买委托（$30）标记两名随机好人为目标，击杀委托目标获得**双倍报酬**；
+- **晶状体**：$125 启用后可透视目标背包（蹲下 + 技能键切换目标，站立 + 技能键打开，冷却 60 秒）；
 - **专属武器**：连环之刃，冷却随在场人数增加而缩短（最低 10 秒）。
 
 ### 监守者（`western_cowboy:warden`）
 
-- **阵营**：杀手
-- **出场**：**24 人及以上**对局刷新（jar 独占刷新规则，不依赖服务器 spawninfo 配置）；局内看不见普通玩家（队友发光可见）；
-- **听距**：大范围 20 格（语音从 10→20 格衰减，20 格外听不见，20 格内发声显示声波圈）；小范围 10 格（范围内发声玩家轮廓发光）；
-- **主动技能**：
-  - **深暗回响**（5 金币 / 5s 冷却）：以自身为中心向外每 0.1 秒推进 4 格搜索全场，直接可见者显形 3s，被遮挡但前后 0.5s 内发声者也会显形；
-  - **音波尖啸**（120s 冷却）：击飞前方扇形内玩家，附加 5s 缓慢 II、20s 破法（技能 + 背包封印）并显形 20s；
-  - **尖啸共鸣**（90s 冷却）：从幽匿尖啸体位置现身；愤怒值 <300 为个人传送，≥300 全场硬控 5s + 运镜 + 非队友黑暗脉动；传送前位置留下新的尖啸体；
-- **愤怒值**：听距内声音来源持续提供愤怒；愤怒 ≥600 全场播放愤怒音乐、获得额外加速与无敌；商店有专属手臂 / 耳朵 / 深暗之域 / 深暗怒火 / 尖啸体 / 幽匿声爆等；
-- **幽匿声爆**：右键蓄力，射程 3~15 格（前 5 格 ±11.3° 圆锥，之后 1 格半径柱形），可被护盾抵挡。
+- **阵营**：杀手（通过 `habitrain:role_extensions` 注册）
+- **出场**：**24 人及以上**对局刷新（jar 独占刷新规则）；局内看不见普通玩家（队友发光可见）；
+- **听距与技能**：20 格听距 / 10 格轮廓显形；含深暗回响、音波尖啸、尖啸共鸣、愤怒值与幽匿声爆。
 
 ---
 
 ## ✨ 自研修饰符（10 个）
 
-每局进入上游 `SREModifier` 随机池，默认出现概率 2000~3000（万分比），同局上限 1 人。全部可按「当前是否持有」实时生效。
+每局进入上游 `SREModifier` 随机池，默认出现概率 2000~3000（万分比），同局上限 1 人。
 
 | 修饰符 | 效果 |
 | --- | --- |
-| **替罪** | 每当有玩家被他人杀死，有 **1%** 概率代替其死亡（替罪者以原死因、原凶手死亡；不替自己 / 凶手，不连锁） |
-| **储能** | 金币被「储存」：HUD 不显示余额，小偷无法偷取、强盗击杀无法分钱、存折无法存入；消费与取出照常 |
+| **替罪** | 每当有玩家被他人非强制杀死，存活持有者有 **1%** 概率触发替罪：先以同死因、同凶手对替罪者执行死亡管线，**仅在替罪者确认死亡后**才取消原目标死亡（若替罪者被护盾/无敌等机制保下，原目标仍正常死亡） |
+| **储能** | 金币被「储存」：HUD 不显示余额，小偷/强盗/存折无法直接取用；消费与取出照常 |
 | **招灾** | 持有者死亡时改变天气：晴 → 雨 → 雷；已是雷则不变 |
-| **强运** | 每次获得金币额外获得 **15%**（覆盖击杀奖励、偷窃、红包等所有正向收入；存折取出不计） |
-| **忘忧** | 不再受低理智带来的画面变暗 / 色差 / 血丝遮罩影响；其他玩家与物品的错乱照旧 |
-| **因果** | 你杀死过的玩家，会在你死亡后以**与你相同的死因**被重新标注（改写尸体死因） |
-| **巨化** | 随机一个身体部位视觉放大：头部整体 1.5 倍；手臂 / 腿只加粗 1.5 倍（长度不变） |
-| **灵闻** | 任何玩家成功释放技能时，在物品栏上方收到「感觉到了能量」提示 |
-| **缄默** | 说话与听力距离最远 **8 格**；对讲机完全不受影响；大嗓门叠加时说话回到正常距离 |
-| **爆闪** | 死亡时在原地爆闪（复用闪光弹逻辑，影响附近玩家） |
+| **强运** | 每次获得金币额外获得 **15%** |
+| **忘忧** | 免疫低理智画面遮罩效果 |
+| **因果** | 你杀死过的玩家会在你死亡后被重新标注死因 |
+| **巨化** | 随机一个身体部位视觉放大 1.5 倍（头部整体，四肢仅加粗） |
+| **灵闻** | 任何玩家成功释放技能时收到能量提示 |
+| **缄默** | 说话与听力距离最远 **8 格**（对讲机不受影响；大嗓门叠加还原） |
+| **爆闪** | 死亡时在原地触发闪光弹效果 |
 
 调试命令：`/cowboy modifier add|remove|list <玩家> <id>`。
 
 ---
 
-## 🃏 K 卡
+## 🃏 K 卡 & 🎨 自研皮肤
 
-自研的实体化收藏卡系统（网站同名板块与其对应）：
-
-- **卡池**：四代卡池（红苹果 / 青苹果 / 一代 / 二代），包含角色、等级（普通 / 稀有 / 传说）、烫色（银 / 金 / 珠光 / 专属）、卡背（白 / 黑 / 鎏金 / 棱彩）、特效（星芒 / 光点）多维变体；
-- **游戏内**：K 卡物品可召唤 / 佩戴投影、展示柜方块、浏览与展示界面、配饰随隐身同步；
-- **网站**：抽包（幂等 requestId）、卡库 / 交易中心 / 官方收购、推荐价与概率表、3D 环绕展示与全屏卡面查看器；
-- **官方收购 / 赎回**：网站侧按卡池价目表收购换 K币；皮肤回收另见交易板块。
-
-## 🎨 自研皮肤 / 外观
-
-游戏内自定义皮肤（内容包 + 本模组动画层，网站可购买 / 可交易 / 可回收）：
-
-| 皮肤 | 类型 | 说明 |
-| --- | --- | --- |
-| **玥饼手雷**（`grenade/yuebing`） | 手雷 | RED 品质；作者 bbmodel 烘焙，六段动画：拿出 / 待机 / 蓄力 / 扔出 / 飞行 / 爆炸；第一人称与第三人称各自完整状态机 |
-| **一一刃**（`knife/yiyi_blade`） | 小刀 | 五段动画：拿出 2.0s / 手持 2.08333s / 举刀 0.25s / 举刀持续 1.04167s / 落刀 4.79167s |
-| **一一圣刃**（`bat/yiyi_holy_blade`） | 球棒 | 三段动画：拿出 0.5s / 待机 1.20833s / 挥动 1.0s |
-| **K左轮G**（`revolver/kg_revolver`） | 左轮 | RED 品质；四段动画 + 8 个音效 + 枪口烟 / 火光；第一 / 第三人称手臂联动；`/cowboy gunsound` 音效开关 |
-| **K护手剑**（`bat/kg_sword`） | 球棒 | 暗紫 / 暗红护手细剑外观，四段挥击动画 |
-
-> 第三人称自定义动画按用户口径**只给本人看**：其他玩家客户端显示上游静态模型 + 原版手臂；飞行 / 爆炸是世界事件，仍全服播放。
-
-## 🧩 其他游戏内容
-
-- **K 卡展示柜**、K 卡佩戴 / 投影 / 浏览界面；
-- **监管者商店**与专属物品（手臂 / 耳朵 / 深暗之域 / 深暗怒火 / 尖啸体 / 幽匿声爆）；
-- **牛仔左轮 / 匕首**平衡与冷却接入 SRE 物品冷却表；
-- **语音插件**：监守者语音听距扩展；缄默修饰符的服务端语音包过滤（对讲机 / 组语音放行）。
+- **K 卡**：四代卡池实体化收藏卡与展示柜；每次新召唤/佩戴以独立 opaque `rid`、非负整数 `version` 和完整持有快照授权，数字 `reqId` 仅为兼容展示辅助。断线、切世界与皮肤交易/赠送/回收/发放/购买时失效持有缓存；客户端断线同步清空佩戴与展示柜缓存。已有实体纪念卡的赠送玩法保留。
+- **自研皮肤（`CowboySkinsRegistrar` → `habitrain_lottery_skins` v3）**：
+  - `grenade/yuebing`（玥饼手雷）、`knife/yiyi_blade`（一一刃）、`bat/yiyi_holy_blade`（一一圣刃）、`revolver/kg_revolver`（K 左轮 G）、`bat/kg_sword`（K 护手剑）。
+  - 网络载荷与开箱池钩子保留在 `CowboyMod`，皮肤定义/音效/特效通过 `SkinRegistrar` 统一声明，支持 `/hlt skins reregister`。
 
 ---
 
-## 🤖 NPC AI 客服系统
-
-- **实体**：`western_cowboy:customer_service_npc`，同世界最多 2 个；
-- **创建 / 管理**：`/tallai`、`/playnpc` 系列（坐标 / 皮肤 / 显示名，OP 2）；
-- **对话**：右键 NPC 打开对话框，接自建 RAG 服务或 Coze 智能体，可答疑、查数据、按白名单执行补偿 / 传送 / 查战绩等动作，并提示未读邮件、可点赞投稿、待填问卷等待办；
-- **游戏内管理面板**：NPC 管理、邮箱（附件阵营卡 / 自选卡 / 抽数 / K币）、投稿审核、问卷、反馈、补偿、称号、传送点、小脑榜设置、玩家管理；
-- **管理端网站**同步提供对应运维能力（见上方网站表格）。
-
-> 抽奖 / 开箱本身由第三方模组 `habitrain_lottery` 提供；本模组只做**官方玩家 API** 集成与网站桥接，不复制、不改写其玩法。
-
----
-
-## 🌐 网站互通（WebBridge）
-
-服务器与网站建立 WebSocket 长连接；网站命令全部经 token 鉴权、管理动作在模组侧二次校验管理员身份。
-
-### 主要命令分组（当前实际注册）
-
-| 分组 | 命令 |
-| --- | --- |
-| 聊天 | `chat.webIn`、`chat.notify` |
-| 服务器 | `server.info`、`config.get/set`、`game.state` |
-| 玩家 | `admin.check`、`admin.playerList`、`player.resolve`、`player.diag`、`stats.get/mine`、`skins.mine` |
-| 对局 | `game.matchAck`、`economy.add/balance`、`predict.panel`、`predict.betAck` |
-| 小脑 / 补偿 | `cerebellum.board/details/export/get/set`、`compensation.get/set/send` |
-| 邮箱 | `mail.inbox/unreadCount/claim/claimAll/publish/bindQuestionnaire` |
-| 开箱（第三方系统） | `lottery.state`、`crate.list/open`、`crate.snapshot/transfer`、`daily.tasks/claim`、`shop.list/buy`、`warehouse.list`、`skins.catalog` |
-| 交易 | `trade.create/buy/myskins/orders/reset/repair`、`skin.gift`、`skin.grant`、`skin.purchase`、**`skin.burn`（官方回收销毁 N 份皮肤）** |
-| 角色卡 | `cards.snapshot/transfer` |
-| 投稿 | `contrib.list/mine/submit/like/approve/pending/export/history`、**`contrib.archive`（往期回顾前三名）** |
-| 问卷 / 反馈 | `questionnaire.list/get/submit/create/delete/export`、`feedback.submit/list/export` |
-| 图鉴 | `catalog.all` |
-
-### 内容生态（网站）
-
-- **公告**：富文本 blocks（加粗 / 斜体 / 颜色 / 字号 / 列表 / 分隔线），K币 / 限定 K 卡奖励，未读红点；
-- **投稿**：角色 / 修饰符投稿，当期点赞与排名、往期回顾（独立点赞）、管理端归档 / 导出；
-- **问卷 / 反馈**：问卷可绑定邮件奖励，反馈支持匿名与导出；
-- **直播**：B 站绑定 / 开播检测、粉丝团、好感度、礼物、主播专属皮肤；
-- **交易**：皮肤买卖 / 租借 / 官方回收与赎回、角色卡互换、开箱交易、每周商城；
-- **K 卡**：抽包、卡库、交易、官方收购；
-- **休息区**：斗地主（大厅 + 独立牌桌页）；
-- **管理端**：14 项运维工具（玩家诊断、密码重置、流水、配置、小脑、补偿、公告、问卷、投稿、反馈、商城、交易审计 / 清空 / 修复、视频审核）。
-
----
-
-## ⌨️ 指令
-
-| 指令 | 权限 | 说明 |
-| --- | --- | --- |
-| `/tallai <坐标> <皮肤> <名称>` | OP 2 | 创建 AI 客服 NPC |
-| `/playnpc list` / `remove <名称>` | 所有人 / OP 2 | 列出 / 删除 NPC |
-| `/playnpc tp <名称> <坐标> <分类>` | OP 2 | 添加传送点 |
-| `/tpnpc <NPC>` / `/tpnpc <NPC> <玩家>` | OP 2 | 传送自己到 NPC / 把 NPC 传送到玩家 |
-| `/playnpc ditu <creative\|adventure>` | 地图组 | 切换地图布景模式 |
-| `/playnpc exportcontribution <ID>` | OP 2 | 导出投稿 Markdown |
-| `/tallai requirefeedback <玩家>` / `clearfeedback` | OP 2 | 标记 / 清除反馈待办 |
-| `/cowboy forcerole <玩家> <角色>` | 配置权限 | 强制指定角色（重名角色需完整 ID） |
-| `/cowboy modifier add\|remove\|list <玩家> <id>` | OP 2 | 修饰符调试 |
-| `/cowboy skin give <玩家> <type> <skin>` | OP 2 | 发放测试皮肤（如 `knife yiyi_blade`） |
-| `/cowboy warden anger set\|add <玩家> <值>` | OP 2 | 设置监守者愤怒值 |
-| `/cowboy cratepool` | OP 2 | 查看 / 立即同步开箱池跟随规则 |
-| `/cowboy gunsound` | 玩家 | 左右轮皮肤音效开关（不占用按键） |
-
----
-
-## 📦 依赖与运行要求
-
-| 依赖 | 版本 |
-| --- | --- |
-| Minecraft | 1.21.1 |
-| Fabric Loader | ≥ 0.16.0 |
-| Java | ≥ 21 |
-| **starrailexpress**（残月列车） | **4.3.0** |
-| **habitrain_lottery**（第三方抽奖系统） | **1.1.63**（服务器 pack 版） |
-| **habitrain_core** | **2.0.25** |
-| **wathe** | 1.3.2 |
-| fabric-api / cardinal-components | 对应 1.21.1 / 6.x |
-| Simple Voice Chat（可选） | API 2.6.18 编译；运行时装 SVC 才启用语音功能 |
-
-> 服务端与客户端都要装（`environment: *`）。上游 jar 一律以服务器实际 pack 为准。
-
-## ⚙️ 配置
+## ⚙️ 配置与安全边界
 
 | 文件 | 说明 |
 | --- | --- |
-| `config/npcai-server.json` | AI 服务地址、`lottery_reward_command`、`web_bridge.{enabled,url,token,server_id,...}` |
-| 客户端 AI 配置 | `ai_api_url` / `coze_api_url` / `coze_token` / `provider` |
-| 开箱池跟随规则 | `western_cowboy-cratepool-*.json`（如玥饼 / 一一刃跟随事件视界所在箱子） |
+| `config/npcai-server.json` | 服务端配置（模板 `_template_version: 2`，自动迁移补缺不覆盖旧值）；含 `default_ai_api_url`、`lottery_reward_command`、`web_bridge.{enabled,url,allow_insecure_ws,token,server_id,server_name,server_description,server_address}` |
+| `config/npcai-client.json` | 客户端 AI 配置（`ai_api_url` / `coze_api_url` / `coze_token` / `provider`） |
+| `config/western_cowboy.json` | 决斗成本（`duelCostGold: 200`）、决斗场中心与结构模板配置 |
+| `config/western_cowboy-cratepool-*.json` | 开箱池跟随规则 |
 
-## 💾 存档与数据位置
+### 关键安全与可靠性口径
 
-| 数据 | 位置 |
-| --- | --- |
-| NPC / 传送点 / 问卷 / 投稿 / 反馈 / 补偿 / 称号 / 小脑榜 | 世界存档内本模组 JSON |
-| 抽奖 / 皮肤解锁 / 帽子 / 阵营卡 / 自选卡 | **第三方 `habitrain_lottery`**：`{world}/habitrain_lottery/players/<uuid>.json`（本模组只经官方 API 读写） |
-| 网站侧 K币 / 交易 / 公告已读 / 回收记录 | 网站数据库 |
+1. **WebBridge 传输策略（安全优先；网站需同步升级）**：`web_bridge.enabled` 仅在显式为布尔 `true` 时启用（缺失或非布尔值一律默认关闭）。默认允许 `wss://` 以及回环地址（`127.0.0.1` / `localhost` / `[::1]`）的 `ws://`；非回环明文 `ws://` 默认拒绝连接，除非在 `web_bridge.allow_insecure_ws` 显式设为 `true`（默认 `false`）。`config.set` 写入前校验字符串字段类型及 `url`/`allow_insecure_ws` 端点合法性。`WebSocketClient` 串行化发送队列并检查异步 Future，且强制要求 `hello_ok` 后才分发 `req`。回调绑定原服务器、客户端、会话及连接代次，在排队和执行时都复查。
+2. **服务端 C2S 鉴权**：管理面板与问卷/反馈/邮件/补偿/小脑/玩家管理 C2S 均校验 `isNpcAdminOrOp`；`op/deop` 严格要求 3 级 OP；角色调整直接调用 `RoleUtils.changeRole` Java API，不再通过 `withPermission(4)` 拼接命令。
+3. **休息区与对局传送限制**：统一经公开 API `MatchRestStateApi` + 多世界参赛检查判定，API 不可用时对非管理员 fail-closed 拦截。
+4. **持久化结算账本**：资产变更先将参数 SHA-256 摘要与 `IN_PROGRESS` 落盘至 `settlement_ledger.json`；不确定中断或提交失败保留 `NEEDS_RECONCILIATION` 并阻止自动重放。损坏账本失败封闭，不按空表覆盖；已提交去重凭据不按数量淘汰。前置资产与本模组日志不是跨文件原子事务，不保证中途故障可自动补偿；待核对必须由运维对账，禁止换settleId绕过。
+5. **可靠事件、战绩/退款队列与K卡授权**：`mail.reward` 与 `game.end` 仅在精确业务 ACK 持久化后移出待确认队列，传输 Future 完成不代表落账；缺 ACK 能力的网站不会收到这两种事件，旧记录保留等待升级。`MatchRecorder` 已按世界隔离，`MatchUploadQueue`（`match_pending.json`，使用既有 `game.matchAck`）与 `CabinetBreakReporter`（`cabinet_broken.json`，使用 `kcard.cabinet.brokenAck`）同样先落盘再发送、支持周期退避重发、损坏/悬空链接失败封闭且移除容量丢旧阈值。`compensation.set` 严格校验非负整数与单封附件上限，投稿邮件优先使用投稿记录持久化的作者 UUID。每次新召唤/佩戴K卡都查询网站，必须原样返回 opaque `rid`、非负账本 `version` 和完整 `items`；30秒过期，旧格式仅展示、不授权。已有实体纪念卡仍可赠送。
 
-## 构建
+6. **邮件与问卷奖励**：发布/补偿网站入口必须稳定`operationId`；世界投递意图先保存，固定Lottery `sendOnce`按操作与收件UUID去重。问卷答案保存后奖励可独立恢复；邮箱结果不确定且已过期、旧无凭据记录保留核对。邮箱确认与K币入队不是网站已落账，不保证两个文件间原子exactly-once。
 
-```bash
-# JDK 21
-./gradlew.bat clean build     # Windows（git-bash）
-./gradlew clean build         # Linux / macOS
-```
-
-产物：`build/libs/Train double-kghua-3.4.101.jar`（依赖 jar 放 `libs/`，不进 git）。
-替换服务器 `mods/` 中的 jar 前请先完全退出游戏。
+7. **维护契约与发布限制**：[安全与持久化可执行契约](docs/safety-contracts.md)记录生产入口、错误矩阵、状态/数据格式和回归断言；[资源与发布核对清单](docs/asset-release-checklist.md)记录生成关系与许可缺口。本轮没有部署，完整构建、实际网站升级联调和专服/客户端验收缺一不可。
 
 ---
 
-## 🕘 近期更新
+## 💾 存档与数据位置
 
-| 版本 | 内容 |
+所有服务端运行期持久化数据均位于**世界存档目录**：`<world>/npctalltome/`（首次启动某世界时会自动从旧版 `<gameDir>/npctalltome/` 幂等复制迁移并写入 `.migrated_to_world` 标记）：
+
+| 数据 | 世界存档路径（`<world>/npctalltome/`） |
 | --- | --- |
-| **3.4.101** | 修复愚者会议 / 难民取消决斗时引用客户端 `Minecraft` 类导致专用服崩溃（改为服务端 `player.getServer()`） |
-| **3.4.100** | 补注册 `contrib.archive`（网站往期回顾此前一直 E_UNSUPPORTED） |
-| **3.4.99** | 新增 `skin.burn` 网站命令：官方回收销毁玩家 N 份皮肤（幂等 settleId，新增 `skin.burn` 能力位） |
-| **3.4.98** | 巨化口径定稿：头部整体 1.5 倍、四肢只加粗 1.5 倍（长度不变） |
-| **3.4.95** | 新增 10 个修饰符（替罪 / 储能 / 招灾 / 强运 / 忘忧 / 因果 / 巨化 / 灵闻 / 缄默 / 爆闪） |
-| **3.4.94** | 玥饼手雷第三人称动画改为仅本人可见 |
-| **3.4.91** | 玥饼手雷 v2 按作者新 bbmodel 全量重制（六段动画 + 第一 / 第三人称完整状态机） |
-| **3.4.80 – 3.4.90** | K左轮G 枪皮、K护手剑、一一刃 / 一一圣刃主播皮肤、K 卡系统、监守者商店与声爆 |
-| **3.4.66** | 监守者刷新改由 jar 独占（24 人下限、无上限、权重 1.0） |
+| 管理员 / 地图组 / 玩家索引 / 称号 / 传送点 / 测试角色 | `npc_admin.json`、`player_map_groups.json`、`players_index.json`、`player_titles.json`、`teleport_points.json`、`test_roles.json` |
+| NPC / 反馈 / 问卷 / 投稿 / 邮件与绑定 / 补偿 / 小脑榜 | `npc_data/*.nbt`、`fankui/*.txt`、`diaocha/*.json`、`juesetougao/*.json`、`mail/*.json`、`mail_binding.json`、`compensation_*.json`、`cerebellum_*.json` |
+| 决斗恢复 / 结算账本 / 投递意图 / 队列 | `duel_recovery.json`、`settlement_ledger.json`、`mail_delivery_intents.json`、`pending_trades.json`、`trade_repair.json`、`match_pending.json`、`kreward_pending.json`、`mail_reward_pending.json`、`cabinet_broken.json` |
+| 展示柜规则 / 一一刃动作开关 | `kcard_cabinet_display.json`、`yiyi_blade_action.json` |
+| 第三方 `habitrain_lottery` 资产与邮箱 | `<world>/habitrain_lottery/` |
 
-## 致谢 / 第三方
+客户端本地导出文件仍保存于客户端实例目录 `<gameDir>/npctalltome/<subDir>/`。
 
-- **StarRailExpress（残月列车）**：上游模组与角色框架（GPL-3.0）；
-- **habitrain_lottery（哈比列车抽奖补齐）**：第三方抽奖 / 开箱 / 皮肤 / 帽子 / 角色卡系统，本模组仅通过其官方玩家 API 集成；
-- **wathe / noellesroles / harpymodloader** 等服务器 pack 内模组及各自作者；
-- **Simple Voice Chat**：语音 API。
+---
 
-## License
+## 📦 依赖与离线构建要求
 
-[GPL-3.0](LICENSE.txt)（与上游 StarRailExpress 相同；上游 LICENSE 原样保留于本仓库）
+| 依赖 | 版本 / 要求 | 说明 / JAR 来源 | 本次构建 SHA-256 |
+| --- | --- | --- | --- |
+| Minecraft | `1.21.1` | — | — |
+| Java | `>= 21` | — | — |
+| Fabric Loader | `>= 0.18.2` | `gradle/wrapper` + `gradle.properties` | — |
+| Fabric API | `0.116.13+1.21.1` | 匹配 1.21.1 | — |
+| Cardinal Components API | `>= 6.1.3` | `base / entity / world / scoreboard` | — |
+| `starrailexpress` | `4.3.0` (`~4.3.0`) | `libs/star_rail_express-4.3.0.jar` | `6328fae523df02b70c6913768cb89bf380eaeb4ff0fb52de860954fabef1b4f8` |
+| `wathe` | `1.3.2` (`>=1.3.2`) | `libs/wathe-1.3.2.jar` | `0d5770878b5431c610ac9a48c0b945910c2d28a4517f41c2f9f9f79f9339b241` |
+| `habitrain_core` | `2.0.39` (`>=2.0.39`) | `libs/habitrain_core-2.0.39.jar` | `71a59c07bc9c4708fa76f220c542b9f4f3b6e868c6cdce476ae182a7abf68799` |
+| `habitrain_lottery` | `1.1.66` (`>=1.1.66`) | `libs/habitrain_lottery-1.1.66.jar` | `60d4632c71d8b7159780eee97abda5835050c703920e4c9ef01b16986093a7fe` |
+| `voicechat` | `2.6.18`（目标插件为`suggests`；固定SRE 4.3.0本体要求必装） | `libs/voicechat-fabric-1.21.1-2.6.18.jar` | `cae3bf47d60755c9a44007c93bb79febffac4442b77f779b6fadd5d7c9eceffc` |
+
+运行校验与构建（Linux / macOS；须在正常执行权限下运行）：
+
+```bash
+./gradlew check --no-daemon
+```
+
+```bash
+./gradlew build --no-daemon
+```
+
+`check` 自动执行 `build.gradle` 中列出的离线 JavaExec 自测套件（含原六项及本轮故障/重启回归）；普通 `Test` 任务禁用不代表自测可跳过。构建输出主 JAR 位于 `build/libs/Train double-kghua-3.4.101.jar`。源码存在和历史产物不等于本轮编译或测试通过，具体执行结果见修复复核报告。
+
+---
+
+## 📁 资源与工具资产清单（P3-01）
+
+- **打包资源**：`src/main/resources/assets/` 共 **384** 个资源文件（K 卡贴图与模型、3D 皮肤烘焙模型/贴图/动画、NPC 模型、监守者特效/音效），`src/main/resources/data/` 共 **8** 个结构与战利品表数据文件。
+- **`tools/` 生成与校验脚本**：保留全部 Python 资产烘焙、模型生成、贴图制作、关键帧动画与自检脚本（含 `bake_*.py`、`gen_*.py`、`make_*.py`、`verify_*.py`、`preview_*.py`、`_probe_*.py` 及第三方脚本工具），已清理构建缓存、临时解压 JS、文本报告与预览截图等中间调试产物。
+- **许可协议**：保留本模组现有 [GPL-3.0](LICENSE.txt) 声明；第三方前置分别适用其原项目许可。该总声明不证明所有第三方卡图/模型/音效均有再分发授权，未提供的原素材许可不能据此推定。资源组、生成工具对应和发布缺口见[资源与发布核对清单](docs/asset-release-checklist.md)。

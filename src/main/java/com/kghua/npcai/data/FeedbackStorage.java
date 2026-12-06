@@ -1,7 +1,6 @@
 package com.kghua.npcai.data;
 
-import com.kghua.npcai.NpcAiMod;
-import net.fabricmc.loader.api.FabricLoader;
+import com.kghua.npcai.NpcAiLog;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -10,34 +9,32 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.UUID;
 
 public class FeedbackStorage {
-    private static final Path FEEDBACK_DIR = FabricLoader.getInstance()
-        .getGameDir().resolve("npctalltome").resolve("fankui");
+    private static Path dir() {
+        return NpcAiPaths.resolve("fankui");
+    }
 
     public static void save(String playerName, boolean anonymous, String content) {
-        try {
-            Files.createDirectories(FEEDBACK_DIR);
-            long timestamp = System.currentTimeMillis();
-            String fileName = FeedbackEntry.makeFileName(playerName, timestamp);
-            Path file = FEEDBACK_DIR.resolve(fileName);
-            FeedbackEntry entry = new FeedbackEntry(fileName, playerName, anonymous, content, timestamp);
-            Files.writeString(file, entry.toFileContent(), StandardCharsets.UTF_8);
-            NpcAiMod.LOGGER.info("Saved feedback: {}", file);
-        } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to save feedback", e);
-        }
+        long timestamp = System.currentTimeMillis();
+        String fileName = FeedbackEntry.makeFileName(playerName, timestamp);
+        Path file = dir().resolve(fileName);
+        FeedbackEntry entry = new FeedbackEntry(fileName, playerName, anonymous, content, timestamp);
+        AtomicFiles.writeStringAsync(file, entry.toFileContent(), "feedback");
+        NpcAiLog.LOGGER.info("Queued feedback write: {}", file);
     }
 
     public static List<FeedbackEntry> loadAll() {
         List<FeedbackEntry> result = new ArrayList<>();
         try {
-            if (!Files.exists(FEEDBACK_DIR)) return result;
-            List<Path> files = Files.list(FEEDBACK_DIR)
-                .filter(p -> p.toString().endsWith(".txt"))
-                .sorted(Comparator.comparingLong((Path p) -> p.toFile().lastModified()).reversed())
-                .toList();
+            Path d = dir();
+            if (!Files.exists(d)) return result;
+            List<Path> files;
+            try (var stream = Files.list(d)) {
+                files = stream.filter(p -> p.toString().endsWith(".txt"))
+                    .sorted(Comparator.comparingLong((Path p) -> p.toFile().lastModified()).reversed())
+                    .toList();
+            }
             for (Path file : files) {
                 try {
                     List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
@@ -49,11 +46,11 @@ public class FeedbackStorage {
                         result.add(new FeedbackEntry(file.getFileName().toString(), anonymous ? "" : playerName, anonymous, content, timestamp));
                     }
                 } catch (IOException e) {
-                    NpcAiMod.LOGGER.warn("Failed to read feedback {}", file, e);
+                    NpcAiLog.LOGGER.warn("Failed to read feedback {}", file, e);
                 }
             }
         } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to list feedback files", e);
+            NpcAiLog.LOGGER.error("Failed to list feedback files", e);
         }
         return result;
     }

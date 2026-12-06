@@ -43,6 +43,10 @@ public final class KgSword {
     private KgSword() {}
 
     public static void register() {
+        registerSkins();
+    }
+
+    public static void registerSkins() {
         SPEC.register();
     }
 

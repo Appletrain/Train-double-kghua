@@ -55,7 +55,7 @@ public class CustomerChatScreen extends Screen {
     private static final Pattern CMD_PATTERN = Pattern.compile("<指令>([^<]+)</指令>");
     private static final Pattern CMD_PATTERN_ALT = Pattern.compile("【指令】([^【]+)【/指令】");
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
+    private static final HttpClient SHARED_HTTP_CLIENT = HttpClient.newBuilder()
         .version(HttpClient.Version.HTTP_1_1)
         .build();
     private final Gson gson = new Gson();
@@ -171,6 +171,14 @@ public class CustomerChatScreen extends Screen {
         super.onClose();
     }
 
+    @Override
+    public void removed() {
+        if (currentScreen == this) {
+            currentScreen = null;
+        }
+        super.removed();
+    }
+
     /** AI指令执行结果：对话界面打开时显示在界面内，否则返回 false 由调用方落到游戏聊天 */
     public static boolean showCommandResult(String message) {
         if (currentScreen == null) {
@@ -264,17 +272,16 @@ public class CustomerChatScreen extends Screen {
 
     /** 根据玩家身份构造 AI 指令生成规则 */
     private String buildCommandRulePrefix() {
-        boolean admin = ClientCache.isOp() || ClientCache.isNpcAdmin();
         String roleRule;
-        if (admin) {
-            roleRule = "你可以生成任意指令，并在指令后说明该指令的作用。";
+        if (ClientCache.isOp()) {
+            roleRule = "你可以生成玩家以自身游戏权限可执行的指令，并在指令后说明作用。";
         } else if (mapGroupMember) {
-            roleRule = "你只能生成消息类指令与模式修改指令：消息类指令为 say、tell、me、teammsg、tellraw、title（可用 execute as 玩家名 run 消息指令 的形式让指定玩家发言）；模式修改指令为 playnpc ditu creative 或 playnpc ditu adventure。";
+            roleRule = "你只能生成 tell、me、teammsg 消息指令，或 playnpc ditu creative、playnpc ditu adventure 模式修改指令。";
         } else {
-            roleRule = "你只能生成消息类指令：say、tell、me、teammsg、tellraw、title（可用 execute as 玩家名 run 消息指令 的形式让指定玩家发言，例如玩家说“让11发送123”，应生成 execute as 11 run say 123）。";
+            roleRule = "你只能生成 tell、me、teammsg 消息指令。";
         }
         return "【指令生成规则】当玩家请求执行游戏指令时：1. 先识别玩家意图，生成对应的Minecraft指令；"
-            + "2. 指令必须单独一行并用<指令>与</指令>包裹，一次只生成一条指令，例如：<指令>execute as 11 run say 123</指令>；"
+            + "2. 指令必须单独一行并用<指令>与</指令>包裹，一次只生成一条指令，例如：<指令>me 向大家问好</指令>；"
             + "3. " + roleRule
             + "4. 绝对不要生成上述范围之外的任何指令；"
             + "5. 生成指令后不要自行执行，提示玩家：如果需要执行该指令请输入“yes”确认执行。"
@@ -305,7 +312,7 @@ public class CustomerChatScreen extends Screen {
                     .timeout(java.time.Duration.ofSeconds(15))
                     .build();
 
-                HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                HttpResponse<String> response = SHARED_HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 if (response.statusCode() != 200) {
                     return "[ERR] AI 服务异常，地址：" + url + "，状态码：" + response.statusCode() + "，响应：" + truncate(response.body(), 256);
                 }
@@ -366,7 +373,7 @@ public class CustomerChatScreen extends Screen {
                     .POST(HttpRequest.BodyPublishers.ofString(gson.toJson(body), StandardCharsets.UTF_8))
                     .build();
 
-                HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                HttpResponse<String> response = SHARED_HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 if (response.statusCode() != 200) {
                     return "[ERR] Coze 服务异常，状态码：" + response.statusCode();
                 }
@@ -434,7 +441,7 @@ public class CustomerChatScreen extends Screen {
                 .header("Content-Type", "application/json")
                 .GET()
                 .build();
-            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> resp = SHARED_HTTP_CLIENT.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (resp.statusCode() == 200) {
                 JsonObject json = gson.fromJson(resp.body(), JsonObject.class);
                 if (json != null && json.has("data")) {
@@ -461,7 +468,7 @@ public class CustomerChatScreen extends Screen {
             .header("Content-Type", "application/json")
             .GET()
             .build();
-        HttpResponse<String> listResp = httpClient.send(listReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        HttpResponse<String> listResp = SHARED_HTTP_CLIENT.send(listReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (listResp.statusCode() != 200) {
             return "[ERR] Coze 获取消息列表失败，状态码：" + listResp.statusCode();
         }

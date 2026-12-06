@@ -37,6 +37,10 @@ public final class YiyiHolyBlade {
     private YiyiHolyBlade() {}
 
     public static void register() {
+        registerSkins();
+    }
+
+    public static void registerSkins() {
         SPEC.register();
     }
 
