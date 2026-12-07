@@ -1,0 +1,6 @@
+{
+  "parent": "item/generated",
+  "textures": {
+    "layer0": "western_cowboy:item/npc_reception_model"
+  }
+}

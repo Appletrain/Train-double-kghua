@@ -48,8 +48,9 @@ public class CompensationHandler implements CommandDispatcher.Handler {
             case "compensation.send" -> {
                 HandlerUtil.requireAdmin(server, gameId);
                 UUID uuid = HandlerUtil.requireUuid(args, "uuid");
-                int beCount = args.has("beCount") ? args.get("beCount").getAsInt() : 0;
-                NpcAiMod.CompensationSendResult r = NpcAiMod.sendCompensation(server, uuid, beCount);
+                int beCount = MailHandler.integer(args, "beCount", 0);
+                NpcAiMod.CompensationSendResult r = NpcAiMod.sendCompensation(server, uuid, beCount,
+                    MailHandler.operationId(args));
                 if (!r.ok()) {
                     throw new WebException("E_VALIDATION", r.message());
                 }
@@ -93,22 +94,30 @@ public class CompensationHandler implements CommandDispatcher.Handler {
         return arr;
     }
 
-    /** 缺失键不覆盖（网站整包提交，兼容未来新增字段） */
-    private CompensationSettings applySettingsPatch(JsonObject patch, CompensationSettings base) {
+    /** 缺失键不覆盖（网站整包提交，兼容未来新增字段）；严格校验精确非负整数与单封附件上限。 */
+    public static CompensationSettings applySettingsPatch(JsonObject patch, CompensationSettings base)
+            throws WebException {
         CompensationSettings s = new CompensationSettings();
-        s.setKillerCards(base.getKillerCards());
-        s.setCivilianCards(base.getCivilianCards());
-        s.setNeutralCards(base.getNeutralCards());
-        s.setNeutralForKillerCards(base.getNeutralForKillerCards());
-        s.setLottery(base.getLottery());
-        s.setAutoThreshold(base.getAutoThreshold());
-        if (patch.has("killerCards")) s.setKillerCards(patch.get("killerCards").getAsInt());
-        if (patch.has("civilianCards")) s.setCivilianCards(patch.get("civilianCards").getAsInt());
-        if (patch.has("neutralCards")) s.setNeutralCards(patch.get("neutralCards").getAsInt());
-        if (patch.has("neutralForKillerCards")) s.setNeutralForKillerCards(patch.get("neutralForKillerCards").getAsInt());
-        if (patch.has("lottery")) s.setLottery(patch.get("lottery").getAsInt());
-        if (patch.has("autoThreshold")) s.setAutoThreshold(patch.get("autoThreshold").getAsInt());
+        s.setKillerCards(nonNegativeInt(patch, "killerCards", base.getKillerCards()));
+        s.setCivilianCards(nonNegativeInt(patch, "civilianCards", base.getCivilianCards()));
+        s.setNeutralCards(nonNegativeInt(patch, "neutralCards", base.getNeutralCards()));
+        s.setNeutralForKillerCards(nonNegativeInt(patch, "neutralForKillerCards", base.getNeutralForKillerCards()));
+        s.setLottery(nonNegativeInt(patch, "lottery", base.getLottery()));
+        s.setAutoThreshold(nonNegativeInt(patch, "autoThreshold", base.getAutoThreshold()));
+        try {
+            com.kghua.npcai.mailbridge.MailBridge.validateAttachments(s.toCardsArray());
+        } catch (IllegalArgumentException e) {
+            throw new WebException("E_VALIDATION", e.getMessage());
+        }
         return s;
+    }
+
+    private static int nonNegativeInt(JsonObject patch, String key, int fallback) throws WebException {
+        int val = MailHandler.integer(patch, key, fallback);
+        if (val < 0) {
+            throw new WebException("E_VALIDATION", key + " 不能为负数");
+        }
+        return val;
     }
 
     /** 保存后广播给游戏内管理端（管理端打开补偿页时实时刷新） */

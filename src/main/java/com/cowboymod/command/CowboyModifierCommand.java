@@ -39,13 +39,13 @@ public final class CowboyModifierCommand {
                     .requires(src -> src.hasPermission(Commands.LEVEL_GAMEMASTERS))
                     .then(Commands.literal("add")
                         .then(Commands.argument("player", EntityArgument.player())
-                            .then(Commands.argument("id", com.mojang.brigadier.arguments.StringArgumentType.word())
+                            .then(Commands.argument("id", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
                                 .suggests((context, builder) ->
                                         SharedSuggestionProvider.suggest(CowboyModifiers.ids(), builder))
                                 .executes(context -> execute(context, true)))))
                     .then(Commands.literal("remove")
                         .then(Commands.argument("player", EntityArgument.player())
-                            .then(Commands.argument("id", com.mojang.brigadier.arguments.StringArgumentType.word())
+                            .then(Commands.argument("id", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
                                 .suggests((context, builder) ->
                                         SharedSuggestionProvider.suggest(CowboyModifiers.ids(), builder))
                                 .executes(context -> execute(context, false)))))
@@ -57,7 +57,7 @@ public final class CowboyModifierCommand {
     private static int execute(CommandContext<CommandSourceStack> context, boolean add)
             throws CommandSyntaxException {
         ServerPlayer target = EntityArgument.getPlayer(context, "player");
-        String id = com.mojang.brigadier.arguments.StringArgumentType.getString(context, "id");
+        String id = com.mojang.brigadier.arguments.StringArgumentType.getString(context, "id").trim();
         SREModifier modifier = CowboyModifiers.byId(id);
         if (modifier == null) throw UNKNOWN_MODIFIER.create();
 

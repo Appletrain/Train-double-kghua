@@ -2,6 +2,7 @@ package com.kghua.npcai.webbridge.handlers;
 
 import com.google.gson.JsonObject;
 import com.kghua.npcai.service.TradeService;
+import com.kghua.npcai.service.SettlementArguments;
 import com.kghua.npcai.webbridge.CommandDispatcher;
 import com.kghua.npcai.webbridge.HandlerUtil;
 import com.kghua.npcai.webbridge.WebException;
@@ -32,15 +33,15 @@ public class TradeHandler implements CommandDispatcher.Handler {
             case "trade.create" -> TradeService.create(server, gameId,
                 args.has("type") ? args.get("type").getAsString() : "",
                 args.has("skin") ? args.get("skin").getAsString() : "",
-                HandlerUtil.optLong(args, "price", 0), coinless,
-                HandlerUtil.optInt(args, "quantity", 1));
+                SettlementArguments.longInteger(args, "price", 0), coinless,
+                SettlementArguments.integer(args, "quantity", 1));
             case "trade.buy" -> TradeService.buy(server, gameId,
                 args.has("sellerGameId") ? args.get("sellerGameId").getAsString() : "",
                 args.has("type") ? args.get("type").getAsString() : "",
                 args.has("skin") ? args.get("skin").getAsString() : "",
-                HandlerUtil.optLong(args, "price", 0), coinless,
+                SettlementArguments.longInteger(args, "price", 0), coinless,
                 HandlerUtil.optString(args, "settleId", ""),
-                HandlerUtil.optInt(args, "quantity", 1));
+                SettlementArguments.integer(args, "quantity", 1));
             case "trade.myskins" -> TradeService.mySkins(server, gameId);
             case "trade.orders" -> TradeService.orders(server, gameId);
             case "trade.reset" -> {

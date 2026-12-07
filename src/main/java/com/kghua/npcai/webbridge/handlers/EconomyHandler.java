@@ -2,7 +2,7 @@ package com.kghua.npcai.webbridge.handlers;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.webbridge.CommandDispatcher;
 import com.kghua.npcai.webbridge.WebException;
 import net.minecraft.server.MinecraftServer;
@@ -37,10 +37,9 @@ public class EconomyHandler implements CommandDispatcher.Handler {
                     ? args.getAsJsonArray("items") : new JsonArray();
                 if (!warned) {
                     warned = true;
-                    NpcAiMod.LOGGER.warn(
-                        "[economy] 收到遗留的 economy.add（settleId={}，{} 条）。mod 侧已无金币资产，"
-                            + "K币请走网站 rest_kwallets；本条按已处理应答，网站不会再重试。",
-                        settleId, items.size());
+                    NpcAiLog.LOGGER.warn("[economy] 收到遗留的 economy.add（settleId={}，{} 条）。mod 侧已无金币资产，"
+                        + "K币请走网站 rest_kwallets；本条按已处理应答，网站不会再重试。",
+                    settleId, items.size());
                 }
                 // applied=false：**没有**执行任何资金变动，网站据此直接把遗留单标记为已处理即可
                 JsonObject r = new JsonObject();

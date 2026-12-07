@@ -15,12 +15,8 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 服务端召唤/刷新处理（C2S {@link KcardActionC2S} 的落点，主线程执行）。
  *
- * <p>召唤授权链：客户端点「召唤」只上报 variantKey——真正给不给由服务端说了算：
- * <ol>
- *   <li>持有缓存（网站 kcard.holdings 回包）有效且命中 → 给卡；</li>
- *   <li>缓存有效但未命中 → 拒绝（网站账本已不持有，可能已出售/交换）；</li>
- *   <li>缓存过期/不存在 → 挂起请求 + 重查网站，回包核对通过后补发（见 {@link #onHoldings}）。</li>
- * </ol>
+ * <p>每次召唤/新佩戴均发起独立网站查询；展示缓存不授权。
+ * 精确关联、未超时且有账本版本的回复才可一次性完成待办。
  * 给物品不写网站、不扣持有——网站账本不受游戏内召唤影响（只读铁律）。
  */
 public final class KcardSummonService {
@@ -116,18 +112,10 @@ public final class KcardSummonService {
             return;
         }
         UUID id = player.getUUID();
-        if (KcardOwnershipCache.fresh(id)) {
-            if (KcardOwnershipCache.owns(id, variantKey)) {
-                give(player, v);
-            } else {
-                player.displayClientMessage(Component.literal(
-                    "§c网站账本里没有这张 K 卡的持有记录（可能已出售或交换，点「刷新」重查）"), false);
-            }
-            return;
-        }
-        // 缓存过期/不存在：不能凭旧数据给卡 → 挂起 + 重查，回包后由 onHoldings 补发。
-        KcardOwnershipCache.setPending(id, variantKey);
-        if (KcardBridge.sendQuery(player)) {
+        // 每次动作都查权威持有；展示缓存不能授权。
+        long reqGen = KcardOwnershipCache.issueQuery(id);
+        KcardOwnershipCache.setPending(id, variantKey, reqGen, player.level().dimension().location().toString());
+        if (KcardBridge.sendQuery(player, 0L, reqGen)) {
             player.displayClientMessage(Component.literal("§7正在向列车小网站核对持有，请稍候…"), true);
         } else {
             KcardOwnershipCache.clearPending(id);
@@ -137,11 +125,16 @@ public final class KcardSummonService {
 
     /** 网站回包已写入缓存后调用（KcardWebHandler）：若之前有挂起请求（召唤/佩戴），按动作核对接续。 */
     public static void onHoldings(ServerPlayer player) {
-        KcardOwnershipCache.Pending pending = KcardOwnershipCache.takePending(player.getUUID());
+        onHoldings(player, "");
+    }
+
+    public static void onHoldings(ServerPlayer player, String rid) {
+        KcardOwnershipCache.Pending pending = KcardOwnershipCache.takePending(player.getUUID(), rid,
+            player.level().dimension().location().toString());
         if (pending == null) return;
         KcardVariant v = KcardVariant.fromKey(pending.variantKey());
         if (v == null) return;
-        if (!KcardOwnershipCache.owns(player.getUUID(), pending.variantKey())) {
+        if (pending.action() < 0) {
             player.displayClientMessage(Component.literal(
                 "§c网站账本里没有这张 K 卡的持有记录（可能已出售或交换）"), false);
             return;
@@ -159,6 +152,7 @@ public final class KcardSummonService {
     public static void handleWear(ServerPlayer player, @Nullable KcardVariant variant, int slot) {
         if (throttled(player)) return;
         if (variant == null) {
+            KcardOwnershipCache.clearPending(player.getUUID());
             KcardWearComponent c = KcardWearComponent.KEY.get(player);
             if (c.wearing()) {
                 c.clearWear();
@@ -172,18 +166,10 @@ public final class KcardSummonService {
         }
         UUID id = player.getUUID();
         String key = variant.key();
-        if (KcardOwnershipCache.fresh(id)) {
-            if (KcardOwnershipCache.owns(id, key)) {
-                applyWear(player, variant, slot);
-            } else {
-                player.displayClientMessage(Component.literal(
-                    "§c网站账本里没有这张 K 卡的持有记录（可能已出售或交换，点「刷新」重查）"), false);
-            }
-            return;
-        }
-        // 缓存过期/不存在：同样先挂起 + 重查，回包后由 onHoldings 接续。
-        KcardOwnershipCache.setPendingWear(id, key, slot);
-        if (KcardBridge.sendQuery(player)) {
+        // 每次新佩戴都发起独立查询。
+        long reqGen = KcardOwnershipCache.issueQuery(id);
+        KcardOwnershipCache.setPendingWear(id, key, slot, reqGen, player.level().dimension().location().toString());
+        if (KcardBridge.sendQuery(player, 0L, reqGen)) {
             player.displayClientMessage(Component.literal("§7正在向列车小网站核对持有，请稍候…"), true);
         } else {
             KcardOwnershipCache.clearPending(id);

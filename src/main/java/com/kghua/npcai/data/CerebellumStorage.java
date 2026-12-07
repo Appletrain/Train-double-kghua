@@ -1,10 +1,8 @@
 package com.kghua.npcai.data;
 
 import com.google.gson.*;
-import com.kghua.npcai.NpcAiMod;
-import net.fabricmc.loader.api.FabricLoader;
+import com.kghua.npcai.NpcAiLog;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -13,27 +11,40 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 小脑设置与玩家计数存储。
+ * 小脑设置与玩家计数存储（随世界存档隔离）。
  */
 public class CerebellumStorage {
-    private static final Path FILE = FabricLoader.getInstance()
-        .getGameDir().resolve("npctalltome").resolve("cerebellum.json");
     private static CerebellumSettings settings = new CerebellumSettings();
     private static final Map<UUID, Integer> DEATH_COUNTS = new HashMap<>();
     private static final Map<UUID, Integer> PUNISHMENT_COUNTS = new HashMap<>();
-    /** 已达标待执行的惩罚次数：玩家下次成为杀手阵营角色时消耗 1 次（可叠加） */
     private static final Map<UUID, Integer> PENDING_PUNISHMENTS = new HashMap<>();
-    /** 被小脑次数（被脑玩家 UUID → 次数，跨局累计，供可怜之人方块与补偿表单） */
     private static final Map<UUID, Integer> BE_CEREBELLUMED_COUNTS = new HashMap<>();
-    /** 被脑玩家最近一次显示名（UUID → 名字，离线也能显示） */
     private static final Map<UUID, String> BE_CEREBELLUMED_NAMES = new HashMap<>();
-    /** 递进模式：玩家当前所需小脑次数（UUID → 当前阈值，缺省=设置最大值） */
     private static final Map<UUID, Integer> CURRENT_REQUIRED = new HashMap<>();
-    /** 递进模式：玩家连续未小脑的回合数（UUID → 连续干净局数） */
     private static final Map<UUID, Integer> CLEAN_ROUNDS = new HashMap<>();
-    /** 被脑榜每日重置日期（yyyy-MM-dd，null=从未重置）：跨天后惰性清空被脑次数 */
     private static String lastBeResetDate = null;
     private static boolean loaded = false;
+
+    static {
+        NpcAiPaths.registerResetHook(CerebellumStorage::resetCache);
+    }
+
+    private static Path file() {
+        return NpcAiPaths.resolve("cerebellum.json");
+    }
+
+    private static synchronized void resetCache() {
+        settings = new CerebellumSettings();
+        DEATH_COUNTS.clear();
+        PUNISHMENT_COUNTS.clear();
+        PENDING_PUNISHMENTS.clear();
+        BE_CEREBELLUMED_COUNTS.clear();
+        BE_CEREBELLUMED_NAMES.clear();
+        CURRENT_REQUIRED.clear();
+        CLEAN_ROUNDS.clear();
+        lastBeResetDate = null;
+        loaded = false;
+    }
 
     public static CerebellumSettings getSettings() {
         ensureLoaded();
@@ -190,54 +201,49 @@ public class CerebellumStorage {
         save();
     }
 
-    public static void save() {
-        try {
-            Files.createDirectories(FILE.getParent());
-            JsonObject root = new JsonObject();
-            root.add("settings", settings.toJson());
-            JsonObject counts = new JsonObject();
-            for (Map.Entry<UUID, Integer> e : DEATH_COUNTS.entrySet()) {
-                counts.addProperty(e.getKey().toString(), e.getValue());
-            }
-            root.add("counts", counts);
-            JsonObject punishmentCounts = new JsonObject();
-            for (Map.Entry<UUID, Integer> e : PUNISHMENT_COUNTS.entrySet()) {
-                punishmentCounts.addProperty(e.getKey().toString(), e.getValue());
-            }
-            root.add("punishmentCounts", punishmentCounts);
-            JsonObject pendingPunishments = new JsonObject();
-            for (Map.Entry<UUID, Integer> e : PENDING_PUNISHMENTS.entrySet()) {
-                pendingPunishments.addProperty(e.getKey().toString(), e.getValue());
-            }
-            root.add("pendingPunishments", pendingPunishments);
-            JsonObject beCerebellumedCounts = new JsonObject();
-            for (Map.Entry<UUID, Integer> e : BE_CEREBELLUMED_COUNTS.entrySet()) {
-                beCerebellumedCounts.addProperty(e.getKey().toString(), e.getValue());
-            }
-            root.add("beCerebellumedCounts", beCerebellumedCounts);
-            JsonObject beCerebellumedNames = new JsonObject();
-            for (Map.Entry<UUID, String> e : BE_CEREBELLUMED_NAMES.entrySet()) {
-                beCerebellumedNames.addProperty(e.getKey().toString(), e.getValue());
-            }
-            root.add("beCerebellumedNames", beCerebellumedNames);
-            JsonObject currentRequired = new JsonObject();
-            for (Map.Entry<UUID, Integer> e : CURRENT_REQUIRED.entrySet()) {
-                currentRequired.addProperty(e.getKey().toString(), e.getValue());
-            }
-            root.add("currentRequired", currentRequired);
-            JsonObject cleanRounds = new JsonObject();
-            for (Map.Entry<UUID, Integer> e : CLEAN_ROUNDS.entrySet()) {
-                cleanRounds.addProperty(e.getKey().toString(), e.getValue());
-            }
-            root.add("cleanRounds", cleanRounds);
-            root.addProperty("lastBeResetDate", lastBeResetDate);
-            Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(root));
-        } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to save cerebellum settings", e);
+    public static synchronized void save() {
+        JsonObject root = new JsonObject();
+        root.add("settings", settings.toJson());
+        JsonObject counts = new JsonObject();
+        for (Map.Entry<UUID, Integer> e : DEATH_COUNTS.entrySet()) {
+            counts.addProperty(e.getKey().toString(), e.getValue());
         }
+        root.add("counts", counts);
+        JsonObject punishmentCounts = new JsonObject();
+        for (Map.Entry<UUID, Integer> e : PUNISHMENT_COUNTS.entrySet()) {
+            punishmentCounts.addProperty(e.getKey().toString(), e.getValue());
+        }
+        root.add("punishmentCounts", punishmentCounts);
+        JsonObject pendingPunishments = new JsonObject();
+        for (Map.Entry<UUID, Integer> e : PENDING_PUNISHMENTS.entrySet()) {
+            pendingPunishments.addProperty(e.getKey().toString(), e.getValue());
+        }
+        root.add("pendingPunishments", pendingPunishments);
+        JsonObject beCerebellumedCounts = new JsonObject();
+        for (Map.Entry<UUID, Integer> e : BE_CEREBELLUMED_COUNTS.entrySet()) {
+            beCerebellumedCounts.addProperty(e.getKey().toString(), e.getValue());
+        }
+        root.add("beCerebellumedCounts", beCerebellumedCounts);
+        JsonObject beCerebellumedNames = new JsonObject();
+        for (Map.Entry<UUID, String> e : BE_CEREBELLUMED_NAMES.entrySet()) {
+            beCerebellumedNames.addProperty(e.getKey().toString(), e.getValue());
+        }
+        root.add("beCerebellumedNames", beCerebellumedNames);
+        JsonObject currentRequired = new JsonObject();
+        for (Map.Entry<UUID, Integer> e : CURRENT_REQUIRED.entrySet()) {
+            currentRequired.addProperty(e.getKey().toString(), e.getValue());
+        }
+        root.add("currentRequired", currentRequired);
+        JsonObject cleanRounds = new JsonObject();
+        for (Map.Entry<UUID, Integer> e : CLEAN_ROUNDS.entrySet()) {
+            cleanRounds.addProperty(e.getKey().toString(), e.getValue());
+        }
+        root.add("cleanRounds", cleanRounds);
+        root.addProperty("lastBeResetDate", lastBeResetDate);
+        AtomicFiles.writeStringAsync(file(), new GsonBuilder().setPrettyPrinting().create().toJson(root), "cerebellum");
     }
 
-    private static void ensureLoaded() {
+    private static synchronized void ensureLoaded() {
         if (loaded) return;
         load();
         loaded = true;
@@ -245,8 +251,9 @@ public class CerebellumStorage {
 
     private static void load() {
         try {
-            if (Files.exists(FILE)) {
-                String text = Files.readString(FILE);
+            Path f = file();
+            if (Files.exists(f)) {
+                String text = Files.readString(f);
                 JsonObject root = JsonParser.parseString(text).getAsJsonObject();
                 if (root.has("settings")) {
                     settings = CerebellumSettings.fromJson(root.getAsJsonObject("settings"));
@@ -291,7 +298,7 @@ public class CerebellumStorage {
                 }
             }
         } catch (Exception e) {
-            NpcAiMod.LOGGER.error("Failed to load cerebellum settings", e);
+            NpcAiLog.LOGGER.error("Failed to load cerebellum settings", e);
         }
     }
 }

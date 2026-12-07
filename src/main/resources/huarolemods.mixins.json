@@ -6,7 +6,9 @@
 		"KnifeStabPayloadReceiverMixin"
 	],
 	"client": [
-		"IngameGuiMixin"
+		"IngameGuiMixin",
+		"ItemCooldownsAccessor",
+		"CooldownInstanceAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

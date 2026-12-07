@@ -1,0 +1,11 @@
+{
+  "sources": [
+    {
+      "type": "filter",
+      "pattern": {
+        "namespace": "^western_cowboy$",
+        "path": "^block/website_scene_.*$"
+      }
+    }
+  ]
+}

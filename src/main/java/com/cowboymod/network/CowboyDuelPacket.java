@@ -43,13 +43,13 @@ public record CowboyDuelPacket(UUID targetUuid) implements CustomPacketPayload {
     }
 
     private static void handle(ServerPlayer player, UUID targetUuid) {
-        WesternCowboyComponent comp = WesternCowboyComponent.get(player);
-        if (comp == null) return;
-
-        String errorKey = comp.tryStartDuel(player, targetUuid);
+        String errorKey = WesternCowboyComponent.tryStartDuelFor(player, targetUuid);
         if (errorKey != null) {
             String msg = switch (errorKey) {
+                case "error.ineligible" -> "§c只有对局中存活的牛仔可以发起决斗";
+                case "error.arena_busy" -> "§c决斗场正在使用";
                 case "error.cooldown" -> "§c决斗冷却中";
+                case "error.safe_time" -> "§c安全时间内无法发起决斗";
                 case "error.not_enough_gold" -> "§c金币不足（需要200）";
                 case "error.too_far" -> "§c目标太远（18格内）";
                 case "error.not_on_ground" -> "§c目标不在地面上";

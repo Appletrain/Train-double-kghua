@@ -1,6 +1,6 @@
 package com.cowboymod.game;
 
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -41,9 +41,9 @@ public final class GameEndAnnounce {
                 .withStyle(style -> style.withClickEvent(
                     new ClickEvent(ClickEvent.Action.OPEN_URL, SITE_URL)));
             server.getPlayerList().broadcastSystemMessage(msg, false);
-            NpcAiMod.LOGGER.info("[网站] 局末提示已广播：{}", TEXT);
+            NpcAiLog.LOGGER.info("[网站] 局末提示已广播：{}", TEXT);
         } catch (Throwable t) {
-            NpcAiMod.LOGGER.warn("[网站] 局末提示广播失败（不影响结算）", t);
+            NpcAiLog.LOGGER.warn("[网站] 局末提示广播失败（不影响结算）", t);
         }
     }
 }

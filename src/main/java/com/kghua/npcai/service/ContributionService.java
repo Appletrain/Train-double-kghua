@@ -151,8 +151,11 @@ public final class ContributionService {
             // 10-08 免审改版：审核路径不再发放任何奖励（奖励=每期各分区点赞前三名固定 K币，期未统一结算发邮件）
         } else {
             // 驳回：删除作品 + 发送驳回邮件（无奖励）
-            NpcAiMod.sendRewardMail(server, c.getAuthorName(), "投稿驳回！",
-                "您的投稿由于特殊原因没有通过审核，无法领取投稿奖励。");
+            if (!NpcAiMod.sendRewardMail(server, c.getAuthorId(), c.getAuthorName(), "投稿驳回！",
+                    "您的投稿由于特殊原因没有通过审核，无法领取投稿奖励。", 0,
+                    "contribution-rejected:" + c.getId())) {
+                throw new WebException("E_INTERNAL", "驳回通知未能持久保存，投稿已保留，请用原操作重试");
+            }
             ContributionStorage.delete(c.getId());
         }
         JsonObject r = new JsonObject();

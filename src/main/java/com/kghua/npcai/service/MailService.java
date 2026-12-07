@@ -5,13 +5,16 @@ import com.google.gson.JsonObject;
 import com.habitrain.lottery.api.player.HabiLotteryApi;
 import com.habitrain.lottery.mail.LocalMailboxStore;
 import com.habitrain.lottery.mail.LocalMailboxStore.MailJson;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.data.MailBindingStorage;
 import com.kghua.npcai.data.MailRecord;
 import com.kghua.npcai.data.MailStorage;
 import com.kghua.npcai.data.Questionnaire;
 import com.kghua.npcai.data.QuestionnaireStorage;
 import com.kghua.npcai.mailbridge.MailBridge;
+import com.kghua.npcai.mailbridge.MailDeliveryStore;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import com.kghua.npcai.webbridge.WebException;
 import net.minecraft.server.MinecraftServer;
@@ -63,7 +66,7 @@ public final class MailService {
                 }
             }
         } catch (Throwable e) {
-            NpcAiMod.LOGGER.warn("MailService: failed to load inbox for {}", gameId, e);
+            NpcAiLog.LOGGER.warn("MailService: failed to load inbox for {}", gameId, e);
         }
         JsonObject r = new JsonObject();
         r.add("mails", arr);
@@ -104,7 +107,7 @@ public final class MailService {
         try {
             ok = com.habitrain.lottery.mail.MailService.claim(player, mailId);
         } catch (Throwable e) {
-            NpcAiMod.LOGGER.error("MailService: claim failed for {}", gameId, e);
+            NpcAiLog.LOGGER.error("MailService: claim failed for {}", gameId, e);
         }
         JsonObject r = new JsonObject();
         r.addProperty("claimed", ok);
@@ -121,7 +124,7 @@ public final class MailService {
         try {
             count = com.habitrain.lottery.mail.MailService.claimAll(player);
         } catch (Throwable e) {
-            NpcAiMod.LOGGER.error("MailService: claimAll failed for {}", gameId, e);
+            NpcAiLog.LOGGER.error("MailService: claimAll failed for {}", gameId, e);
         }
         JsonObject r = new JsonObject();
         r.addProperty("claimed", count);
@@ -129,71 +132,138 @@ public final class MailService {
     }
 
     /**
-     * 管理员发布邮件（复刻 sendMailToPlayers）：
-     * sendMode 0=全部在线 1=白名单 2=黑名单；奖励在投递时立即发放（MailBridge 同构），
-     * kcoins 为 K币附件（09-09）：投递时上行 mail.reward 由网站账本入账（离线玩家上线补发时同样上报），
-     * 发布记录落 MailStorage 供管理端列表展示。
+     * Stable-ID administrator publication. The record is durable before recipient intents;
+     * card attachments remain in Lottery mail until claimed, K-coins use a separately ACKed outbox.
      */
+    /** Legacy web entry cannot safely create a mutation without a stable request identity. */
     public static JsonObject publish(MinecraftServer server, String adminName, String title, String content,
             int[] cards, int lotteryCount, int kcoins, long startAt, long expiresAt, int sendMode, List<String> playerNames)
-        throws WebException {
-        if (sendMode == 3) {
-            throw new WebException("E_VALIDATION", "绑定问卷模式不会直接发送邮件");
-        }
-        if (title == null || title.trim().isEmpty()) {
-            throw new WebException("E_VALIDATION", "邮件标题不能为空");
-        }
-        if (kcoins > 100000) {
-            throw new WebException("E_VALIDATION", "K币附件过大（上限 100000/人）");
-        }
-        long sentAt = System.currentTimeMillis();
+            throws WebException {
+        throw new WebException("E_VALIDATION", "mail.publish 必须提供稳定 operationId，请升级网站");
+    }
 
-        List<ServerPlayer> targets = new ArrayList<>();
-        switch (sendMode) {
-            case 0 -> targets.addAll(server.getPlayerList().getPlayers());
-            case 1 -> {
-                for (String name : playerNames) {
-                    ServerPlayer p = server.getPlayerList().getPlayerByName(name);
-                    if (p != null) targets.add(p);
-                }
-            }
-            case 2 -> {
-                Set<String> blacklist = new HashSet<>(playerNames);
-                for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-                    if (!blacklist.contains(p.getName().getString())) {
-                        targets.add(p);
-                    }
-                }
-            }
-            default -> throw new WebException("E_VALIDATION", "发送模式无效");
-        }
-
-        int count = 0;
-        MailRecord record = new MailRecord(UUID.randomUUID());
+    public static JsonObject publish(MinecraftServer server, String adminName, String title, String content,
+            int[] cards, int lotteryCount, int kcoins, long startAt, long expiresAt, int sendMode,
+            List<String> playerNames, String operationId) throws WebException {
+        if (operationId == null || operationId.isBlank() || operationId.length() > 256)
+            throw new WebException("E_VALIDATION", "mail.publish 必须提供稳定 operationId");
+        if (sendMode < 0 || sendMode > 2 || title == null || title.trim().isEmpty()
+                || kcoins < 0 || kcoins > 100000 || lotteryCount < 0 || startAt < 0 || expiresAt < 0
+                || expiresAt > 0 && startAt > expiresAt)
+            throw new WebException("E_VALIDATION", "邮件参数无效");
+        try { MailBridge.validateAttachments(cards); }
+        catch (IllegalArgumentException failure) { throw new WebException("E_VALIDATION", failure.getMessage()); }
+        MailRecord record = new MailRecord(UUID.nameUUIDFromBytes(("mail.publish:" + operationId).getBytes(StandardCharsets.UTF_8)));
         record.setTitle(title.trim());
         record.setContent(content == null ? "" : content);
-        record.setCards(cards == null ? new int[4] : cards);
-        record.setLotteryCount(Math.max(0, lotteryCount));
-        record.setKcoins(Math.max(0, kcoins));
+        record.setCards(cards == null ? new int[4] : cards.clone());
+        record.setLotteryCount(lotteryCount);
+        record.setKcoins(kcoins);
         record.setSendMode(sendMode);
-        record.setPlayerNames(playerNames == null ? new ArrayList<>() : playerNames);
+        record.setPlayerNames(playerNames == null ? List.of() : playerNames);
         record.setStartAt(startAt);
         record.setEndAt(expiresAt);
-        record.setSentAt(sentAt);
-
-        for (ServerPlayer target : targets) {
-            // 带 mailId+kcoins：投递成功即上行 mail.reward（mailId 幂等键；离线玩家由
-            // deliverPendingMailToPlayer 在 JOIN 补发时走同一条 8 参路径，同样上报）
-            MailBridge.sendMail(target, adminName, title.trim(), content == null ? "" : content,
-                expiresAt, record.getCards(), record.getLotteryCount(), record.getId().toString(), record.getKcoins());
-            record.addDeliveredPlayer(target.getName().getString());
-            count++;
+        // Canonical request fingerprint excludes time and delivery projection.
+        JsonObject parameters = record.toJson();
+        parameters.remove("sentAt");
+        parameters.remove("deliveredPlayers");
+        parameters.addProperty("sender", adminName);
+        String digest = MailDeliveryStore.parametersDigest(parameters.toString());
+        MailRecord existing;
+        try { existing = MailStorage.get(record.getId()); }
+        catch (RuntimeException failure) { throw new WebException("E_INTERNAL", "邮件记录不可读，已拒绝投递"); }
+        record.setSentAt(System.currentTimeMillis());
+        if (!MailStorage.savePublication(record, adminName, digest))
+            throw new WebException("E_CONFLICT", "邮件操作ID冲突或发布记录保存失败");
+        if (existing != null) record = existing;
+        int count = 0;
+        Set<UUID> seen = new HashSet<>();
+        if (record.isActive()) {
+            if (sendMode == 1) {
+                for (String name : record.getPlayerNames()) {
+                    if (name == null || name.isBlank()) continue;
+                    ServerPlayer online = server.getPlayerList().getPlayerByName(name);
+                    UUID uuid = online != null ? online.getUUID() : OfflineUuid.of(name);
+                    String canonicalName = online != null ? online.getName().getString() : name.trim();
+                    if (seen.add(uuid) && deliverRecord(record, uuid, canonicalName)) count++;
+                }
+            } else {
+                for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                    if (record.shouldSendTo(player.getName().getString())
+                            && deliverRecord(record, player.getUUID(), player.getName().getString())) count++;
+                }
+            }
         }
-        MailStorage.save(record);
+        JsonObject result = new JsonObject();
+        result.addProperty("sent", count);
+        result.addProperty("id", record.getId().toString());
+        result.addProperty("operationId", operationId);
+        // Every send remains owned by a durable publication even if a recipient intent write fails.
+        result.addProperty("publicationSaved", true);
+        // sent counts only locally confirmed mail + durable K-coin enqueue, never website business ACK.
+        return result;
+    }
 
-        JsonObject r = new JsonObject();
-        r.addProperty("sent", count);
-        return r;
+    /** All publication entry points, retries and login catch-up share this frozen recipient intent. */
+    public static boolean deliverRecord(MailRecord record, UUID uuid, String name) {
+        if (record.hasDeliveredPlayer(uuid, name)) return true;
+        try {
+            if (!record.isActive()) return false;
+            MailDeliveryStore store = MailBridge.deliveryStore();
+            String operation = record.getId().toString();
+            // A later online/index lookup must not change an already frozen offline recipient.
+            for (MailDeliveryStore.Intent intent : store.snapshot()) {
+                if (intent.payload().operationId().equals(operation)
+                        && intent.payload().gameId().equalsIgnoreCase(name)) {
+                    uuid = intent.payload().recipient();
+                    name = intent.payload().gameId();
+                    break;
+                }
+            }
+            if (store.find(operation, uuid) == null) {
+                String sender = MailStorage.deliverySender(record);
+                MailBridge.validateAttachments(record.getCards());
+                MailDeliveryStore.Payload payload = new MailDeliveryStore.Payload(operation, uuid, name,
+                    sender == null ? "系统" : sender, record.getTitle(), record.getContent(), record.getStartAt(),
+                    record.getEndAt(), record.getCards(), record.getLotteryCount(), record.getKcoins(), "");
+                if (sender == null) {
+                    store.reconcile(payload, "Legacy publication has no trustworthy sendOnce receipt");
+                    return false;
+                }
+                store.prepare(payload);
+            }
+            boolean delivered = MailBridge.retry(operation, uuid);
+            if (delivered) {
+                record.addDeliveredPlayer(uuid, name);
+                if (!MailStorage.save(record)) {
+                    record.getDeliveredPlayers().remove(uuid.toString());
+                    NpcAiLog.LOGGER.warn("Delivery confirmed but mail record projection failed: {}", operation);
+                }
+            }
+            return delivered;
+        } catch (IOException | RuntimeException failure) {
+            NpcAiLog.LOGGER.error("Mail intent failed/retained for {} / {}", record.getId(), uuid, failure);
+            return false;
+        }
+    }
+
+    public static void retryPublished(MinecraftServer server) {
+        for (MailRecord record : MailStorage.loadAll()) {
+            if (!record.isActive()) continue;
+            Set<UUID> seen = new HashSet<>();
+            if (record.getSendMode() == 1) {
+                for (String name : record.getPlayerNames()) {
+                    if (name == null || name.isBlank()) continue;
+                    ServerPlayer player = server.getPlayerList().getPlayerByName(name);
+                    UUID uuid = player == null ? OfflineUuid.of(name) : player.getUUID();
+                    if (seen.add(uuid)) deliverRecord(record, uuid, player == null ? name.trim() : player.getName().getString());
+                }
+            } else {
+                for (ServerPlayer player : server.getPlayerList().getPlayers())
+                    if (record.shouldSendTo(player.getName().getString()))
+                        deliverRecord(record, player.getUUID(), player.getName().getString());
+            }
+        }
     }
 
     /**
@@ -204,10 +274,11 @@ public final class MailService {
     public static JsonObject bindQuestionnaire(MinecraftServer server, String adminName,
             String questionnaireId, String title, String content, int[] cards,
             int lotteryCount, long endAt) throws WebException {
-        MailBindingStorage.Binding binding = MailBindingStorage.get();
+        MailBindingStorage.Binding binding = MailBindingStorage.get().copy();
+        if (lotteryCount < 0 || endAt < 0) throw new WebException("E_VALIDATION", "问卷邮件参数无效");
         if (questionnaireId == null || questionnaireId.trim().isEmpty()) {
             binding.clear();
-            MailBindingStorage.save();
+            if (!MailBindingStorage.replace(binding)) throw new WebException("E_INTERNAL", "解绑保存失败");
             JsonObject r = new JsonObject();
             r.addProperty("bound", false);
             return r;
@@ -222,16 +293,20 @@ public final class MailService {
         if (q == null) {
             throw new WebException("E_NOT_FOUND", "问卷不存在");
         }
+        try { MailBridge.validateAttachments(cards); }
+        catch (IllegalArgumentException failure) { throw new WebException("E_VALIDATION", failure.getMessage()); }
         if (!binding.questionnaireId.equals(qid.toString())) {
-            binding.mailedPlayers.clear(); // 换绑其他问卷：清空已发记录
+            binding.mailedPlayers.clear();
+            binding.deliveryVersion = 1;
+            binding.boundAt = System.currentTimeMillis();
         }
         binding.questionnaireId = qid.toString();
         binding.title = title == null ? "" : title.trim();
         binding.content = content == null ? "" : content;
-        binding.cards = cards == null ? new int[4] : cards;
+        binding.cards = cards == null ? new int[4] : cards.clone();
         binding.lotteryCount = Math.max(0, lotteryCount);
         binding.endAt = endAt;
-        MailBindingStorage.save();
+        if (!MailBindingStorage.replace(binding)) throw new WebException("E_INTERNAL", "绑定保存失败");
         JsonObject r = new JsonObject();
         r.addProperty("bound", true);
         r.addProperty("questionnaireId", qid.toString());

@@ -1,0 +1,130 @@
+package com.kghua.npcai.service;
+
+import com.cowboymod.game.KRewardQueue;
+import com.kghua.npcai.data.AtomicFiles;
+import com.kghua.npcai.data.NpcAiPaths;
+import com.kghua.npcai.data.PlayerNameIndex;
+import com.kghua.npcai.data.Questionnaire;
+import com.kghua.npcai.data.QuestionnaireStorage;
+import com.kghua.npcai.data.TeleportPoint;
+import com.kghua.npcai.data.TeleportPointStorage;
+import com.kghua.npcai.data.TitleStorage;
+import com.kghua.npcai.webbridge.WebException;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+
+public final class WorldStorageAndSettlementSelfTest {
+    public static void main(String[] args) throws Exception {
+        Path world1 = Files.createTempDirectory("npcai-world1-");
+        Path world2 = Files.createTempDirectory("npcai-world2-");
+        try {
+            // 1) World save isolation across two singleplayer worlds
+            NpcAiPaths.setTestRoot(world1);
+            UUID alice = UUID.randomUUID();
+            PlayerNameIndex.remember("AliceCase", alice);
+            TitleStorage.TitleSetting ts = new TitleStorage.TitleSetting();
+            ts.simpleTitle = "VIP";
+            ts.appliedTeamName = "AliceCase";
+            TitleStorage.put(alice, ts);
+
+            TeleportPointStorage.addPoint(new TeleportPoint("bridge", 10, 64, 10, System.currentTimeMillis(), "其他"));
+
+            Questionnaire q = new Questionnaire(UUID.randomUUID());
+            q.setTitle("World 1 Survey");
+            q.setQuestions(List.of("Q1"));
+            q.setCreatedAt(System.currentTimeMillis());
+            require(QuestionnaireStorage.save(q), "World1 questionnaire save should succeed");
+            KRewardQueue.enqueue("round-w1", "good", List.of("AliceCase"));
+            AtomicFiles.flushAsync();
+
+            require(Files.isRegularFile(world1.resolve("players_index.json")), "World1 player index missing");
+            require(Files.isRegularFile(world1.resolve("player_titles.json")), "World1 title file missing");
+            require(Files.isRegularFile(world1.resolve("teleport_points.json")), "World1 teleport file missing");
+            require(Files.isRegularFile(world1.resolve("kreward_pending.json")), "World1 kreward queue missing");
+
+            // Switch to world2 -> caches must clear and see zero entries from world1
+            NpcAiPaths.setTestRoot(world2);
+            require(PlayerNameIndex.lookup("alicecase") == null, "World2 leaked player index from World1");
+            require(TitleStorage.get(alice) == null, "World2 leaked titles from World1");
+            require(TeleportPointStorage.getPoints().isEmpty(), "World2 leaked teleport points from World1");
+            require(QuestionnaireStorage.loadAll().isEmpty(), "World2 leaked questionnaires from World1");
+            require(KRewardQueue.pendingCount() == 0, "World2 leaked kreward queue from World1");
+
+            // Switch back to world1 -> persisted data reloads cleanly
+            NpcAiPaths.setTestRoot(world1);
+            require(PlayerNameIndex.lookup("ALICECASE") != null
+                && PlayerNameIndex.lookup("ALICECASE").uuid().equals(alice), "World1 index failed reload");
+            require(TitleStorage.get(alice) != null && "VIP".equals(TitleStorage.get(alice).simpleTitle),
+                "World1 title failed reload");
+            require(KRewardQueue.pendingCount() == 1, "World1 kreward queue failed reload");
+            require(KRewardQueue.ack("round-w1") && KRewardQueue.pendingCount() == 0, "KRewardQueue ack failed");
+
+            // 2) SettlementLedger durability, replay dedup, digest guard, abort, and crash recovery
+            String op = "trade.buy";
+            String settleId = "settle-001";
+            String digest = SettlementLedger.sha256("buy|alice|bob|knife|yiyi|100|1");
+            require(SettlementLedger.begin(op, settleId, digest) == SettlementLedger.BeginOutcome.PROCEED,
+                "First begin must proceed");
+            SettlementLedger.commit(op, settleId, "done");
+            require(SettlementLedger.begin(op, settleId, digest) == SettlementLedger.BeginOutcome.DUPLICATE,
+                "Second begin with same digest must return DUPLICATE");
+
+            boolean digestRejected = false;
+            try {
+                SettlementLedger.begin(op, settleId, SettlementLedger.sha256("tampered"));
+            } catch (WebException expected) {
+                digestRejected = "E_VALIDATION".equals(expected.code);
+            }
+            require(digestRejected, "Mismatched request digest must be rejected");
+
+            // Simulate clean abort after preflight error -> allows retry
+            String retryId = "settle-retry";
+            String retryDigest = SettlementLedger.sha256("burn|alice|revolver|kg|1");
+            require(SettlementLedger.begin("skin.burn", retryId, retryDigest) == SettlementLedger.BeginOutcome.PROCEED,
+                "Retry id should start clean");
+            SettlementLedger.abortCleanly("skin.burn", retryId);
+            require(SettlementLedger.begin("skin.burn", retryId, retryDigest) == SettlementLedger.BeginOutcome.PROCEED,
+                "Cleanly aborted settleId must remain retryable");
+            SettlementLedger.commit("skin.burn", retryId, "ok");
+
+            // Simulate crash mid-IN_PROGRESS across reload -> becomes NEEDS_RECONCILIATION and blocks replay
+            String crashedId = "settle-crash";
+            String crashedDigest = SettlementLedger.sha256("cards|crashed");
+            require(SettlementLedger.begin("cards.transfer", crashedId, crashedDigest) == SettlementLedger.BeginOutcome.PROCEED,
+                "Crashed begin should proceed initially");
+            NpcAiPaths.resetCaches();
+            SettlementLedger.Entry recovered = SettlementLedger.getEntry("cards.transfer", crashedId);
+            require(recovered != null && SettlementLedger.Status.NEEDS_RECONCILIATION.name().equals(recovered.status),
+                "Interrupted IN_PROGRESS must transition to NEEDS_RECONCILIATION on reload");
+            boolean blockedReplay = false;
+            try {
+                SettlementLedger.begin("cards.transfer", crashedId, crashedDigest);
+            } catch (WebException expected) {
+                blockedReplay = "E_CONFLICT".equals(expected.code);
+            }
+            require(blockedReplay, "NEEDS_RECONCILIATION must reject blind replay");
+        } finally {
+            AtomicFiles.flushAsync();
+            NpcAiPaths.setTestRoot(null);
+            deleteRecursive(world1);
+            deleteRecursive(world2);
+        }
+    }
+
+    private static void deleteRecursive(Path root) throws Exception {
+        if (!Files.exists(root)) return;
+        try (var stream = Files.walk(root)) {
+            for (Path p : stream.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(p);
+            }
+        }
+    }
+
+    private static void require(boolean cond, String msg) {
+        if (!cond) throw new AssertionError(msg);
+    }
+}

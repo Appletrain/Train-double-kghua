@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "western_cowboy:block/npc_model" },
+    "facing=east":  { "model": "western_cowboy:block/npc_model", "y": 90 },
+    "facing=south": { "model": "western_cowboy:block/npc_model", "y": 180 },
+    "facing=west":  { "model": "western_cowboy:block/npc_model", "y": 270 }
+  }
+}

@@ -1,6 +1,7 @@
 package com.kghua.npcai.data;
 
 import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import net.minecraft.resources.ResourceLocation;
 
 import java.io.BufferedReader;
@@ -369,12 +370,12 @@ public final class NpcModelData {
     private static Model load(String resPath) {
         try (InputStream in = NpcModelData.class.getResourceAsStream(resPath)) {
             if (in == null) {
-                NpcAiMod.LOGGER.warn("[npc] 模型数据缺失：{}", resPath);
+                NpcAiLog.LOGGER.warn("[npc] 模型数据缺失：{}", resPath);
                 return empty();
             }
             return parse(new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)));
         } catch (Exception e) {
-            NpcAiMod.LOGGER.warn("[npc] 模型数据解析失败（按空模型处理）：{}", resPath, e);
+            NpcAiLog.LOGGER.warn("[npc] 模型数据解析失败（按空模型处理）：{}", resPath, e);
             return empty();
         }
     }
@@ -540,7 +541,7 @@ public final class NpcModelData {
             else if (t.channel == CHAN_SCALE) scale[dense] = t;
         }
 
-        NpcAiMod.LOGGER.info("[npc] 模型已载入：{} 骨 / {} 组 / {} 面 / {} 轨 / 动画 {:.3f}s{}",
+        NpcAiLog.LOGGER.info("[npc] 模型已载入：{} 骨 / {} 组 / {} 面 / {} 轨 / 动画 {:.3f}s{}",
             bones.length, groups.size(), quadsById.values().stream().mapToInt(List::size).sum(),
             tracks.size(), length, loop ? " loop" : "");
         return new Model(bones, groups.toArray(new Group[0]), groupsByBone, pos, rot, scale, length, loop, bounds);

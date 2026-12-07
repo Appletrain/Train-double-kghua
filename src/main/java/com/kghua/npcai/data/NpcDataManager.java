@@ -1,7 +1,6 @@
 package com.kghua.npcai.data;
 
-import com.kghua.npcai.NpcAiMod;
-import net.fabricmc.loader.api.FabricLoader;
+import com.kghua.npcai.NpcAiLog;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 
@@ -17,9 +16,20 @@ import java.util.concurrent.ConcurrentHashMap;
 public class NpcDataManager {
     public static final UUID SINGLETON_NPC_UUID = new UUID(0, 1);
     private static final Map<UUID, NpcData> CACHE = new ConcurrentHashMap<>();
-    private static final Path DATA_DIR = FabricLoader.getInstance()
-        .getGameDir().resolve("npctalltome").resolve("npc_data");
-    private static boolean loadedAll = false;
+    private static volatile boolean loadedAll = false;
+
+    static {
+        NpcAiPaths.registerResetHook(NpcDataManager::resetCache);
+    }
+
+    private static Path dataDir() {
+        return NpcAiPaths.resolve("npc_data");
+    }
+
+    private static void resetCache() {
+        CACHE.clear();
+        loadedAll = false;
+    }
 
     public static NpcData get(UUID npcUuid) {
         return CACHE.computeIfAbsent(npcUuid, NpcDataManager::load);
@@ -35,19 +45,18 @@ public class NpcDataManager {
 
     public static void save(NpcData data) {
         try {
-            Files.createDirectories(DATA_DIR);
-            Path file = DATA_DIR.resolve(data.getNpcUuid().toString() + ".nbt");
-            NbtIo.write(data.toNbt(), file);
+            Path file = dataDir().resolve(data.getNpcUuid().toString() + ".nbt");
+            AtomicFiles.writeNbt(file, data.toNbt());
             data.clearDirty();
-            NpcAiMod.LOGGER.info("Saved NPC data: {}", file);
+            NpcAiLog.LOGGER.info("Saved NPC data: {}", file);
         } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to save NPC data for {}", data.getNpcUuid(), e);
+            NpcAiLog.LOGGER.error("Failed to save NPC data for {}", data.getNpcUuid(), e);
         }
     }
 
     private static NpcData load(UUID uuid) {
         try {
-            Path file = DATA_DIR.resolve(uuid.toString() + ".nbt");
+            Path file = dataDir().resolve(uuid.toString() + ".nbt");
             if (Files.exists(file)) {
                 CompoundTag tag = NbtIo.read(file);
                 if (tag != null) {
@@ -55,17 +64,18 @@ public class NpcDataManager {
                 }
             }
         } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to load NPC data for {}", uuid, e);
+            NpcAiLog.LOGGER.error("Failed to load NPC data for {}", uuid, e);
         }
         return new NpcData(uuid);
     }
 
-    public static Collection<NpcData> loadAll() {
+    public static synchronized Collection<NpcData> loadAll() {
         if (!loadedAll) {
             loadedAll = true;
+            Path dir = dataDir();
             try {
-                if (Files.exists(DATA_DIR)) {
-                    try (var stream = Files.list(DATA_DIR)) {
+                if (Files.exists(dir)) {
+                    try (var stream = Files.list(dir)) {
                         stream.filter(p -> p.getFileName().toString().endsWith(".nbt"))
                             .forEach(p -> {
                                 try {
@@ -83,7 +93,7 @@ public class NpcDataManager {
                     }
                 }
             } catch (IOException e) {
-                NpcAiMod.LOGGER.error("Failed to load all NPC data", e);
+                NpcAiLog.LOGGER.error("Failed to load all NPC data", e);
             }
         }
         return List.copyOf(CACHE.values());
@@ -125,14 +135,14 @@ public class NpcDataManager {
 
     public static void delete(UUID npcUuid) {
         NpcData data = CACHE.remove(npcUuid);
-        Path file = DATA_DIR.resolve(npcUuid.toString() + ".nbt");
+        Path file = dataDir().resolve(npcUuid.toString() + ".nbt");
         if (Files.exists(file)) {
             if (data == null) {
                 data = load(npcUuid);
             }
             data.setDeleted(true);
             save(data);
-            NpcAiMod.LOGGER.info("Soft-deleted NPC data (kept on disk): {}", npcUuid);
+            NpcAiLog.LOGGER.info("Soft-deleted NPC data (kept on disk): {}", npcUuid);
         }
     }
 

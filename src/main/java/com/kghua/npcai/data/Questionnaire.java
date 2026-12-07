@@ -87,8 +87,16 @@ public class Questionnaire {
     }
 
     public boolean hasResponded(String playerName) {
+        return hasResponded(null, playerName);
+    }
+
+    public boolean hasResponded(UUID playerUuid, String playerName) {
         for (Response r : responses) {
-            if (r.playerName.equals(playerName)) {
+            if (playerUuid != null && r.playerUuid != null && r.playerUuid.equals(playerUuid)) {
+                return true;
+            }
+            if (playerName != null && !playerName.isBlank() && r.playerName != null
+                    && r.playerName.equalsIgnoreCase(playerName)) {
                 return true;
             }
         }
@@ -144,11 +152,17 @@ public class Questionnaire {
     }
 
     public static class Response {
+        public UUID playerUuid;
         public String playerName;
         public long respondedAt;
         public List<String> answers;
 
         public Response(String playerName, long respondedAt, List<String> answers) {
+            this(null, playerName, respondedAt, answers);
+        }
+
+        public Response(UUID playerUuid, String playerName, long respondedAt, List<String> answers) {
+            this.playerUuid = playerUuid;
             this.playerName = playerName;
             this.respondedAt = respondedAt;
             this.answers = answers != null ? new ArrayList<>(answers) : new ArrayList<>();
@@ -156,6 +170,9 @@ public class Questionnaire {
 
         public JsonObject toJson() {
             JsonObject obj = new JsonObject();
+            if (playerUuid != null) {
+                obj.addProperty("playerUuid", playerUuid.toString());
+            }
             obj.addProperty("playerName", playerName);
             obj.addProperty("respondedAt", respondedAt);
             JsonArray arr = new JsonArray();
@@ -165,6 +182,12 @@ public class Questionnaire {
         }
 
         public static Response fromJson(JsonObject obj) {
+            UUID uuid = null;
+            if (obj.has("playerUuid") && !obj.get("playerUuid").isJsonNull()) {
+                try {
+                    uuid = UUID.fromString(obj.get("playerUuid").getAsString());
+                } catch (IllegalArgumentException ignored) {}
+            }
             String player = obj.has("playerName") ? obj.get("playerName").getAsString() : "";
             long time = obj.has("respondedAt") ? obj.get("respondedAt").getAsLong() : 0;
             List<String> answers = new ArrayList<>();
@@ -173,7 +196,7 @@ public class Questionnaire {
                     answers.add(e.getAsString());
                 }
             }
-            return new Response(player, time, answers);
+            return new Response(uuid, player, time, answers);
         }
     }
 }

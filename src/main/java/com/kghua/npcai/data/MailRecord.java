@@ -62,8 +62,36 @@ public class MailRecord {
     public long getSentAt() { return sentAt; }
     public void setSentAt(long sentAt) { this.sentAt = sentAt; }
 
-    public boolean hasDeliveredPlayer(String name) { return deliveredPlayers.contains(name); }
-    public void addDeliveredPlayer(String name) { deliveredPlayers.add(name); }
+    public boolean hasDeliveredPlayer(String name) {
+        return hasDeliveredPlayer(null, name);
+    }
+
+    public boolean hasDeliveredPlayer(UUID uuid, String name) {
+        if (uuid != null && deliveredPlayers.contains(uuid.toString())) {
+            return true;
+        }
+        if (name != null && !name.isBlank()) {
+            for (String s : deliveredPlayers) {
+                if (s != null && s.equalsIgnoreCase(name)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public void addDeliveredPlayer(String name) {
+        addDeliveredPlayer(null, name);
+    }
+
+    public void addDeliveredPlayer(UUID uuid, String name) {
+        if (uuid != null) {
+            deliveredPlayers.add(uuid.toString());
+        } else if (name != null && !name.isBlank()) {
+            deliveredPlayers.add(name);
+        }
+    }
+
     public Set<String> getDeliveredPlayers() { return deliveredPlayers; }
 
     /**
@@ -82,10 +110,18 @@ public class MailRecord {
     public boolean shouldSendTo(String playerName) {
         return switch (sendMode) {
             case 0 -> true; // 全部
-            case 1 -> playerNames.contains(playerName); // 白名单
-            case 2 -> !playerNames.contains(playerName); // 黑名单
+            case 1 -> containsIgnoreCase(playerNames, playerName); // 白名单
+            case 2 -> !containsIgnoreCase(playerNames, playerName); // 黑名单
             default -> true;
         };
+    }
+
+    private static boolean containsIgnoreCase(List<String> list, String name) {
+        if (name == null || name.isBlank()) return false;
+        for (String item : list) {
+            if (item != null && item.equalsIgnoreCase(name)) return true;
+        }
+        return false;
     }
 
     public JsonObject toJson() {

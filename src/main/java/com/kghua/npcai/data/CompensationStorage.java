@@ -1,23 +1,33 @@
 package com.kghua.npcai.data;
 
 import com.google.gson.*;
-import com.kghua.npcai.NpcAiMod;
-import net.fabricmc.loader.api.FabricLoader;
+import com.kghua.npcai.NpcAiLog;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
 /**
- * 补偿机制规则存储。
+ * 补偿机制规则存储（随世界存档隔离）。
  */
 public class CompensationStorage {
-    private static final Path FILE = FabricLoader.getInstance()
-        .getGameDir().resolve("npctalltome").resolve("compensation_rules.json");
     private static final List<CompensationRule> CACHE = new ArrayList<>();
     private static final Map<UUID, Integer> DEATH_COUNTS = new HashMap<>();
     private static boolean loaded = false;
+
+    static {
+        NpcAiPaths.registerResetHook(CompensationStorage::resetCache);
+    }
+
+    private static Path file() {
+        return NpcAiPaths.resolve("compensation_rules.json");
+    }
+
+    private static synchronized void resetCache() {
+        CACHE.clear();
+        DEATH_COUNTS.clear();
+        loaded = false;
+    }
 
     public static List<CompensationRule> getAll() {
         ensureLoaded();
@@ -48,27 +58,22 @@ public class CompensationStorage {
         save();
     }
 
-    public static void save() {
-        try {
-            Files.createDirectories(FILE.getParent());
-            JsonArray arr = new JsonArray();
-            for (CompensationRule rule : CACHE) {
-                arr.add(rule.toJson());
-            }
-            JsonObject counts = new JsonObject();
-            for (Map.Entry<UUID, Integer> e : DEATH_COUNTS.entrySet()) {
-                counts.addProperty(e.getKey().toString(), e.getValue());
-            }
-            JsonObject root = new JsonObject();
-            root.add("rules", arr);
-            root.add("counts", counts);
-            Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(root));
-        } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to save compensation rules", e);
+    public static synchronized void save() {
+        JsonArray arr = new JsonArray();
+        for (CompensationRule rule : CACHE) {
+            arr.add(rule.toJson());
         }
+        JsonObject counts = new JsonObject();
+        for (Map.Entry<UUID, Integer> e : DEATH_COUNTS.entrySet()) {
+            counts.addProperty(e.getKey().toString(), e.getValue());
+        }
+        JsonObject root = new JsonObject();
+        root.add("rules", arr);
+        root.add("counts", counts);
+        AtomicFiles.writeStringAsync(file(), new GsonBuilder().setPrettyPrinting().create().toJson(root), "compensation_rules");
     }
 
-    private static void ensureLoaded() {
+    private static synchronized void ensureLoaded() {
         if (loaded) return;
         load();
         loaded = true;
@@ -78,8 +83,9 @@ public class CompensationStorage {
         CACHE.clear();
         DEATH_COUNTS.clear();
         try {
-            if (Files.exists(FILE)) {
-                String text = Files.readString(FILE);
+            Path f = file();
+            if (Files.exists(f)) {
+                String text = Files.readString(f);
                 JsonObject root = JsonParser.parseString(text).getAsJsonObject();
                 if (root.has("rules")) {
                     for (JsonElement e : root.getAsJsonArray("rules")) {
@@ -93,7 +99,7 @@ public class CompensationStorage {
                 }
             }
         } catch (Exception e) {
-            NpcAiMod.LOGGER.error("Failed to load compensation rules", e);
+            NpcAiLog.LOGGER.error("Failed to load compensation rules", e);
         }
     }
 }

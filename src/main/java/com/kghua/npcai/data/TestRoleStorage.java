@@ -1,43 +1,56 @@
 package com.kghua.npcai.data;
 
+import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.kghua.npcai.NpcAiMod;
-import net.fabricmc.loader.api.FabricLoader;
+import com.kghua.npcai.NpcAiLog;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 测试角色存储：&lt;游戏目录&gt;/npctalltome/test_roles.json。
+ * 测试角色存储：&lt;世界存档&gt;/npctalltome/test_roles.json。
  * 结构：{ "version": 1, "entries": [ {id, roleId, chance, startMs, endMs, createdBy, createdAt} ] }
  * 只存当天窗口；加载时丢弃坏条目（概率越界、时间倒置、角色为空）。
  */
 public class TestRoleStorage {
-    private static final Path FILE = FabricLoader.getInstance()
-        .getGameDir().resolve("npctalltome").resolve("test_roles.json");
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final List<TestRoleEntry> ENTRIES = new ArrayList<>();
     private static boolean loaded = false;
 
-    public static List<TestRoleEntry> getAll() {
+    static {
+        NpcAiPaths.registerResetHook(TestRoleStorage::resetCache);
+    }
+
+    private static Path file() {
+        return NpcAiPaths.resolve("test_roles.json");
+    }
+
+    private static synchronized void resetCache() {
+        ENTRIES.clear();
+        loaded = false;
+    }
+
+    public static synchronized List<TestRoleEntry> getAll() {
         ensureLoaded();
         return new ArrayList<>(ENTRIES);
     }
 
-    public static void add(TestRoleEntry entry) {
+    public static synchronized void add(TestRoleEntry entry) {
         ensureLoaded();
         if (entry == null || !entry.isValid()) return;
         ENTRIES.add(entry);
         save();
     }
 
-    public static boolean remove(String id) {
+    public static synchronized boolean remove(String id) {
         ensureLoaded();
         if (id == null) return false;
         boolean removed = ENTRIES.removeIf(e -> id.equals(e.id()));
@@ -47,7 +60,6 @@ public class TestRoleStorage {
 
     private static void save() {
         try {
-            Files.createDirectories(FILE.getParent());
             JsonObject root = new JsonObject();
             root.addProperty("version", 1);
             JsonArray arr = new JsonArray();
@@ -55,9 +67,9 @@ public class TestRoleStorage {
                 arr.add(e.toJson());
             }
             root.add("entries", arr);
-            Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(root));
+            AtomicFiles.writeString(file(), GSON.toJson(root));
         } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to save test roles", e);
+            NpcAiLog.LOGGER.error("Failed to save test roles", e);
         }
     }
 
@@ -68,9 +80,11 @@ public class TestRoleStorage {
     }
 
     private static void load() {
+        ENTRIES.clear();
+        Path file = file();
         try {
-            if (!Files.exists(FILE)) return;
-            JsonElement rootEl = JsonParser.parseString(Files.readString(FILE));
+            if (!Files.exists(file)) return;
+            JsonElement rootEl = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
             if (!rootEl.isJsonObject()) return;
             JsonObject root = rootEl.getAsJsonObject();
             if (!root.has("entries") || !root.get("entries").isJsonArray()) return;
@@ -82,7 +96,7 @@ public class TestRoleStorage {
                 }
             }
         } catch (Exception e) {
-            NpcAiMod.LOGGER.error("Failed to load test roles", e);
+            NpcAiLog.LOGGER.error("Failed to load test roles", e);
         }
     }
 }

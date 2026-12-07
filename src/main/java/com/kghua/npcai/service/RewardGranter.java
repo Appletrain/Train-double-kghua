@@ -4,7 +4,7 @@ import com.habitrain.lottery.api.player.HabiAssetResult;
 import com.habitrain.lottery.api.player.HabiCardApi;
 import com.habitrain.lottery.api.player.HabiCardKind;
 import com.habitrain.lottery.api.player.HabiFailure;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
@@ -52,12 +52,12 @@ public final class RewardGranter {
                 HabiAssetResult res = HabiCardApi.add(player, kind, cards[i]);
                 if (res == null || !res.ok()) {
                     HabiFailure f = res == null ? HabiFailure.INTERNAL_ERROR : res.failure();
-                    NpcAiMod.LOGGER.warn("[发卡] {} 的 {} +{} 未完全发放：{}",
+                    NpcAiLog.LOGGER.warn("[发卡] {} 的 {} +{} 未完全发放：{}",
                         player.getName().getString(), kind.id(), cards[i],
                         f == null ? "未知原因" : f.message());
                 }
             } catch (Throwable t) {
-                NpcAiMod.LOGGER.error("[发卡] {} 的 {} +{} 发放异常",
+                NpcAiLog.LOGGER.error("[发卡] {} 的 {} +{} 发放异常",
                     player.getName().getString(), kind.id(), cards[i], t);
             }
         }
@@ -71,8 +71,14 @@ public final class RewardGranter {
      */
     public static void noteLegacyLottery(ServerPlayer player, int lottery) {
         if (lottery > 0 && player != null) {
-            NpcAiMod.LOGGER.info("[发卡] {} 的旧「抽奖次数 +{}」已忽略（新抽奖系统无此资产）",
-                player.getName().getString(), lottery);
+            noteLegacyLottery(player.getName().getString(), lottery);
+        }
+    }
+
+    public static void noteLegacyLottery(String playerName, int lottery) {
+        if (lottery > 0 && playerName != null && !playerName.isBlank()) {
+            NpcAiLog.LOGGER.info("[发卡] {} 的旧「抽奖次数 +{}」已忽略（新抽奖系统无此资产）",
+                playerName, lottery);
         }
     }
 }

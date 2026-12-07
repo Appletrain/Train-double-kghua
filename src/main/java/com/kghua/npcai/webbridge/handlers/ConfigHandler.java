@@ -40,7 +40,7 @@ public class ConfigHandler implements CommandDispatcher.Handler {
                     throw new WebException("E_VALIDATION", "配置项无效，请检查后重试");
                 }
                 if (result.reconnect()) {
-                    WebBridge.forceReconnect();
+                    CommandDispatcher.afterResponse(WebBridge::forceReconnect);
                 }
                 yield WebConfig.snapshot();
             }

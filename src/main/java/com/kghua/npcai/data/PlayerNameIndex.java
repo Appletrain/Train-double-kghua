@@ -4,14 +4,13 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
@@ -39,12 +38,18 @@ import java.util.UUID;
  * <b>此文件是玩家数据解析的根基，请勿手工删除</b>（删了也不丢资产，重连/重启即重建）。
  */
 public final class PlayerNameIndex {
-    private static final Path FILE = FabricLoader.getInstance()
-        .getGameDir().resolve("npctalltome").resolve("players_index.json");
+    static {
+        NpcAiPaths.registerResetHook(PlayerNameIndex::resetCache);
+    }
 
-    /** 服务器自己维护的正版/离线档案缓存（跑服目录下）；用于给索引播种。 */
-    private static final Path USER_CACHE = FabricLoader.getInstance()
-        .getGameDir().resolve("usercache.json");
+    private static Path file() {
+        return NpcAiPaths.resolve("players_index.json");
+    }
+
+    private static synchronized void resetCache() {
+        INDEX.clear();
+        loaded = false;
+    }
 
     /** name(lowercase) → 条目。TreeMap：文件内容按键排序，diff/人工核对友好。 */
     private static final TreeMap<String, Entry> INDEX = new TreeMap<>();
@@ -69,7 +74,7 @@ public final class PlayerNameIndex {
         if (cur != null && cur.uuid().equals(uuid) && cur.name().equals(name)) return;
         INDEX.put(key, new Entry(name, uuid));
         save();
-        NpcAiMod.LOGGER.info("[玩家索引] 记录 {} → {}", name, uuid);
+        NpcAiLog.LOGGER.info("[玩家索引] 记录 {} → {}", name, uuid);
     }
 
     /** 大小写无关查询；未记录返回 null。 */
@@ -93,9 +98,10 @@ public final class PlayerNameIndex {
     private static void load() {
         loaded = true;
         INDEX.clear();
-        if (Files.exists(FILE)) {
+        Path file = file();
+        if (Files.exists(file)) {
             try {
-                JsonObject root = JsonParser.parseString(Files.readString(FILE, StandardCharsets.UTF_8)).getAsJsonObject();
+                JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
                 if (root.has("players") && root.get("players").isJsonObject()) {
                     for (Map.Entry<String, JsonElement> en : root.getAsJsonObject("players").entrySet()) {
                         try {
@@ -106,7 +112,7 @@ public final class PlayerNameIndex {
                     }
                 }
             } catch (Exception e) {
-                NpcAiMod.LOGGER.error("[玩家索引] 读取失败（将以空索引继续，JOIN 时会重建）", e);
+                NpcAiLog.LOGGER.error("[玩家索引] 读取失败（将以空索引继续，JOIN 时会重建）", e);
             }
         }
         if (seedFromUserCache()) save();   // 播种结果落盘：此后即便 usercache 被清也能解析
@@ -114,10 +120,12 @@ public final class PlayerNameIndex {
 
     /** usercache.json 播种：补齐「装 3.2.4 前就玩过、还没重连」的名字。返回是否有新增。 */
     private static boolean seedFromUserCache() {
-        if (!Files.exists(USER_CACHE)) return false;
+        if (NpcAiPaths.isTestRootSet()) return false;
+        Path userCache = FabricLoader.getInstance().getGameDir().resolve("usercache.json");
+        if (!Files.exists(userCache)) return false;
         boolean added = false;
         try {
-            JsonArray arr = JsonParser.parseString(Files.readString(USER_CACHE, StandardCharsets.UTF_8)).getAsJsonArray();
+            JsonArray arr = JsonParser.parseString(Files.readString(userCache, StandardCharsets.UTF_8)).getAsJsonArray();
             for (JsonElement el : arr) {
                 try {
                     JsonObject o = el.getAsJsonObject();
@@ -131,14 +139,13 @@ public final class PlayerNameIndex {
                 } catch (Exception ignored) { /* 单条坏数据跳过 */ }
             }
         } catch (Exception e) {
-            NpcAiMod.LOGGER.warn("[玩家索引] usercache 播种失败（不影响 JOIN 写入）: {}", e.toString());
+            NpcAiLog.LOGGER.warn("[玩家索引] usercache 播种失败（不影响 JOIN 写入）: {}", e.toString());
         }
         return added;
     }
 
     private static void save() {
         try {
-            Files.createDirectories(FILE.getParent());
             JsonObject players = new JsonObject();
             for (Map.Entry<String, Entry> e : INDEX.entrySet()) {
                 JsonObject o = new JsonObject();
@@ -149,15 +156,9 @@ public final class PlayerNameIndex {
             JsonObject root = new JsonObject();
             root.addProperty("note", "玩家名(lowercase) → 服务器实际 UUID。JOIN 时写入 + usercache 播种；请勿手工删除。");
             root.add("players", players);
-            Path tmp = FILE.resolveSibling(FILE.getFileName() + ".tmp");
-            Files.writeString(tmp, root.toString(), StandardCharsets.UTF_8);
-            try {
-                Files.move(tmp, FILE, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (Exception moveEx) {
-                Files.move(tmp, FILE, StandardCopyOption.REPLACE_EXISTING);   // 个别文件系统不支持原子 move
-            }
+            AtomicFiles.writeString(file(), root.toString());
         } catch (Exception e) {
-            NpcAiMod.LOGGER.error("[玩家索引] 写入失败", e);
+            NpcAiLog.LOGGER.error("[玩家索引] 写入失败", e);
         }
     }
 }

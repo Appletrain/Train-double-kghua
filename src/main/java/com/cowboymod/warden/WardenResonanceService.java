@@ -1,5 +1,6 @@
 package com.cowboymod.warden;
 
+import com.cowboymod.WesternCowboyComponent;
 import com.cowboymod.warden.network.WardenAnimNet;
 import com.cowboymod.warden.network.WardenAnimPayload;
 import net.minecraft.core.BlockPos;
@@ -91,6 +92,7 @@ public final class WardenResonanceService {
     private static void hardControlAudience(ServerLevel level, ServerPlayer warden, int ticks) {
         for (ServerPlayer target : level.players()) {
             if (target == warden || target.isSpectator() || !target.isAlive()) continue;
+            if (WesternCowboyComponent.isDuelActive(target.getUUID())) continue;
             target.addEffect(new MobEffectInstance(ModEffects.MOVE_BANED, ticks, 0, false, false, true));
             target.addEffect(new MobEffectInstance(ModEffects.INVENTORY_BANED, ticks, 0, false, false, true));
             target.addEffect(new MobEffectInstance(ModEffects.USED_BANED, ticks, 0, false, false, true));

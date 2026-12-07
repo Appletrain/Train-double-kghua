@@ -6,7 +6,7 @@ import com.google.gson.JsonObject;
 import com.habitrain.lottery.api.player.HabiSkinPlayerApi;
 import com.habitrain.lottery.api.skin.SkinDefinition;
 import com.habitrain.lottery.api.skin.SkinQuality;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import com.kghua.npcai.webbridge.WebException;
 import net.minecraft.network.chat.Component;
@@ -24,11 +24,11 @@ import java.util.UUID;
  * 挂牌数据存网站 SQLite（网页侧）；本服务的 create/buy 只做皮肤/金币的权威转移。
  *
  * <p>2.6.1（09-17）：皮肤/金币读写全部改走作者官方 API（{@link HabiSkinPlayerApi} /
- * {@link HabiLotteryApi}），「在线走 SRE、离线走 store + flush」的两套写法合并成一套——
+ * {@code HabiLotteryApi}），「在线走 SRE、离线走 store + flush」的两套写法合并成一套——
  * 作者 API 自己会在玩家在线时把结果镜像回 SRE 运行时。皮肤类型白名单也不再硬编码
  * （原来写死 knife/gun/bat/grenade/hat），改用作者注册的 {@link SkinDefinition#SUPPORTED_TYPES}，
  * 作者以后加类型（帽子就是这么来的）这里不用改。
- * 所有写操作由 WebBridge 主线程串行派发，天然原子；buy 重校验「卖家仍持有」兜底并发重复购买。
+ * 写操作由 WebBridge 主线程串行派发，但跨玩家/跨文件不具备原子性；持久账本保护不确定结果。
  *
  * <p>2.6.2（09-18）：**删除「买家离线 → 排队」分支，离线也当场转移**（09-18 帽子重复成交事故根因）。
  * 排队把一笔交易拆成两步：网站收到 {@code queued} 就结算 K币并下架挂牌，而卖家的 lock 要等买家上线才跑。
@@ -59,14 +59,6 @@ public final class TradeService {
     public static final String RESET_CONFIRM = "清空交易";
     public static final String REPAIR_CONFIRM = "修复皮肤份数";
     private static final int REPAIR_MAX_ITEMS = 500;
-
-    /** 已处理 settleId 的 LRU（防网站重试/Node 重启重放导致重复交易；≤5000 内存有界；与 CardTradeService 同款） */
-    private static final Map<String, Boolean> SEEN = new LinkedHashMap<>(5000, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
-            return size() > 5000;
-        }
-    };
 
     private TradeService() {}
 
@@ -115,28 +107,42 @@ public final class TradeService {
      * 成交记一条已完成历史（PendingTradeQueue.recordDone，带 settleId 与 quantity），买卖双方在「我的订单」可见。
      * coinless 恒为 true（网站在 K币模式下总是这么发）：mod 侧不动钱。
      */
+    private static final String BUY_LEDGER_OP = "trade.buy";
+
     public static JsonObject buy(MinecraftServer server, String buyerGameId, String sellerGameId,
             String type, String skin, long price, boolean coinless, String settleId, int quantity) throws WebException {
-        if (hasSeen(settleId)) {
-            NpcAiMod.LOGGER.info("[交易] settleId 重复（已执行过，直接返回）：{}", settleId);
-            return duplicateResult(price);
+        SettlementLedger.requireSettleId(settleId);
+        if (buyerGameId == null || buyerGameId.isBlank() || buyerGameId.length() > 32
+                || sellerGameId == null || sellerGameId.isBlank() || sellerGameId.length() > 32) {
+            throw new WebException("E_VALIDATION", "玩家无效");
         }
+        requireTradeReady(type, skin, price);
+        requireQuantity(quantity);
         UUID buyerUuid = OfflineUuid.of(buyerGameId);
         UUID sellerUuid = OfflineUuid.of(sellerGameId);
-        Plan plan = preflight(type, skin, price, buyerUuid, sellerUuid, coinless, quantity);
-
-        JsonObject r = transfer(buyerUuid, buyerGameId, sellerGameId, sellerUuid, type, skin, price, true, plan, settleId);
-        if (settleId != null && !settleId.isBlank()) {
-            synchronized (SEEN) {
-                SEEN.put(settleId, Boolean.TRUE);
-            }
-        }
-        ServerPlayer buyer = server.getPlayerList().getPlayerByName(buyerGameId);
-        if (buyer != null) {
-            buyer.sendSystemMessage(Component.literal("§a交易成功：" + type + ":" + skin
-                + (quantity > 1 ? " ×" + quantity + " 份" : "") + " 已到账！"));
-        }
-        return r;
+        String canonical = canonicalType(type);
+        SettlementLedger.Transaction tx = SettlementLedger.start(BUY_LEDGER_OP, settleId,
+            "buy|" + buyerUuid + "|" + sellerUuid + "|" + canonical + "|" + skin + "|" + price + "|" + quantity);
+        if (tx.duplicate()) return duplicateResult(price);
+        return tx.execute(() -> {
+            HabiAssets.requireReady();
+            noteLegacyCoinless(coinless);
+            SkinGiftService.TransferPlan plan = SkinGiftService.plan(sellerUuid, buyerUuid, canonical, skin, quantity);
+            JsonObject r = SkinGiftService.transferSkins(sellerUuid, buyerUuid, canonical, skin, plan, tx);
+            tx.commit("remaining=" + r.get("remaining").getAsInt());
+            tx.afterCommit("order.history", () -> PendingTradeQueue.recordDone(
+                buyerGameId, sellerGameId, canonical, skin, price, settleId, quantity));
+            tx.afterCommit("invalidate.buyer", () -> com.cowboymod.kcard.KcardOwnershipCache.invalidate(buyerUuid));
+            tx.afterCommit("invalidate.seller", () -> com.cowboymod.kcard.KcardOwnershipCache.invalidate(sellerUuid));
+            tx.afterCommit("notice", () -> {
+                ServerPlayer buyer = server == null ? null : server.getPlayerList().getPlayerByName(buyerGameId);
+                if (buyer != null) buyer.sendSystemMessage(Component.literal("§a交易成功：" + type + ":" + skin
+                    + (quantity > 1 ? " ×" + quantity + " 份" : "") + " 已到账！"));
+            });
+            r.addProperty("paid", price);
+            r.addProperty("coinless", true);
+            return r;
+        });
     }
 
     /**
@@ -150,200 +156,16 @@ public final class TradeService {
      */
     static JsonObject buyForQueue(MinecraftServer server, ServerPlayer buyer, String sellerGameId,
             String type, String skin, long price, boolean coinless, int quantity) throws WebException {
-        String buyerGameId = buyer.getName().getString();
-        UUID buyerUuid = OfflineUuid.of(buyerGameId);
-        UUID sellerUuid = OfflineUuid.of(sellerGameId);
-        Plan plan = preflight(type, skin, price, buyerUuid, sellerUuid, coinless, quantity);
-        return transfer(buyerUuid, buyerGameId, sellerGameId, sellerUuid, type, skin, price, false, plan, null);
-    }
-
-    /** 一次成交的转移计划：copyMode=true 走份数语义（3.1.1）；sellerCopies/quantity 仅在 copyMode 下有意义 */
-    private record Plan(boolean copyMode, int sellerCopies, int quantity) {}
-
-    /**
-     * 前置校验（卖家有效份数 + 买家状态）。入队分支与在线分支共用。
-     *
-     * 3.0.0：原来的「经济接管 + 买家金币」两项已删——mod 侧不再持有任何货币，
-     * K币的余额预检与扣收全在网站账本（{@code rest_kwallets}）里完成，这里的职责收窄为
-     * **只保证皮肤这一件实物的转移不会重复**。
-     *
-     * 3.1.1 份数语义（copyMode）：
-     * - 卖家有效份数 = 已解锁 ? max(1, 份数) : 0。已解锁但份数缺记录按 1（normalize 会给已解锁的补 1，
-     *   这里的 max 只兜写盘间隙）；**未解锁但份数残留**（旧整行 lock 不改份数）按 0 —— 绝不二次卖出；
-     * - 份数读不出来（SkinCopies.count=-1）→ 本单整体回退旧语义，抛错比按 0 处理安全；
-     * - 买家已拥有**不再拒绝**（买到的是第 N+1 份，E_ALREADY_OWNED 在份数模式下不存在）。
-     * 旧语义（无份数环境）完全保持原逻辑，含买家已拥有的拒绝。
-     *
-     * 3.2.4 整批：卖家有效份数必须 ≥ quantity；无份数环境（含份数读取降级）只放行 quantity=1。
-     */
-    private static Plan preflight(String type, String skin, long price, UUID buyerUuid, UUID sellerUuid,
-            boolean coinless, int quantity) throws WebException {
-        requireTradeReady(type, skin, price);
-        requireQuantity(quantity);
-        noteLegacyCoinless(coinless);
-        String canonical = canonicalType(type);
-
-        boolean sellerUnlocked = HabiSkinPlayerApi.isUnlocked(sellerUuid, canonical, skin);
-        boolean copyMode = SkinCopies.available();
-        int sellerCopies = -1;
-        if (copyMode) {
-            int cnt = SkinCopies.count(sellerUuid, canonical, skin);
-            if (cnt < 0) {
-                copyMode = false; // 份数读取失败 → 本单回退旧语义
-            } else {
-                sellerCopies = sellerUnlocked ? Math.max(1, cnt) : 0;
-            }
-        }
-
-        if (copyMode) {
-            if (sellerCopies < quantity) {
-                throw new WebException("E_NOT_FOUND", quantity > 1
-                    ? "卖家剩余份数不足（剩 " + sellerCopies + " 份）"
-                    : "该皮肤已被售出");
-            }
-        } else {
-            if (quantity > 1) {
-                throw new WebException("E_UNSUPPORTED", "当前服务器不支持整批购买");
-            }
-            if (!sellerUnlocked) {
-                throw new WebException("E_NOT_FOUND", "该皮肤已被售出");
-            }
-            if (HabiSkinPlayerApi.isUnlocked(buyerUuid, canonical, skin)) {
-                throw new WebException("E_ALREADY_OWNED", "您已有该皮肤！");
-            }
-        }
-        return new Plan(copyMode, sellerCopies, quantity);
-    }
-
-    /**
-     * 转移核心：**只搬皮肤这一件实物，不碰任何货币**。
-     *
-     * 3.0.0（09-29）的重大简化：金币随抽奖换血消失后，这里不再有「扣买家的钱 / 给卖家 95%」这两步，
-     * 于是原来那个「扣款失败就把皮肤锁回去」的回滚分支也一并没了——皮肤解锁是唯一写操作，
-     * 失败了直接抛，不存在「钱已扣、货未到」的中间态。K币的扣收与 95% 分成由网站账本在同一事务里做。
-     *
-     * 顺序（仍然是：买家先到手，卖家再脱手）：
-     * 1. 买家到手：未解锁 → 官方 unlock（份数自动播种 1，quantity>1 再 set 成 quantity）；
-     *    已解锁且份数模式 → 份数 +quantity（3.1.1 的 +1、3.2.4 起整批）；
-     * 2. 卖家脱手（{@link #releaseSeller}）：份数 -quantity，还有剩就不动锁定；整个批次卖空才卸装 + lock；
-     * 3. 卖家侧任一步失败 → {@link #undoBuyer} 反向回滚买家侧，交易整体不成立。
-     *
-     * 买家在线/离线走同一条路径（作者 API 的 uuid 版离线同样权威落盘），
-     * record=true 时补一条已完成历史（队列结算路径不重复记，由队列自己标记条目）。
-     */
-    private static JsonObject transfer(UUID buyerUuid, String buyerGameId, String sellerGameId,
-            UUID sellerUuid, String type, String skin, long price, boolean record, Plan plan,
-            String settleId) throws WebException {
-        String canonical = canonicalType(type);
-        boolean buyerAlready = HabiSkinPlayerApi.isUnlocked(buyerUuid, canonical, skin);
-
-        // ---- 1) 买家先到手 ----
-        if (buyerAlready && !plan.copyMode()) {
-            throw new WebException("E_ALREADY_OWNED", "您已有该皮肤！"); // 旧语义防御（preflight 已拦，正常不可达）
-        }
-        if (buyerAlready) {
-            if (!SkinCopies.add(buyerUuid, canonical, skin, plan.quantity())) {
-                throw new WebException("E_INTERNAL", "皮肤份数增加失败");
-            }
-        } else {
-            HabiAssets.require(HabiSkinPlayerApi.unlock(buyerUuid, canonical, skin), "皮肤解锁失败");
-            // 整批：unlock 只播种 1 份，补 set 成 quantity（含份数残留的买家——set 覆盖而非叠加，语义精确）
-            if (plan.quantity() > 1 && !SkinCopies.set(buyerUuid, canonical, skin, plan.quantity())) {
-                // set 失败已内部回滚；再把刚解锁的买家锁回去——成交未成立，绝不留下「白得 1 份」
-                try {
-                    HabiAssets.require(HabiSkinPlayerApi.lock(buyerUuid, canonical, skin), "皮肤回滚失败");
-                } catch (Throwable t) {
-                    NpcAiMod.LOGGER.error("[交易] 买家解锁回滚失败（需人工核对）：{} {}:{}", buyerUuid, canonical, skin, t);
-                }
-                throw new WebException("E_INTERNAL", "皮肤份数设置失败");
-            }
-        }
-
-        // ---- 2) 卖家脱手（失败 → 回滚买家） ----
-        int remaining;
-        try {
-            remaining = releaseSeller(sellerUuid, canonical, skin, plan);
-        } catch (Throwable t) {
-            undoBuyer(buyerUuid, buyerAlready, canonical, skin, plan);
-            if (t instanceof WebException we) throw we;
-            throw new WebException("E_INTERNAL", "皮肤转移失败");
-        }
-
-        // 成交即记一条已完成历史（queue 结算路径不重复记，由队列自己标记条目）
-        if (record) {
-            PendingTradeQueue.recordDone(buyerGameId, sellerGameId, canonical, skin, price, settleId, plan.quantity());
-        }
-
-        // coinless 恒为 true（网站在 K币模式下总是这么发）：mod 侧不动钱，
-        // 这个字段是给网站确认「货币那半边没被我们碰过」用的。
-        JsonObject r = new JsonObject();
-        r.addProperty("paid", price);
-        r.addProperty("coinless", true);
-        r.addProperty("remaining", remaining);
-        r.addProperty("quantity", plan.quantity());
-        r.addProperty("copyMode", plan.copyMode());
-        return r;
-    }
-
-    /**
-     * 卖家脱手：份数 -quantity；还有剩 → 只降份数（不 lock、不卸装，玩家继续穿着/可用）；
-     * 整个批次卖空（剩余 0）→ 卸装 + lock + 清份数。
-     * 归零分支的顺序刻意「先 lock 后清份数」：任何中途崩溃只会留下 unlocked=false + 份数残留
-     * （死数据：preflight 的有效份数公式按 0 处理），绝不留下「还能穿/还能卖」的活数据。
-     * @return 卖家剩余份数（旧语义恒 0）
-     */
-    private static int releaseSeller(UUID sellerUuid, String canonical, String skin, Plan plan) throws WebException {
-        if (!plan.copyMode()) {
-            // 旧语义（无份数环境）：卸装 + 整行锁定
-            if (skin.equals(HabiSkinPlayerApi.equipped(sellerUuid, canonical))) {
-                HabiAssets.require(HabiSkinPlayerApi.equip(sellerUuid, canonical, "default"), "皮肤卸下失败");
-            }
-            HabiAssets.require(HabiSkinPlayerApi.lock(sellerUuid, canonical, skin), "皮肤移除失败");
-            return 0;
-        }
-
-        int remaining = Math.max(0, plan.sellerCopies() - plan.quantity());
-        if (remaining > 0) {
-            if (!SkinCopies.set(sellerUuid, canonical, skin, remaining)) {
-                throw new WebException("E_INTERNAL", "皮肤份数更新失败");
-            }
-            return remaining;
-        }
-
-        if (skin.equals(HabiSkinPlayerApi.equipped(sellerUuid, canonical))) {
-            HabiAssets.require(HabiSkinPlayerApi.equip(sellerUuid, canonical, "default"), "皮肤卸下失败");
-        }
-        HabiAssets.require(HabiSkinPlayerApi.lock(sellerUuid, canonical, skin), "皮肤移除失败");
-        if (!SkinCopies.set(sellerUuid, canonical, skin, 0)) {
-            // 只影响账本整洁（unlocked 已为 false，preflight 不会再放行上架）；不因它毁掉已完成的成交
-            NpcAiMod.LOGGER.warn("[交易] 卖家份数清零失败（不影响成交）：{} {}:{}", sellerUuid, canonical, skin);
-        }
-        return 0;
-    }
-
-    /** 卖家脱手失败 → 回滚买家侧到手操作（尽力而为；失败只记日志，交由网站恢复扫描兜底） */
-    private static void undoBuyer(UUID buyerUuid, boolean buyerAlready, String canonical, String skin, Plan plan) {
-        try {
-            if (buyerAlready) {
-                if (!SkinCopies.add(buyerUuid, canonical, skin, -plan.quantity())) {
-                    NpcAiMod.LOGGER.error("[交易] 买家份数回滚失败：{} {}:{}", buyerUuid, canonical, skin);
-                }
-            } else {
-                // 刚解锁的买家：锁回去。unlock 播种的份数留着无碍——等价于「卖掉又退回」的陈旧态，
-                // 有效份数公式（未解锁 → 0）不会再把它算成可售
-                HabiAssets.require(HabiSkinPlayerApi.lock(buyerUuid, canonical, skin), "皮肤回滚失败");
-            }
-        } catch (Throwable t) {
-            NpcAiMod.LOGGER.error("[交易] 买家回滚失败（需人工核对）：{} {}:{}", buyerUuid, canonical, skin, t);
-        }
-    }
-
-    /** settleId 是否已处理过（空 settleId 恒 false = 不幂等，兼容旧网站协议） */
-    private static boolean hasSeen(String settleId) {
-        if (settleId == null || settleId.isBlank()) return false;
-        synchronized (SEEN) {
-            return SEEN.containsKey(settleId);
-        }
+        // Historical entries have no trustworthy settlement identity. Never invent a new random key
+        // or infer success from current ownership: either can replay a previously applied transfer.
+        NpcAiLog.LOGGER.error("[交易] 旧排队单缺少稳定结算键，停止自动执行 buyer={} seller={} type={} skin={} price={} quantity={}",
+            buyer == null ? "unknown" : buyer.getName().getString(), sellerGameId, type, skin, price, quantity);
+        // The legacy queue recognizes queued=true and keeps its original evidence; throwing here
+        // would mark it failed and allow its history retention policy to discard the only record.
+        JsonObject pending = new JsonObject();
+        pending.addProperty("queued", true);
+        pending.addProperty("needsReconciliation", true);
+        return pending;
     }
 
     /** 重复请求的统一回执（applied=false：网站恢复扫描遇到它按「已执行」结算） */
@@ -396,7 +218,7 @@ public final class TradeService {
 
     /**
      * 管理端交易重置（3.1.1）：{@code {dryRun:true}} 只回全量条目（审计，不落任何写）；
-     * {@code {confirm:'清空交易'}} 才真清——重写 pending_trades.json=[]。
+     * {@code {confirm:'清空交易'}} 只清已结算历史，保留历史待核对排队凭据。
      * 网站侧事务（未结算补偿 + 清 8 张表）**先于**本命令执行（见网站 trade/admin 路由注释）；
      * 本侧只负责清 mod 内存与文件。幂等：重复调用只是再清一次空表。
      */
@@ -424,6 +246,30 @@ public final class TradeService {
      * 无份数环境直接拒绝（否则会把「已卖出的份」又还回去）。
      */
     public static JsonObject repair(JsonObject args) throws WebException {
+        String settleId = args.has("settleId") && !args.get("settleId").isJsonNull()
+            ? args.get("settleId").getAsString() : "";
+        SettlementLedger.requireSettleId(settleId);
+        JsonElement items = args.get("items");
+        if (items == null || !items.isJsonArray()) throw new WebException("E_VALIDATION", "缺少修复清单");
+        SettlementLedger.requireNoPending("trade.repair", "repair-batch|");
+        SettlementLedger.Transaction batch = SettlementLedger.start("trade.repair", settleId, "repair-batch|" + items);
+        if (batch.duplicate()) {
+            JsonObject duplicate = new JsonObject();
+            duplicate.addProperty("duplicate", true);
+            duplicate.addProperty("applied", 0);
+            duplicate.addProperty("skipped", items.getAsJsonArray().size());
+            duplicate.addProperty("failed", 0);
+            duplicate.add("items", new JsonArray());
+            return duplicate;
+        }
+        return batch.execute(() -> {
+            JsonObject result = repairItems(args, batch);
+            batch.commit("applied=" + result.get("applied") + ";skipped=" + result.get("skipped"));
+            return result;
+        });
+    }
+
+    private static JsonObject repairItems(JsonObject args, SettlementLedger.Transaction batch) throws Exception {
         String confirm = args.has("confirm") && !args.get("confirm").isJsonNull()
             ? args.get("confirm").getAsString() : "";
         if (!REPAIR_CONFIRM.equals(confirm)) {
@@ -455,19 +301,21 @@ public final class TradeService {
             String skin = it.has("skin") && !it.get("skin").isJsonNull() ? it.get("skin").getAsString() : "";
             int sold;
             try {
-                sold = it.get("sold").getAsInt();
+                sold = SettlementArguments.integer(it, "sold", 0);
             } catch (Exception e) {
                 throw new WebException("E_VALIDATION", "修复条目不合法");
             }
             String canonical = canonicalType(type);
-            if (gameId.isBlank() || gameId.length() > 64 || sold < 1
+            if (gameId.isBlank() || gameId.length() > 32 || sold < 1
                 || !SkinDefinition.SUPPORTED_TYPES.contains(canonical)) {
                 throw new WebException("E_VALIDATION", "修复条目不合法");
             }
             requireSkinName(skin);
 
             String key = gameId + "|" + canonical + "|" + skin;
-            int already = TradeRepairStore.appliedSold(key);
+            UUID uuid = OfflineUuid.of(gameId);
+            SettlementLedger.requireNoPending("trade.repair", "repair|" + uuid + "|" + canonical + "|" + skin + "|");
+            int already = TradeRepairStore.appliedSold(uuid, canonical, skin);
             int delta = sold - already;
 
             JsonObject o = new JsonObject();
@@ -483,7 +331,6 @@ public final class TradeService {
                 continue;
             }
 
-            UUID uuid = OfflineUuid.of(gameId);
             int before = SkinCopies.count(uuid, canonical, skin);
             if (before < 0) {
                 o.addProperty("status", "failed");
@@ -493,31 +340,49 @@ public final class TradeService {
                 continue;
             }
             int remaining = Math.max(0, before - delta);
-            String err = null;
-            if (remaining >= 1 && !HabiSkinPlayerApi.isUnlocked(uuid, canonical, skin)) {
-                try {
-                    HabiAssets.require(HabiSkinPlayerApi.unlock(uuid, canonical, skin), "解除锁定失败");
-                } catch (WebException we) {
-                    err = we.getMessage();
+            // Cumulative repairs have an intrinsic stable identity independent of the request's ID.
+            // A new request ID cannot bypass an unresolved repair of this same sold checkpoint.
+            String parameters = "repair|" + uuid + "|" + canonical + "|" + skin + "|" + sold;
+            String repairId = SettlementLedger.sha256(parameters);
+            SettlementLedger.Transaction tx = SettlementLedger.start("trade.repair", repairId, parameters);
+            // The batch records its own attempted child operation before any child can mutate.
+            JsonObject itemResult = batch.mutate("repair.item=" + parameters, () -> {
+                if (tx.duplicate()) {
+                    o.addProperty("status", "skipped");
+                    o.addProperty("msg", "账本已提交该累计修复");
+                } else {
+                    tx.execute(() -> {
+                        tx.checkpoint("plan:before=" + before + ";previousSold=" + already + ";remaining=" + remaining);
+                        if (remaining >= 1 && !HabiSkinPlayerApi.isUnlocked(uuid, canonical, skin)) {
+                            tx.mutate("owner.unlock", () -> HabiAssets.require(
+                                HabiSkinPlayerApi.unlock(uuid, canonical, skin), "解除锁定失败"));
+                        }
+                        tx.mutate("owner.copies=" + remaining, () -> {
+                            if (!SkinCopies.set(uuid, canonical, skin, remaining)) {
+                                throw new WebException("E_INTERNAL", "份数更新失败");
+                            }
+                            return null;
+                        });
+                        tx.mutate("repair.cumulative=" + sold, () -> {
+                            if (!TradeRepairStore.record(key, sold)) {
+                                throw new WebException("E_INTERNAL", "累计修复凭据写入失败");
+                            }
+                            return null;
+                        });
+                        tx.commit("before=" + before + ";after=" + remaining + ";sold=" + sold);
+                        return null;
+                    });
+                    o.addProperty("before", before);
+                    o.addProperty("after", remaining);
+                    o.addProperty("status", "repaired");
                 }
-            }
-            if (err == null && !SkinCopies.set(uuid, canonical, skin, remaining)) {
-                err = "份数更新失败";
-            }
-            o.addProperty("before", before);
-            o.addProperty("after", remaining);
-            if (err == null) {
-                TradeRepairStore.record(key, sold);
-                o.addProperty("status", "repaired");
-                applied++;
-            } else {
-                o.addProperty("status", "failed");
-                o.addProperty("msg", err);
-                failed++;
-            }
-            results.add(o);
+                return o;
+            });
+            if (tx.duplicate()) skipped++;
+            else applied++;
+            results.add(itemResult);
         }
-        NpcAiMod.LOGGER.warn("[交易] 皮肤份数修复完成：应用 {} / 跳过 {} / 失败 {}", applied, skipped, failed);
+        NpcAiLog.LOGGER.warn("[交易] 皮肤份数修复完成：应用 {} / 跳过 {} / 失败 {}", applied, skipped, failed);
         JsonObject r = new JsonObject();
         r.addProperty("applied", applied);
         r.addProperty("skipped", skipped);
@@ -582,7 +447,7 @@ public final class TradeService {
      */
     private static void noteLegacyCoinless(boolean coinless) {
         if (!coinless) {
-            NpcAiMod.LOGGER.warn("[交易] 收到 coinless=false（旧协议）。mod 侧已无金币概念，按 coinless 处理；请更新网站版本");
+            NpcAiLog.LOGGER.warn("[交易] 收到 coinless=false（旧协议）。mod 侧已无金币概念，按 coinless 处理；请更新网站版本");
         }
     }
 }

@@ -1,10 +1,12 @@
 package com.cowboymod.mixin;
 
 import com.cowboymod.WesternCowboyComponent;
+import io.wifi.starrailexpress.index.tag.TMMItemTags;
 import io.wifi.starrailexpress.network.original.GunShootPayload;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -20,9 +22,16 @@ public class DuelGunPayloadMixin {
         if (shooter == null) return;
         Entity target = shooter.serverLevel().getEntity(payload.target());
         if (!(target instanceof ServerPlayer victim)) return;
+        if (!WesternCowboyComponent.isDuelPairFighting(shooter, victim)) return;
 
-        if (WesternCowboyComponent.onDuelHit(shooter, victim)) {
-            ci.cancel();
+        ItemStack mainHand = shooter.getMainHandItem();
+        if (!mainHand.isEmpty()
+                && mainHand.is(TMMItemTags.GUNS)
+                && !shooter.getCooldowns().isOnCooldown(mainHand.getItem())
+                && shooter.distanceToSqr(victim) < 30.0D * 30.0D
+                && shooter.hasLineOfSight(victim)) {
+            WesternCowboyComponent.onDuelHit(shooter, victim);
         }
+        ci.cancel();
     }
 }

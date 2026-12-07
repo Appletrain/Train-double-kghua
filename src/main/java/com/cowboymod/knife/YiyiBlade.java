@@ -40,11 +40,16 @@ public final class YiyiBlade {
     private YiyiBlade() {}
 
     public static void register() {
+        registerNetwork();
+        registerSkins();
+    }
+
+    public static void registerNetwork() {
+        YiyiBladeCratePool.register();
+    }
+
+    public static void registerSkins() {
         SPEC.register();
-        // 3.4.78 用户口径：一一刃是红皮，**只能从箱子里抽**（跟随事件视界；好感度不解锁）。
-        if (SPEC.available()) {
-            YiyiBladeCratePool.register();
-        }
     }
 
     /** 上游皮肤 API 是否可用（未注册时开箱池规则直接跳过）。 */

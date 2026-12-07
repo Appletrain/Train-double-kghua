@@ -22,16 +22,14 @@ public class CooldownRenderer {
 
         if (!manager.isOnCooldown(heldItem)) return;
 
-        Object cooldownsField = getField(manager, "cooldowns");
-        if (!(cooldownsField instanceof java.util.Map)) return;
-        
-        @SuppressWarnings("unchecked")
-        java.util.Map<Item, Object> cooldowns = (java.util.Map<Item, Object>) cooldownsField;
+        xiao.hua.mixin.ItemCooldownsAccessor accessor = (xiao.hua.mixin.ItemCooldownsAccessor) manager;
+        java.util.Map<Item, Object> cooldowns = accessor.hua$getCooldowns();
+        if (cooldowns == null) return;
         Object entry = cooldowns.get(heldItem);
-        if (entry == null) return;
+        if (!(entry instanceof xiao.hua.mixin.CooldownInstanceAccessor inst)) return;
 
-        long endTick = getLongField(entry, "endTime");
-        int tick = getIntField(manager, "tickCount");
+        int endTick = inst.hua$getEndTime();
+        int tick = accessor.hua$getTickCount();
         
         float remainingTicks = endTick - (tick + 1.0F);
         if (remainingTicks <= 0f) return;

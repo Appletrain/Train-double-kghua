@@ -6,8 +6,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -76,10 +74,12 @@ public final class WardenSoundLedger {
             if (sound) LAST_SOUND.put(player.getUUID(), now);
         }
 
-        // 过期清理（保留 20s 余量，足够任何窗口读取）
-        LAST_SOUND.values().removeIf(tick -> tick < now - 400L);
-        VOICE_UNTIL.values().removeIf(tick -> tick < now - 400L);
-        LAST_VOICE.values().removeIf(tick -> tick < now - 400L);
+        // 过期清理改为每 5 秒执行一次（保留 20s 余量，足够任何窗口读取）
+        if (now % 100L == 0L) {
+            LAST_SOUND.values().removeIf(tick -> tick < now - 400L);
+            VOICE_UNTIL.values().removeIf(tick -> tick < now - 400L);
+            LAST_VOICE.values().removeIf(tick -> tick < now - 400L);
+        }
     }
 
     public static void mark(Player player) {
@@ -133,8 +133,7 @@ public final class WardenSoundLedger {
         long now = level.getGameTime();
         double radiusSqr = radius * radius;
         int count = 0;
-        List<ServerPlayer> players = new ArrayList<>(level.players());
-        for (ServerPlayer player : players) {
+        for (ServerPlayer player : level.players()) {
             if (player.isSpectator() || !player.isAlive()) continue;
             if (exclude != null && exclude.equals(player.getUUID())) continue;
             long last = lastActiveTick(player.getUUID(), now);

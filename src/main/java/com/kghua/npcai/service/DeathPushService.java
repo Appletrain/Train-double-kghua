@@ -1,6 +1,6 @@
 package com.kghua.npcai.service;
 
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -64,7 +64,7 @@ public final class DeathPushService {
                     new ClickEvent(ClickEvent.Action.OPEN_URL, SITE_URL)));
             player.sendSystemMessage(link);
         } catch (Throwable t) {
-            NpcAiMod.LOGGER.warn("死亡推送发送失败（{}）", player == null ? "?" : player.getName().getString(), t);
+            NpcAiLog.LOGGER.warn("死亡推送发送失败（{}）", player == null ? "?" : player.getName().getString(), t);
         }
     }
 }

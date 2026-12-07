@@ -18,6 +18,7 @@ import io.wifi.starrailexpress.event.client.RoleInstinctEvents;
 import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.util.Color;
 import io.wifi.starrailexpress.util.TrueFalseAndCustomResult;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.ChatFormatting;
@@ -132,19 +133,35 @@ public final class ActorClient {
             }));
 
         // 观众身份同步：audienceId == null → 清除（观众死亡/演员变身/演员死亡/游戏结束）
-        // 分支2 时观众本人也会收到（audienceId == 自己 → isAudience），驱动演员伪装显示
+        // 分支2 时观众本人也会收到（isActor=false, isAudience=true），驱动演员伪装显示
         ClientPlayNetworking.registerGlobalReceiver(ActorAudiencePayload.TYPE,
             (payload, ctx) -> ctx.client().execute(() -> {
-                isActor = payload.audienceId() != null;
+                isActor = payload.isActor();
                 audienceId = payload.audienceId();
                 audienceName = payload.audienceName();
-                if (payload.audienceId() != null && payload.audienceId().equals(
-                        ctx.client().player != null ? ctx.client().player.getUUID() : null)) {
+                com.cowboymod.actor.ActorHandler.setClientKillerSideAudience(payload.killerSideAudience());
+                UUID selfId = ctx.client().player != null ? ctx.client().player.getUUID() : null;
+                if (!isActor && payload.audienceId() != null && payload.audienceId().equals(selfId)) {
                     isAudience = true; // 我是观众（分支2）
                 } else if (!isActor) {
                     isAudience = false;
                 }
             }));
+
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            for (UUID id : SKINS.keySet()) {
+                RoleNameRenderer.displayTags.remove(id);
+            }
+            SKINS.clear();
+            audienceId = null;
+            audienceName = null;
+            isActor = false;
+            isAudience = false;
+            killerDisguiseId = null;
+            civilianDisguiseId = null;
+            civilianDisguiseAudience = null;
+            com.cowboymod.actor.ActorHandler.setClientKillerSideAudience(false);
+        });
 
         // 杀手伪装身份同步（全员广播；actorId == null → 清除）
         ClientPlayNetworking.registerGlobalReceiver(ActorKillerDisguisePayload.TYPE,

@@ -13,8 +13,10 @@ import java.util.List;
 
 public class CowboyConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path CONFIG_PATH = FabricLoader.getInstance()
-        .getConfigDir().resolve("western_cowboy.json");
+
+    private static Path configPath() {
+        return FabricLoader.getInstance().getConfigDir().resolve("western_cowboy.json");
+    }
 
     // 配置文件版本号，mod 更新后递增可强制覆盖用户旧配置
     public static final int CONFIG_VERSION = 1;
@@ -75,16 +77,17 @@ public class CowboyConfig {
     ));
 
     // ===== Duel Timings =====
-    public static int duelCooldownSeconds = 300;    // 5 minutes
-    public static int duelCostGold = 250;
+    public static int duelCooldownSeconds = 240;    // 4 minutes
+    public static int duelCostGold = 200;
     public static int countdownSeconds = 3;          // 3-2-1 countdown
     public static int duelDurationSeconds = 35;      // max duel time
     public static double maxTargetDistance = 18.0;   // blocks
 
     public static void load() {
-        if (Files.exists(CONFIG_PATH)) {
+        Path configPath = configPath();
+        if (Files.exists(configPath)) {
             try {
-                ConfigData data = GSON.fromJson(Files.readString(CONFIG_PATH), ConfigData.class);
+                ConfigData data = GSON.fromJson(Files.readString(configPath), ConfigData.class);
                 if (data != null && data.configVersion == CONFIG_VERSION) {
                     arenaCenterX = data.arenaCenterX;
                     arenaCenterY = data.arenaCenterY;
@@ -121,6 +124,11 @@ public class CowboyConfig {
                     if (data.structureTemplateParts != null) {
                         structureTemplateParts = new ArrayList<>(data.structureTemplateParts);
                     }
+                    if (data.duelCooldownSeconds > 0) duelCooldownSeconds = data.duelCooldownSeconds;
+                    if (data.duelCostGold > 0) duelCostGold = data.duelCostGold;
+                    if (data.countdownSeconds > 0) countdownSeconds = data.countdownSeconds;
+                    if (data.duelDurationSeconds > 0) duelDurationSeconds = data.duelDurationSeconds;
+                    if (data.maxTargetDistance > 0) maxTargetDistance = data.maxTargetDistance;
 
                     // 自动修正旧版配置中面对面朝向/间距的问题
                     migrateToBackToBack();
@@ -128,18 +136,18 @@ public class CowboyConfig {
                     return;
                 }
                 if (data != null && data.configVersion != CONFIG_VERSION) {
-                    CowboyMod.LOGGER.info("Config version mismatch ({} != {}), resetting western_cowboy.json to defaults",
+                    CowboyLog.LOGGER.info("Config version mismatch ({} != {}), resetting western_cowboy.json to defaults",
                             data.configVersion, CONFIG_VERSION);
                 }
             } catch (IOException e) {
-                CowboyMod.LOGGER.warn("Failed to load config, using defaults", e);
+                CowboyLog.LOGGER.warn("Failed to load config, using defaults", e);
             }
         }
 
         // 没有配置或版本不匹配：重置为默认并保存
         resetToDefaults();
         save();
-        CowboyMod.LOGGER.info("Created/reset default config at {}", CONFIG_PATH);
+        CowboyLog.LOGGER.info("Created/reset default config at {}", configPath());
     }
 
     /** 将所有字段恢复为源码中的最新默认值 */
@@ -163,6 +171,11 @@ public class CowboyConfig {
         structureSpawnBYaw = d.structureSpawnBYaw;
         structureBoundsMargin = d.structureBoundsMargin;
         structureTemplateParts = new ArrayList<>(d.structureTemplateParts);
+        duelCooldownSeconds = d.duelCooldownSeconds;
+        duelCostGold = d.duelCostGold;
+        countdownSeconds = d.countdownSeconds;
+        duelDurationSeconds = d.duelDurationSeconds;
+        maxTargetDistance = d.maxTargetDistance;
         configVersion = d.configVersion;
     }
 
@@ -247,9 +260,18 @@ public class CowboyConfig {
             data.structureSpawnBYaw = structureSpawnBYaw;
             data.structureBoundsMargin = structureBoundsMargin;
             data.structureTemplateParts = new ArrayList<>(structureTemplateParts);
-            Files.writeString(CONFIG_PATH, GSON.toJson(data));
+            data.duelCooldownSeconds = duelCooldownSeconds;
+            data.duelCostGold = duelCostGold;
+            data.countdownSeconds = countdownSeconds;
+            data.duelDurationSeconds = duelDurationSeconds;
+            data.maxTargetDistance = maxTargetDistance;
+            Path configPath = configPath();
+            if (configPath.getParent() != null) {
+                Files.createDirectories(configPath.getParent());
+            }
+            Files.writeString(configPath, GSON.toJson(data));
         } catch (IOException e) {
-            CowboyMod.LOGGER.error("Failed to save config", e);
+            CowboyLog.LOGGER.error("Failed to save config", e);
         }
     }
 
@@ -286,5 +308,10 @@ public class CowboyConfig {
                 "0,0,96",
                 "48,0,96"
         ));
+        int duelCooldownSeconds = 240;
+        int duelCostGold = 200;
+        int countdownSeconds = 3;
+        int duelDurationSeconds = 35;
+        double maxTargetDistance = 18.0;
     }
 }

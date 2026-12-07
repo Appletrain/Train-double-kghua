@@ -9,6 +9,7 @@ import com.kghua.npcai.data.Questionnaire;
 import com.kghua.npcai.data.MailRecord;
 import com.kghua.npcai.network.*;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 
 public class NpcAiClient implements ClientModInitializer {
@@ -21,6 +22,7 @@ public class NpcAiClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         NpcAiMod.LOGGER.info("NPC AI client initializing...");
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ClientCache.clear());
 
         // S3：旧 NPC 实体渲染器随实体体系退役；模型 NPC 用 BER（下方注册）
         net.minecraft.client.renderer.blockentity.BlockEntityRenderers.register(NpcAiMod.CEREBELLUM_BOARD_BE, CerebellumBoardRenderer::new);

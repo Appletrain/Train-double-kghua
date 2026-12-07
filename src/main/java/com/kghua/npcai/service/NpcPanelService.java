@@ -72,8 +72,9 @@ public final class NpcPanelService {
         int questionnaireCount = 0;
         try {
             String playerName = player.getName().getString();
+            java.util.UUID playerUuid = player.getUUID();
             for (Questionnaire q : QuestionnaireStorage.loadAll()) {
-                if (q.isActive() && !q.hasResponded(playerName)) {
+                if (q.isActive() && !q.hasResponded(playerUuid, playerName)) {
                     questionnaireCount++;
                 }
             }

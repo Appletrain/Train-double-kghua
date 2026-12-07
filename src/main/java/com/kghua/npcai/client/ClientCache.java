@@ -132,4 +132,19 @@ public class ClientCache {
     public static void setCompensationSettings(CompensationSettings settings) {
         compensationSettings = settings;
     }
+
+    public static void clear() {
+        COMPENSATION_RULES.clear();
+        cerebellumSettings = new CerebellumSettings();
+        serverDefaultAiApiUrl = null;
+        mapGroupMember = false;
+        npcAdmin = false;
+        op = false;
+        boundMailQuestionnaireId = "";
+        boundMailQuestionnaireTitle = "";
+        contributionRewards = new ContributionRewardSettings();
+        cerebellumLeaderboard = new ArrayList<>();
+        beCerebellumed = new ArrayList<>();
+        compensationSettings = new CompensationSettings();
+    }
 }

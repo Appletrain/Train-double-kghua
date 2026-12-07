@@ -1,0 +1,11 @@
+{
+    "parent": "wathe:item/lockpick",
+    "overrides": [
+        {
+            "predicate": {
+                "western_cowboy:warden": 1.0
+            },
+            "model": "western_cowboy:item/warden_lockpick"
+        }
+    ]
+}

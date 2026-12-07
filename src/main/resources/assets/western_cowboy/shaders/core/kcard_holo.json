@@ -1,0 +1,41 @@
+{
+    "vertex": "western_cowboy:kcard_holo",
+    "fragment": "western_cowboy:kcard_holo",
+    "samplers": [
+        { "name": "Sampler0" },
+        { "name": "Sampler1" },
+        { "name": "Sampler2" },
+        { "name": "Sampler3" }
+    ],
+    "uniforms": [
+        { "name": "ModelViewMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "ProjMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "ColorModulator", "type": "float", "count": 4, "values": [ 1.0, 1.0, 1.0, 1.0 ] },
+        { "name": "Light0_Direction", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
+        { "name": "Light1_Direction", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
+        { "name": "FogStart", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "FogEnd", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "FogColor", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+        { "name": "FogShape", "type": "int", "count": 1, "values": [ 0 ] },
+        { "name": "uTime", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "uFoil", "type": "float", "count": 1, "values": [ 0.5 ] },
+        { "name": "uFinish", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "uBackStyle", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "uView", "type": "float", "count": 3, "values": [ 0.0, 0.0, 1.0 ] },
+        { "name": "uPass", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "uAlphaCut", "type": "float", "count": 1, "values": [ 0.5 ] },
+        { "name": "uSwing", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "uHasFx", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "uDrift", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "uExColor", "type": "float", "count": 3, "values": [ 1.0, 1.0, 1.0 ] },
+        { "name": "uExColor2", "type": "float", "count": 3, "values": [ 1.0, 1.0, 1.0 ] },
+        { "name": "uEdgeA", "type": "float", "count": 3, "values": [ 0.137, 0.137, 0.165 ] },
+        { "name": "uEdgeB", "type": "float", "count": 3, "values": [ 0.753, 0.224, 0.169 ] },
+        { "name": "uEdgeC", "type": "float", "count": 3, "values": [ 0.961, 0.953, 0.969 ] },
+        { "name": "uEdgeD", "type": "float", "count": 3, "values": [ 0.247, 0.682, 0.290 ] },
+        { "name": "uEdgeCount", "type": "float", "count": 1, "values": [ 3.0 ] },
+        { "name": "uStarColor", "type": "float", "count": 3, "values": [ 1.0, 0.886, 0.62 ] },
+        { "name": "uFxAdd", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "uProceduralStars", "type": "float", "count": 1, "values": [ 0.0 ] }
+    ]
+}

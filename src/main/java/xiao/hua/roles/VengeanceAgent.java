@@ -170,7 +170,7 @@ public class VengeanceAgent extends NormalRole {
 
         SREPlayerShopComponent shopComponent = SREPlayerShopComponent.KEY.get(player);
 
-        shopComponent.balance += amount;
+        shopComponent.addToBalance(amount);
 
     }
 
@@ -679,17 +679,11 @@ public class VengeanceAgent extends NormalRole {
 
             public boolean canBuy(@NotNull Player player) {
 
-                if (!(player instanceof net.minecraft.server.level.ServerPlayer serverPlayer)) {
+                SREPlayerShopComponent shopComponent = SREPlayerShopComponent.KEY.maybeGet(player).orElse(null);
 
-                    return false;
+                VengeanceAgentComponent component = VengeanceAgentComponent.getKey().maybeGet(player).orElse(null);
 
-                }
-
-                SREPlayerShopComponent shopComponent = SREPlayerShopComponent.KEY.get(serverPlayer);
-
-                VengeanceAgentComponent component = VengeanceAgentComponent.getKey().get(serverPlayer);
-
-                return component != null && !component.isLensEnabled() && shopComponent.balance >= 125;
+                return shopComponent != null && component != null && !component.isLensEnabled() && shopComponent.balance >= 125;
 
             }
 

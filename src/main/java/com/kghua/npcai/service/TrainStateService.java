@@ -1,7 +1,9 @@
 package com.kghua.npcai.service;
 
+import com.habitrain.core.api.MatchRestStateApi;
+import com.kghua.npcai.data.NpcAdminStorage;
 import io.wifi.starrailexpress.cca.AreasWorldComponent;
-import io.wifi.starrailexpress.cca.MapVotingComponent;
+import com.habitrain.core.vote.ModeMapVoteOrchestrator;
 import io.wifi.starrailexpress.cca.ParticipationComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.game.GameUtils;
@@ -39,7 +41,7 @@ public final class TrainStateService {
             if (comp.isRunning()) {
                 running = true;
             }
-            if (MapVotingComponent.KEY.get(level).isVotingActive()
+            if (ModeMapVoteOrchestrator.isRunning(level)
                     || comp.getGameStatus() == SREGameWorldComponent.GameStatus.STARTING) {
                 selecting = true;
             }
@@ -50,12 +52,19 @@ public final class TrainStateService {
     }
 
     public static String computePlayerState(ServerPlayer player) {
+        if (player == null) return "notReady";
+        boolean restAvailable = MatchRestStateApi.isAvailable();
+        boolean resting = restAvailable && MatchRestStateApi.isResting(player);
         ServerLevel level = player.serverLevel();
         SREGameWorldComponent comp = SREGameWorldComponent.KEY.get(level);
-        if (comp.isRunning()) {
-            // 对局中：存活=playing（含普通观众视角的旁观者算 dead），死亡/休息区=dead
-            boolean alive = GameUtils.isPlayerAliveAndSurvivalIgnoreShitSplit(player);
-            return alive ? "playing" : "dead";
+        boolean currentRunning = comp.isRunning();
+        boolean currentAlive = currentRunning && GameUtils.isPlayerAliveAndSurvivalIgnoreShitSplit(player);
+        boolean participatingInOtherRunning = !restAvailable && !currentRunning
+                && isParticipatingInAnyRunningLevel(player);
+        String resolved = resolvePlayerState(
+                restAvailable, resting, currentRunning, currentAlive, participatingInOtherRunning);
+        if (resolved != null) {
+            return resolved;
         }
         // 非对局：站在准备区且已参与 = ready
         try {
@@ -72,15 +81,72 @@ public final class TrainStateService {
     }
 
     /**
-     * 反射检测 habitrain_core 的"死者休息区"状态（对局中死亡后返回大厅休息）。
-     * 未安装该mod或版本不兼容时返回 false。供 GameHandler 合并进 playerState 时调用。
+     * Authoritative server-side teleport restriction check across rest-area and multi-world matches.
+     * Fails closed (restricted) if {@link MatchRestStateApi} is unavailable for non-admins.
      */
-    public static boolean isPlayerResting(ServerPlayer player) {
+    public static boolean isTeleportRestricted(ServerPlayer player) {
+        if (player == null) return true;
         try {
-            Class<?> clazz = Class.forName("com.habitrain.core.game.sre.EliminatedRestAreaService");
-            return (boolean) clazz.getMethod("isResting", ServerPlayer.class).invoke(null, player);
+            if (NpcAdminStorage.isAdmin(player.getUUID())) {
+                return false;
+            }
+            boolean restAvailable = MatchRestStateApi.isAvailable();
+            boolean resting = restAvailable && MatchRestStateApi.isResting(player);
+            boolean currentRunning = SREGameWorldComponent.KEY.get(player.level()).isRunning();
+            boolean anyRunningParticipating = !currentRunning && isParticipatingInAnyRunningLevel(player);
+            return resolveTeleportRestricted(false, restAvailable, resting, currentRunning, anyRunningParticipating);
         } catch (Throwable t) {
-            return false;
+            return true;
         }
     }
+
+    /** Pure decision helper for unit tests and multi-world state consistency. */
+    public static String resolvePlayerState(boolean restApiAvailable,
+                                            boolean resting,
+                                            boolean currentLevelRunning,
+                                            boolean currentLevelAlive,
+                                            boolean participatingInOtherRunningLevel) {
+        if (resting) {
+            return "dead";
+        }
+        if (currentLevelRunning) {
+            return currentLevelAlive ? "playing" : "dead";
+        }
+        if (!restApiAvailable && participatingInOtherRunningLevel) {
+            return "dead";
+        }
+        return null;
+    }
+
+    /** Pure decision helper for teleport/mode-switch authorization. */
+    public static boolean resolveTeleportRestricted(boolean npcAdmin,
+                                                    boolean restApiAvailable,
+                                                    boolean resting,
+                                                    boolean currentLevelRunning,
+                                                    boolean participatingInAnyRunningLevel) {
+        if (npcAdmin) {
+            return false;
+        }
+        if (!restApiAvailable || resting) {
+            return true;
+        }
+        return currentLevelRunning || participatingInAnyRunningLevel;
+    }
+
+    private static boolean isParticipatingInAnyRunningLevel(ServerPlayer player) {
+        MinecraftServer server = player.getServer();
+        if (server == null) return false;
+        try {
+            for (ServerLevel level : server.getAllLevels()) {
+                if (SREGameWorldComponent.KEY.get(level).isRunning()
+                        && ParticipationComponent.KEY.get(level).isParticipating(player)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
 }

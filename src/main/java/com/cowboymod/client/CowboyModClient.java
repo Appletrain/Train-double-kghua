@@ -3,8 +3,12 @@ package com.cowboymod.client;
 import com.cowboymod.CowboyMod;
 import com.cowboymod.actor.client.ActorClient;
 import com.cowboymod.entity.CowboyPuppetEntity;
+import com.cowboymod.network.CowboyDuelSyncS2C;
 import io.wifi.starrailexpress.index.TMMItems;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.ResourcePackActivationType;
@@ -21,6 +25,10 @@ public class CowboyModClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         CowboyMod.LOGGER.info("Western Cowboy client initializing...");
+        ClientPlayNetworking.registerGlobalReceiver(CowboyDuelSyncS2C.TYPE, (payload, context) ->
+                context.client().execute(() -> CowboyDuelClientState.apply(payload)));
+        ClientTickEvents.END_CLIENT_TICK.register(mc -> CowboyDuelClientState.tickClient());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> CowboyDuelClientState.clear());
         CowboyDuelHud.register();
         SkinIconExporter.init();
         // K卡闪卡渲染（核心着色器注册 + 客户端开关；动态不可用时自动走静态贴图）

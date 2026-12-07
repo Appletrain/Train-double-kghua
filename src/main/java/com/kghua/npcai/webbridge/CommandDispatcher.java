@@ -1,7 +1,7 @@
 package com.kghua.npcai.webbridge;
 
 import com.google.gson.JsonObject;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.webbridge.handlers.AdminHandler;
 import com.kghua.npcai.webbridge.handlers.CardsHandler;
 import com.kghua.npcai.webbridge.handlers.CatalogHandler;
@@ -16,9 +16,11 @@ import com.kghua.npcai.webbridge.handlers.DailyHandler;
 import com.kghua.npcai.webbridge.handlers.EconomyHandler;
 import com.kghua.npcai.webbridge.handlers.ContributionHandler;
 import com.kghua.npcai.webbridge.handlers.FeedbackHandler;
+import com.kghua.npcai.webbridge.handlers.GameEndAckHandler;
 import com.kghua.npcai.webbridge.handlers.GameHandler;
 import com.kghua.npcai.webbridge.handlers.LotteryHandler;
 import com.kghua.npcai.webbridge.handlers.MailHandler;
+import com.kghua.npcai.webbridge.handlers.MailRewardAckHandler;
 import com.kghua.npcai.webbridge.handlers.MatchHandler;
 import com.kghua.npcai.webbridge.handlers.PlayerHandler;
 import com.kghua.npcai.webbridge.handlers.PredictHandler;
@@ -44,6 +46,7 @@ public final class CommandDispatcher {
     }
 
     private static final Map<String, Handler> HANDLERS = new HashMap<>();
+    private static final ThreadLocal<Runnable> POST_RESPONSE_HOOK = new ThreadLocal<>();
 
     static {
         register("chat.webIn", new ChatInHandler());
@@ -150,6 +153,8 @@ public final class CommandDispatcher {
         register("game.state", new GameHandler());
         // 战绩上报确认（3.2.5 / W4）：网站 match_* 三表落库成功回执 → 磁盘队列才移除该局
         register("game.matchAck", new MatchHandler());
+        register("game.endAck", new GameEndAckHandler());
+        register("mail.rewardAck", new MailRewardAckHandler());
         // 休息区（08-28）：economy.add 由网站游戏服务内部调用（玩家不可达）；chat.notify 面向邀请/招募/强关通知
         // economy.balance（2.2.1 补注册）：斗地主结算截断取余额快照用，漏注册会导致结算永远挂起重试
         register("economy.add", new EconomyHandler());
@@ -170,6 +175,10 @@ public final class CommandDispatcher {
         HANDLERS.put(cmd, handler);
     }
 
+    public static void afterResponse(Runnable task) {
+        POST_RESPONSE_HOOK.set(task);
+    }
+
     public static void dispatch(MinecraftServer server, JsonObject req) {
         String reqId = req.has("reqId") ? req.get("reqId").getAsString() : "";
         String cmd = req.has("cmd") ? req.get("cmd").getAsString() : "";
@@ -178,25 +187,32 @@ public final class CommandDispatcher {
 
         Handler handler = HANDLERS.get(cmd);
         if (handler == null) {
-            resp(reqId, false, null, "E_UNSUPPORTED", "未支持的命令: " + cmd);
+            resp(reqId, false, null, "E_UNSUPPORTED", "未支持的命令: " + cmd, null);
             return;
         }
+        POST_RESPONSE_HOOK.remove();
+        Runnable hook = null;
         try {
             JsonObject data = handler.handle(server, cmd, args);
-            resp(reqId, true, data, null, null);
+            hook = POST_RESPONSE_HOOK.get();
+            POST_RESPONSE_HOOK.remove();
+            resp(reqId, true, data, null, null, hook);
         } catch (WebException e) {
-            resp(reqId, false, null, e.code, e.getMessage());
+            POST_RESPONSE_HOOK.remove();
+            resp(reqId, false, null, e.code, e.getMessage(), null);
         } catch (Exception e) {
-            NpcAiMod.LOGGER.error("[webbridge] 命令 {} 处理失败", cmd, e);
-            resp(reqId, false, null, "E_INTERNAL", "服务器内部错误");
+            POST_RESPONSE_HOOK.remove();
+            NpcAiLog.LOGGER.error("[webbridge] 命令 {} 处理失败", cmd, e);
+            resp(reqId, false, null, "E_INTERNAL", "服务器内部错误", null);
         } catch (Throwable t) {
+            POST_RESPONSE_HOOK.remove();
             // 致命错误兜底（NoSuchMethodError 等 API 漂移/类加载错乱）：只报错绝不崩 tick 循环
-            NpcAiMod.LOGGER.error("[webbridge] 命令 {} 触发致命错误", cmd, t);
-            resp(reqId, false, null, "E_INTERNAL", "服务器内部错误");
+            NpcAiLog.LOGGER.error("[webbridge] 命令 {} 触发致命错误", cmd, t);
+            resp(reqId, false, null, "E_INTERNAL", "服务器内部错误", null);
         }
     }
 
-    private static void resp(String reqId, boolean ok, JsonObject data, String errCode, String errMsg) {
+    private static void resp(String reqId, boolean ok, JsonObject data, String errCode, String errMsg, Runnable afterSent) {
         JsonObject out = new JsonObject();
         out.addProperty("type", "resp");
         out.addProperty("reqId", reqId);
@@ -209,6 +225,10 @@ public final class CommandDispatcher {
             error.addProperty("msg", errMsg);
             out.add("error", error);
         }
-        WebBridge.send(out);
+        if (afterSent != null) {
+            WebBridge.sendWithCallback(out, afterSent);
+        } else {
+            WebBridge.send(out);
+        }
     }
 }

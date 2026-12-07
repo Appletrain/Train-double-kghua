@@ -2,7 +2,7 @@ package com.kghua.npcai.service;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import io.wifi.starrailexpress.stats.PlayerStats;
 import io.wifi.starrailexpress.stats.PlayerStatsManager;
@@ -34,7 +34,7 @@ public final class StatsService {
                 PlayerStats stats = PlayerStatsManager.get(player);
                 return JsonParser.parseString(PlayerStatsSerializer.toJson(stats)).getAsJsonObject();
             } catch (Exception e) {
-                NpcAiMod.LOGGER.error("StatsService: failed to read online stats for {}", gameId, e);
+                NpcAiLog.LOGGER.error("StatsService: failed to read online stats for {}", gameId, e);
                 return emptyStats();
             }
         }
@@ -44,7 +44,7 @@ public final class StatsService {
             try {
                 return JsonParser.parseString(Files.readString(file)).getAsJsonObject();
             } catch (Exception e) {
-                NpcAiMod.LOGGER.error("StatsService: failed to parse offline stats for {}", gameId, e);
+                NpcAiLog.LOGGER.error("StatsService: failed to parse offline stats for {}", gameId, e);
             }
         }
         return emptyStats();

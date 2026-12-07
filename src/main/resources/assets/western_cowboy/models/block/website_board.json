@@ -1,0 +1,20 @@
+{
+  "textures": {
+    "particle": "western_cowboy:block/website_skin",
+    "head": "western_cowboy:block/website_skin"
+  },
+  "elements": [
+    {
+      "from": [4, 0, 4],
+      "to": [12, 8, 12],
+      "faces": {
+        "north": { "uv": [8, 8, 16, 16], "texture": "#head" },
+        "south": { "uv": [24, 8, 32, 16], "texture": "#head" },
+        "east": { "uv": [0, 8, 8, 16], "texture": "#head" },
+        "west": { "uv": [16, 8, 24, 16], "texture": "#head" },
+        "up": { "uv": [8, 0, 16, 8], "texture": "#head" },
+        "down": { "uv": [16, 0, 24, 8], "texture": "#head" }
+      }
+    }
+  ]
+}

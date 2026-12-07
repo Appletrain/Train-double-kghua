@@ -4,7 +4,7 @@ import com.google.gson.JsonObject;
 import com.habitrain.lottery.api.player.HabiCardApi;
 import com.habitrain.lottery.api.player.HabiLotteryApi;
 import com.habitrain.lottery.crate.CrateCatalog;
-import com.kghua.npcai.NpcAiMod;
+import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -128,7 +128,7 @@ public final class LotteryService {
             }
             return n;
         } catch (Throwable t) {
-            NpcAiMod.LOGGER.debug("[抽奖] 读取箱子目录失败: {}", t.toString());
+            NpcAiLog.LOGGER.debug("[抽奖] 读取箱子目录失败: {}", t.toString());
             return 0;
         }
     }

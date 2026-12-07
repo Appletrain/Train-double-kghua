@@ -3,8 +3,7 @@ package com.kghua.npcai.data;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
-import com.kghua.npcai.NpcAiMod;
-import net.fabricmc.loader.api.FabricLoader;
+import com.kghua.npcai.NpcAiLog;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -12,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -21,9 +21,15 @@ import java.util.UUID;
  * 铁律：只创建/修改/删除「队伍名==玩家当前游戏名」的队伍，绝不触碰其他队伍。
  */
 public class TitleStorage {
-    private static final Path FILE = FabricLoader.getInstance()
-        .getGameDir().resolve("npctalltome").resolve("player_titles.json");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    static {
+        NpcAiPaths.registerResetHook(TitleStorage::resetCache);
+    }
+
+    private static Path file() {
+        return NpcAiPaths.resolve("player_titles.json");
+    }
 
     /** 单个玩家的称号设置 */
     public static class TitleSetting {
@@ -49,38 +55,55 @@ public class TitleStorage {
 
     private static Map<UUID, TitleSetting> titles = new HashMap<>();
     private static boolean dirty = false;
+    private static boolean loaded = false;
 
-    public static void load() {
+    private static synchronized void resetCache() {
+        titles = new HashMap<>();
+        dirty = false;
+        loaded = false;
+    }
+
+    private static void ensureLoaded() {
+        if (!loaded) {
+            load();
+        }
+    }
+
+    public static synchronized void load() {
+        loaded = true;
+        dirty = false;
+        Path file = file();
         try {
-            if (!Files.exists(FILE)) {
+            if (!Files.exists(file)) {
                 titles = new HashMap<>();
                 return;
             }
-            String text = Files.readString(FILE, StandardCharsets.UTF_8);
-            Map<UUID, TitleSetting> loaded = GSON.fromJson(text, new TypeToken<Map<UUID, TitleSetting>>(){}.getType());
-            titles = loaded != null ? new HashMap<>(loaded) : new HashMap<>();
+            String text = Files.readString(file, StandardCharsets.UTF_8);
+            Map<UUID, TitleSetting> loadedMap = GSON.fromJson(text, new TypeToken<Map<UUID, TitleSetting>>(){}.getType());
+            titles = loadedMap != null ? new HashMap<>(loadedMap) : new HashMap<>();
         } catch (Exception e) {
-            NpcAiMod.LOGGER.error("Failed to load player title storage", e);
+            NpcAiLog.LOGGER.error("Failed to load player title storage", e);
             titles = new HashMap<>();
         }
     }
 
-    public static void save() {
+    public static synchronized void save() {
         if (!dirty) return;
         try {
-            Files.createDirectories(FILE.getParent());
-            Files.writeString(FILE, GSON.toJson(titles), StandardCharsets.UTF_8);
+            AtomicFiles.writeString(file(), GSON.toJson(titles));
             dirty = false;
         } catch (IOException e) {
-            NpcAiMod.LOGGER.error("Failed to save player title storage", e);
+            NpcAiLog.LOGGER.error("Failed to save player title storage", e);
         }
     }
 
-    public static TitleSetting get(UUID playerId) {
+    public static synchronized TitleSetting get(UUID playerId) {
+        ensureLoaded();
         return titles.get(playerId);
     }
 
-    public static boolean hasTitle(UUID playerId) {
+    public static synchronized boolean hasTitle(UUID playerId) {
+        ensureLoaded();
         TitleSetting s = titles.get(playerId);
         if (s == null) return false;
         if (s.isComplex()) return !s.complexPrefixJson.isEmpty();
@@ -88,14 +111,16 @@ public class TitleStorage {
     }
 
     /** 设置称号（调用方先置好 appliedTeamName），变更立即落盘 */
-    public static void put(UUID playerId, TitleSetting setting) {
+    public static synchronized void put(UUID playerId, TitleSetting setting) {
+        ensureLoaded();
         titles.put(playerId, setting);
         dirty = true;
         save();
     }
 
     /** 清除称号，变更立即落盘 */
-    public static void remove(UUID playerId) {
+    public static synchronized void remove(UUID playerId) {
+        ensureLoaded();
         if (titles.remove(playerId) != null) {
             dirty = true;
             save();
@@ -103,7 +128,8 @@ public class TitleStorage {
     }
 
     /** 全部设置（SERVER_STARTING 清理空队伍用） */
-    public static Collection<TitleSetting> all() {
-        return titles.values();
+    public static synchronized Collection<TitleSetting> all() {
+        ensureLoaded();
+        return List.copyOf(titles.values());
     }
 }

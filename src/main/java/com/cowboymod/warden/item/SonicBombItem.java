@@ -1,8 +1,11 @@
 package com.cowboymod.warden.item;
 
+import com.cowboymod.WesternCowboyComponent;
 import com.cowboymod.warden.WardenConstants;
 import com.cowboymod.warden.WardenSonicBombService;
+import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import net.minecraft.ChatFormatting;
+import org.agmas.noellesroles.init.ModEffects;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -45,6 +48,13 @@ public class SonicBombItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
+        if (!level.isClientSide() && player instanceof ServerPlayer sp) {
+            SREGameWorldComponent game = SREGameWorldComponent.KEY.maybeGet(level).orElse(null);
+            if (game == null || !game.isRunning() || WesternCowboyComponent.isSafeTime(sp)
+                    || sp.hasEffect(ModEffects.USED_BANED)) {
+                return InteractionResultHolder.fail(stack);
+            }
+        }
         player.startUsingItem(hand);
         if (!level.isClientSide() && player instanceof ServerPlayer) {
             // 原地外放（含本人）：音量 1.0 → 16 格线性衰减到 0（3.4.49）
@@ -65,6 +75,11 @@ public class SonicBombItem extends Item {
         if (level.isClientSide()) return;
         if (!(entity instanceof ServerPlayer player)) return;
         if (stack.isEmpty() || !player.isAlive() || player.isSpectator()) return;
+        SREGameWorldComponent game = SREGameWorldComponent.KEY.maybeGet(level).orElse(null);
+        if (game == null || !game.isRunning() || WesternCowboyComponent.isSafeTime(player)
+                || player.hasEffect(ModEffects.USED_BANED)) {
+            return;
+        }
 
         int elapsed = getUseDuration(stack, entity) - timeLeft;
         double distance = WardenSonicBombService.chargeDistance(elapsed);
