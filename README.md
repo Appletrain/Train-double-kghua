@@ -9,7 +9,7 @@
 
 ## 这是什么
 
-**残月哈比快车（苹果小车）服务器的整合附属模组**，当前版本 **3.4.101**。
+**残月哈比快车（苹果小车）服务器的整合附属模组**，当前版本 **3.5.0**。
 
 一句话：**本模组 = 5 个自研阵营角色 + 10 个自研修饰符 + 游戏内 AI 客服 / 服主运营后台 + 与配套网站的实时数据通道 + 一整套自研皮肤与 K 卡表现层。**
 
@@ -139,11 +139,11 @@
 | Fabric Loader | `>= 0.18.2` | `gradle/wrapper` + `gradle.properties` | — |
 | Fabric API | `0.116.13+1.21.1` | 匹配 1.21.1 | — |
 | Cardinal Components API | `>= 6.1.3` | `base / entity / world / scoreboard` | — |
-| `starrailexpress` | `4.3.0` (`~4.3.0`) | `libs/star_rail_express-4.3.0.jar` | `6328fae523df02b70c6913768cb89bf380eaeb4ff0fb52de860954fabef1b4f8` |
-| `wathe` | `1.3.2` (`>=1.3.2`) | `libs/wathe-1.3.2.jar` | `0d5770878b5431c610ac9a48c0b945910c2d28a4517f41c2f9f9f79f9339b241` |
-| `habitrain_core` | `2.0.39` (`>=2.0.39`) | `libs/habitrain_core-2.0.39.jar` | `71a59c07bc9c4708fa76f220c542b9f4f3b6e868c6cdce476ae182a7abf68799` |
-| `habitrain_lottery` | `1.1.66` (`>=1.1.66`) | `libs/habitrain_lottery-1.1.66.jar` | `60d4632c71d8b7159780eee97abda5835050c703920e4c9ef01b16986093a7fe` |
-| `voicechat` | `2.6.18`（目标插件为`suggests`；固定SRE 4.3.0本体要求必装） | `libs/voicechat-fabric-1.21.1-2.6.18.jar` | `cae3bf47d60755c9a44007c93bb79febffac4442b77f779b6fadd5d7c9eceffc` |
+| `starrailexpress` | `5.0.0` (`>=5.0.0`) | `libs/star_rail_express-5.0.0.jar` | `4e4e90e7b398c64353c36f5ebefd6850acd13fa8e9017cfdbcf1119c747c87e4` |
+| `wathe` | `1.3.2` (`>=1.3.2`) | `libs/wathe-1.3.2.jar` | `a74760001784ab95328db55e02af2286f79c9f4bce39fcae3c0c1cbcfe261e1e` |
+| `habitrain_core` | `2.1.2` (`>=2.1.2`) | `libs/habitrain_core-2.1.2.jar` | `b51c6c5f799e956167387e7651fd31ebccd333f658264fe74229d9faf3b34383` |
+| `habitrain_lottery` | `1.2.1` (`>=1.2.1`) | `libs/habitrain_lottery-1.2.1.jar` | `f208a6e5dacf9fbbd052badc386c501d81dc320e57d8f67efcc90b8c440e4b24` |
+| `voicechat` | `2.6.18`（目标插件为`suggests`；固定SRE 5.0.0本体要求必装） | `libs/voicechat-fabric-1.21.1-2.6.18.jar` | `cae3bf47d60755c9a44007c93bb79febffac4442b77f779b6fadd5d7c9eceffc` |
 
 运行校验与构建（Linux / macOS；须在正常执行权限下运行）：
 
@@ -155,7 +155,7 @@
 ./gradlew build --no-daemon
 ```
 
-`check` 自动执行 `build.gradle` 中列出的离线 JavaExec 自测套件（含原六项及本轮故障/重启回归）；普通 `Test` 任务禁用不代表自测可跳过。构建输出主 JAR 位于 `build/libs/Train double-kghua-3.4.101.jar`。源码存在和历史产物不等于本轮编译或测试通过，具体执行结果见修复复核报告。
+`check` 自动执行 `build.gradle` 中列出的离线 JavaExec 自测套件（含原六项及本轮故障/重启回归）；普通 `Test` 任务禁用不代表自测可跳过。构建输出主 JAR 位于 `build/libs/Train double-kghua-3.5.0.jar`。源码存在和历史产物不等于本轮编译或测试通过，具体执行结果见修复复核报告。
 
 ---
 
