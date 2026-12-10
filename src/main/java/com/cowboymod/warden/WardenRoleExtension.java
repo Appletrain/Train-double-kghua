@@ -13,8 +13,13 @@ import com.habitrain.core.api.role.v2.definition.RoleVisibilityProfile;
 import com.habitrain.core.api.role.v2.skill.RoleSkillSpec;
 import com.cowboymod.warden.shop.WardenShop;
 import io.wifi.starrailexpress.api.SRERole;
+import net.fabricmc.loader.api.FabricLoader;
+import org.agmas.noellesroles.config.SpawnInfoConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
  * 监守者 v2 注册入口（{@code habitrain:role_extensions}）。
@@ -91,15 +96,44 @@ public class WardenRoleExtension implements RoleExtensionEntrypoint {
 
         SRERole role = registrar.add(definition);
         if (role != null) {
-            // 3.4.66：刷新参数只认 jar，拒绝 config/starrailexpress-spawninfo.json 覆盖。
-            // 该文件里的角色条目是「第一次生成配置」时按当时的默认值落盘的，之后
-            // 换 jar 也不会自动更新；旧条目里的 maxEnabledPlayer=24 会被当成上限
-            // （>24 人永久归零），导致「24 人以下刷、24 人以上不刷」的倒挂。
-            // 另外两个自建角色（西部牛仔、连环杀手）从来不用改配置，只是因为它们
-            // 根本没有这个文件的条目、配置层从不去碰它们；这里把监守者设成同一类
-            // 「不写配置」的角色，任何服务器（含已经存了旧条目的）都不需要手改。
-            role.setCanSetSpawnInfoInConfig(false);
+            // 2026-12-10：允许 xiaoyu 的「角色概率生成修改终端」直接修改监守者的
+            // 概率/每局上限/最低人数/最高人数（终端只接受 canSetSpawnInfoInConfig=true 的角色）。
+            // 旧版 jar 为了让服务器忽略 spawninfo 里的倒挂旧条目而锁成 false；现在改为
+            // 首次启动时一次性修复旧条目（maxEnabledPlayer 24 -> -1），之后完全交给配置层。
+            role.setCanSetSpawnInfoInConfig(true);
+            migrateLegacyWardenSpawnConfig(role);
         }
         LOGGER.info("Registered warden role as {}", role == null ? "null" : role.identifier());
+    }
+
+    /**
+     * 一次性迁移：旧版默认生成的 western_cowboy:warden 条目是
+     * min=24 / maxPlayer=24 / chance=-1 / maxSpawn=1，其中 maxPlayer=24 会被当作
+     * 「最多 24 人」，导致 24 人以上永远不刷。把它改成 -1（不设上限）后写回配置，
+     * 并落一个标记文件，之后不再覆盖管理员（或 xiaoyu 终端）的任何修改。
+     */
+    private static void migrateLegacyWardenSpawnConfig(SRERole role) {
+        try {
+            Path marker = FabricLoader.getInstance().getConfigDir()
+                    .resolve("western_cowboy-warden-spawn-v2.migrated");
+            if (Files.exists(marker)) {
+                return;
+            }
+            SpawnInfoConfig config = SpawnInfoConfig.instance();
+            SpawnInfoConfig.SpawnInfo entry = config.roleDetails.maps.get(role.identifier());
+            if (entry != null
+                    && entry.minEnabledPlayer == 24
+                    && entry.maxEnabledPlayer == 24
+                    && entry.enableChance == -1
+                    && entry.maxSpawn == 1) {
+                entry.maxEnabledPlayer = -1;
+                SpawnInfoConfig.HANDLER.save();
+                LOGGER.info("Migrated legacy warden spawn config: maxEnabledPlayer 24 -> -1");
+            }
+            Files.createDirectories(marker.getParent());
+            Files.writeString(marker, "migrated");
+        } catch (Throwable failure) {
+            LOGGER.warn("Failed to migrate legacy warden spawn config", failure);
+        }
     }
 }

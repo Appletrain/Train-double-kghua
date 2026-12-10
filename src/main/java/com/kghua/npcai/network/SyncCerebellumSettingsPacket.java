@@ -35,6 +35,8 @@ public record SyncCerebellumSettingsPacket(CerebellumSettings settings, List<Cer
                 buf.writeBoolean(pkt.settings.isTaxedEnabled());
                 buf.writeBoolean(pkt.settings.isParanoidEnabled());
                 buf.writeBoolean(pkt.settings.isHoarseEnabled());
+                buf.writeBoolean(pkt.settings.isCardUsePenaltyEnabled());
+                buf.writeVarInt(pkt.settings.getCardUsePenaltyAmount());
                 // 排行榜数据
                 buf.writeVarInt(pkt.leaderboard.size());
                 for (CerebellumEntry e : pkt.leaderboard) {
@@ -67,6 +69,8 @@ public record SyncCerebellumSettingsPacket(CerebellumSettings settings, List<Cer
                 settings.setTaxedEnabled(buf.readBoolean());
                 settings.setParanoidEnabled(buf.readBoolean());
                 settings.setHoarseEnabled(buf.readBoolean());
+                settings.setCardUsePenaltyEnabled(buf.readBoolean());
+                settings.setCardUsePenaltyAmount(buf.readVarInt());
                 int lbCount = buf.readVarInt();
                 List<CerebellumEntry> lb = new ArrayList<>();
                 for (int i = 0; i < lbCount; i++) {

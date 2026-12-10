@@ -74,6 +74,8 @@ public class CerebellumHandler implements CommandDispatcher.Handler {
         s.setTaxedEnabled(base.isTaxedEnabled());
         s.setParanoidEnabled(base.isParanoidEnabled());
         s.setHoarseEnabled(base.isHoarseEnabled());
+        s.setCardUsePenaltyEnabled(base.isCardUsePenaltyEnabled());
+        s.setCardUsePenaltyAmount(base.getCardUsePenaltyAmount());
         if (patch.has("wrongKillInnocentEnabled")) s.setWrongKillInnocentEnabled(patch.get("wrongKillInnocentEnabled").getAsBoolean());
         if (patch.has("killerTeamKillNoGrenadeEnabled")) s.setKillerTeamKillNoGrenadeEnabled(patch.get("killerTeamKillNoGrenadeEnabled").getAsBoolean());
         if (patch.has("killerTeamKillGrenadeOnlyEnabled")) s.setKillerTeamKillGrenadeOnlyEnabled(patch.get("killerTeamKillGrenadeOnlyEnabled").getAsBoolean());
@@ -86,6 +88,8 @@ public class CerebellumHandler implements CommandDispatcher.Handler {
         if (patch.has("taxedEnabled")) s.setTaxedEnabled(patch.get("taxedEnabled").getAsBoolean());
         if (patch.has("paranoidEnabled")) s.setParanoidEnabled(patch.get("paranoidEnabled").getAsBoolean());
         if (patch.has("hoarseEnabled")) s.setHoarseEnabled(patch.get("hoarseEnabled").getAsBoolean());
+        if (patch.has("cardUsePenaltyEnabled")) s.setCardUsePenaltyEnabled(patch.get("cardUsePenaltyEnabled").getAsBoolean());
+        if (patch.has("cardUsePenaltyAmount")) s.setCardUsePenaltyAmount(patch.get("cardUsePenaltyAmount").getAsInt());
         return s;
     }
 

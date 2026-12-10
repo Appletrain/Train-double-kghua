@@ -28,6 +28,13 @@ public class CerebellumSettings {
     private boolean paranoidEnabled = false;
     private boolean hoarseEnabled = false;
 
+    /**
+     * 单次小脑立即惩罚：每触发一次小脑，立即扣除玩家当日身份卡（阵营卡）可用次数。
+     * 与 requiredDeaths/progressive 的「累计N次→下局变悍匪」惩罚互相独立。
+     */
+    private boolean cardUsePenaltyEnabled = false;
+    private int cardUsePenaltyAmount = 1;
+
     /** 惩罚修饰符注册ID（基座mod已注册；诅咒为自制效果不再需要ID，见 DeathEventHandler） */
     public static final ResourceLocation MOD_TALL = ResourceLocation.fromNamespaceAndPath("stupid_express", "tall");
     public static final ResourceLocation MOD_HEMOPHOBIA = ResourceLocation.fromNamespaceAndPath("noellesroles", "hemophobia");
@@ -131,6 +138,22 @@ public class CerebellumSettings {
         this.hoarseEnabled = enabled;
     }
 
+    public boolean isCardUsePenaltyEnabled() {
+        return cardUsePenaltyEnabled;
+    }
+
+    public void setCardUsePenaltyEnabled(boolean enabled) {
+        this.cardUsePenaltyEnabled = enabled;
+    }
+
+    public int getCardUsePenaltyAmount() {
+        return cardUsePenaltyAmount;
+    }
+
+    public void setCardUsePenaltyAmount(int amount) {
+        this.cardUsePenaltyAmount = Math.max(1, Math.min(64, amount));
+    }
+
     public JsonObject toJson() {
         JsonObject obj = new JsonObject();
         obj.addProperty("wrongKillInnocentEnabled", wrongKillInnocentEnabled);
@@ -145,6 +168,8 @@ public class CerebellumSettings {
         obj.addProperty("taxedEnabled", taxedEnabled);
         obj.addProperty("paranoidEnabled", paranoidEnabled);
         obj.addProperty("hoarseEnabled", hoarseEnabled);
+        obj.addProperty("cardUsePenaltyEnabled", cardUsePenaltyEnabled);
+        obj.addProperty("cardUsePenaltyAmount", cardUsePenaltyAmount);
         return obj;
     }
 
@@ -179,6 +204,12 @@ public class CerebellumSettings {
         if (obj.has("taxedEnabled")) settings.taxedEnabled = obj.get("taxedEnabled").getAsBoolean();
         if (obj.has("paranoidEnabled")) settings.paranoidEnabled = obj.get("paranoidEnabled").getAsBoolean();
         if (obj.has("hoarseEnabled")) settings.hoarseEnabled = obj.get("hoarseEnabled").getAsBoolean();
+        if (obj.has("cardUsePenaltyEnabled")) {
+            settings.cardUsePenaltyEnabled = obj.get("cardUsePenaltyEnabled").getAsBoolean();
+        }
+        if (obj.has("cardUsePenaltyAmount")) {
+            settings.setCardUsePenaltyAmount(obj.get("cardUsePenaltyAmount").getAsInt());
+        }
         return settings;
     }
 

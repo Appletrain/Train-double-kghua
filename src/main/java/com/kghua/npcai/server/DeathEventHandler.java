@@ -8,6 +8,7 @@ import com.kghua.npcai.data.CompensationRule;
 import com.kghua.npcai.data.CompensationStorage;
 import com.kghua.npcai.player.PlayerPendingTracker;
 import com.kghua.npcai.service.DeathPushService;
+import com.habitrain.lottery.backpack.DailyFactionCardService;
 import io.wifi.starrailexpress.api.SREGameModes;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.event.OnPlayerDeath;
@@ -732,6 +733,8 @@ public class DeathEventHandler {
                 onBeCerebellumed(server, victimUuid, victimName);
                 NpcAiMod.LOGGER.info("小脑榜：{} 因小脑死亡（shot_innocent），小脑次数 +1，被小脑玩家={}",
                     serverVictim.getName().getString(), victimName == null ? "未知" : victimName);
+                // 单次小脑立即惩罚（与累计次数/待执行惩罚独立）：扣除当日身份卡可用次数
+                applyCardUsePenalty(serverVictim);
             }
         } else if (settings.isWrongKillInnocentEnabled() && reasonStr.contains("innocent")) {
             NpcAiMod.LOGGER.info("小脑榜：检测到 innocent 死亡原因但未匹配：{}（victim={}）", reasonStr, serverVictim.getName().getString());
@@ -795,8 +798,43 @@ public class DeathEventHandler {
                     victim.getUUID(), victim.getName().getString());
                 onBeCerebellumed(server, victim.getUUID(), victim.getName().getString());
                 NpcAiMod.LOGGER.info("小脑榜：杀手互杀 {} 击杀 {}，killer 小脑 +1", killer.getName().getString(), victim.getName().getString());
+                // 单次小脑立即惩罚（与累计次数/待执行惩罚独立）：扣除当日身份卡可用次数
+                applyCardUsePenalty(killer);
             }
         }
+    }
+
+    /**
+     * 单次小脑立即惩罚：扣除玩家当日身份卡（阵营卡）可用次数。
+     *
+     * <p>与 {@link CerebellumStorage} 的累计次数/待执行惩罚完全独立：每触发一次小脑
+     * （错杀好人或杀手互杀，且未被恋人豁免）就执行一次；扣除量由管理端
+     * {@code cardUsePenaltyAmount} 设置，点击开关为 {@code cardUsePenaltyEnabled}。
+     * 次数由 Mike 的 habitrain-lottery 每日阵营卡配额统一管理（含突破上限卡带来的额外次数），
+     * 已为 0 时不会扣成负数。</p>
+     */
+    private static void applyCardUsePenalty(ServerPlayer player) {
+        if (player == null) return;
+        CerebellumSettings settings = CerebellumStorage.getSettings();
+        if (!settings.isCardUsePenaltyEnabled()) return;
+        int amount = settings.getCardUsePenaltyAmount();
+        if (amount <= 0) return;
+        int deducted;
+        try {
+            deducted = DailyFactionCardService.deductUses(player, amount);
+        } catch (Throwable failure) {
+            NpcAiMod.LOGGER.warn("小脑惩罚：扣除 {} 身份卡次数失败", player.getName().getString(), failure);
+            return;
+        }
+        if (deducted <= 0) {
+            NpcAiMod.LOGGER.info("小脑惩罚：{} 今日身份卡次数已为 0，本次无可扣除", player.getName().getString());
+            return;
+        }
+        int remaining = DailyFactionCardService.remaining(player);
+        player.sendSystemMessage(Component.literal(
+            "§c小脑惩罚：今日身份卡使用次数 -" + deducted + "（剩余 " + remaining + " 次）"));
+        NpcAiMod.LOGGER.info("小脑惩罚：{} 身份卡次数 -{}（剩余 {}）",
+            player.getName().getString(), deducted, remaining);
     }
 
     /**

@@ -1286,12 +1286,14 @@ public class NpcAiMod implements ModInitializer {
                     return;
                 }
                 CerebellumStorage.setSettings(payload.settings());
-                LOGGER.info("小脑设置已保存：由 {} 修改 [诅咒={}, 高大={}, 晕血症={}, 纳税={}, 偏执={}, 沙哑={}, 次数阈值={}]",
+                LOGGER.info("小脑设置已保存：由 {} 修改 [诅咒={}, 高大={}, 晕血症={}, 纳税={}, 偏执={}, 沙哑={}, 次数阈值={}, 身份卡扣次数={}({}次)]",
                     context.player().getName().getString(),
                     payload.settings().isCursedEnabled(), payload.settings().isTallEnabled(),
                     payload.settings().isHemophobiaEnabled(), payload.settings().isTaxedEnabled(),
                     payload.settings().isParanoidEnabled(), payload.settings().isHoarseEnabled(),
-                    payload.settings().getRequiredDeaths());
+                    payload.settings().getRequiredDeaths(),
+                    payload.settings().isCardUsePenaltyEnabled(),
+                    payload.settings().getCardUsePenaltyAmount());
                 SyncCerebellumSettingsPacket sync = new SyncCerebellumSettingsPacket(
                     CerebellumStorage.getSettings(), buildCerebellumLeaderboard(context.server()), buildBeCerebellumed(context.server()));
                 for (ServerPlayer p : context.server().getPlayerList().getPlayers()) {

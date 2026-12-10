@@ -143,6 +143,12 @@ public class NpcAdminScreen extends Screen {
     private final int[] cerebellumModifierCheckboxW = new int[6];
     private final int[] cerebellumModifierCheckboxH = new int[6];
     private final int[] cerebellumModifierCheckboxBaseY = new int[6];
+    // 单次小脑立即惩罚：扣身份卡（阵营卡）当日可用次数
+    private int cerebellumCardPenaltyCheckboxX = -1;
+    private int cerebellumCardPenaltyCheckboxY = -1;
+    private int cerebellumCardPenaltyCheckboxBaseY = -1;
+    private EditBox cerebellumCardPenaltyAmountBox;
+    private int cerebellumCardPenaltyBaseY;
 
 
     // 小脑编辑滚动基准位置
@@ -306,6 +312,8 @@ public class NpcAdminScreen extends Screen {
         this.editingCerebellumSettings.setTaxedEnabled(settings.isTaxedEnabled());
         this.editingCerebellumSettings.setParanoidEnabled(settings.isParanoidEnabled());
         this.editingCerebellumSettings.setHoarseEnabled(settings.isHoarseEnabled());
+        this.editingCerebellumSettings.setCardUsePenaltyEnabled(settings.isCardUsePenaltyEnabled());
+        this.editingCerebellumSettings.setCardUsePenaltyAmount(settings.getCardUsePenaltyAmount());
     }
 
     /**
@@ -1539,6 +1547,24 @@ public class NpcAdminScreen extends Screen {
             graphics.drawString(this.font, Component.literal(modLabels[i]), boxX + 18, boxY + 2, 0xFFFFFFFF, false);
         }
 
+        // 单次小脑立即惩罚：扣身份卡（阵营卡）次数
+        int cardBoxX = cerebellumCardPenaltyCheckboxX;
+        int cardBoxY = cerebellumCardPenaltyCheckboxY;
+        if (cardBoxX >= 0 && cardBoxY >= 0) {
+            graphics.fill(cardBoxX, cardBoxY, cardBoxX + 12, cardBoxY + 12, 0xFFFFFFFF);
+            graphics.renderOutline(cardBoxX, cardBoxY, 12, 12, TrainStyleRenderHelper.CARD_BORDER);
+            if (editingCerebellumSettings.isCardUsePenaltyEnabled()) {
+                graphics.drawString(this.font, Component.literal("✓"), cardBoxX + 3, cardBoxY + 2,
+                    TrainStyleRenderHelper.CARD_BORDER, false);
+            }
+            graphics.drawString(this.font, Component.literal("单次小脑：扣身份卡次数"),
+                cardBoxX + 18, cardBoxY + 2, 0xFFFFFFFF, false);
+            if (cerebellumCardPenaltyAmountBox != null) {
+                graphics.drawString(this.font, Component.literal("次"),
+                    cerebellumCardPenaltyAmountBox.getX() + 44, cardBoxY + 2, 0xFFFFFFFF, false);
+            }
+        }
+
         // 右侧预览面板
         int previewX = px + PANEL_W * 3 / 5;
         int previewW = PANEL_W * 2 / 5 - 10;
@@ -1659,6 +1685,26 @@ public class NpcAdminScreen extends Screen {
             modY += 18;
         }
 
+        // 单次小脑立即惩罚：扣身份卡（阵营卡）当日可用次数
+        int cardY = modY + 6;
+        cerebellumCardPenaltyCheckboxX = px + 12;
+        cerebellumCardPenaltyCheckboxY = cardY;
+        cerebellumCardPenaltyCheckboxBaseY = cardY;
+        this.cerebellumCardPenaltyAmountBox = new EditBox(this.font, px + 160, cardY - 2, 40, 16, Component.literal(""));
+        this.cerebellumCardPenaltyAmountBox.setMaxLength(3);
+        this.cerebellumCardPenaltyAmountBox.setValue(String.valueOf(editingCerebellumSettings.getCardUsePenaltyAmount()));
+        this.cerebellumCardPenaltyAmountBox.setFilter(s -> s.matches("\\d*"));
+        this.cerebellumCardPenaltyAmountBox.setResponder(s -> {
+            try {
+                int val = Integer.parseInt(s);
+                editingCerebellumSettings.setCardUsePenaltyAmount(val);
+                saveCerebellumSettings();
+            } catch (NumberFormatException ignored) {
+            }
+        });
+        this.addRenderableWidget(this.cerebellumCardPenaltyAmountBox);
+        this.cerebellumCardPenaltyBaseY = this.cerebellumCardPenaltyAmountBox.getY();
+
         // 自动保存：修改复选框、死亡次数后立即保存，无需手动保存按钮
 
         applyCerebellumEditorScroll();
@@ -1670,7 +1716,8 @@ public class NpcAdminScreen extends Screen {
         int scrollTop = py + 58;
         int scrollBottom = py + PANEL_H - 28;
         int visibleHeight = scrollBottom - scrollTop;
-        int totalHeight = Math.max(0, cerebellumModifierCheckboxBaseY[5] + 12 - scrollTop);
+        int totalHeight = Math.max(0, Math.max(cerebellumModifierCheckboxBaseY[5] + 12,
+            cerebellumCardPenaltyBaseY + 16) - scrollTop);
 
         if (totalHeight <= visibleHeight) {
             scrollOffset = 0;
@@ -1685,8 +1732,10 @@ public class NpcAdminScreen extends Screen {
         for (int i = 0; i < 6; i++) {
             cerebellumModifierCheckboxY[i] = cerebellumModifierCheckboxBaseY[i] - (int) scrollOffset;
         }
+        cerebellumCardPenaltyCheckboxY = cerebellumCardPenaltyCheckboxBaseY - (int) scrollOffset;
         setWidgetScroll(cerebellumRequiredDeathsBox, cerebellumRequiredDeathsBaseY, scrollTop, scrollBottom);
         setWidgetScroll(cerebellumRecoveryRoundsBox, cerebellumRecoveryBaseY, scrollTop, scrollBottom);
+        setWidgetScroll(cerebellumCardPenaltyAmountBox, cerebellumCardPenaltyBaseY, scrollTop, scrollBottom);
     }
 
     private void rebuildFeedbackWidgets(int px, int py) {
@@ -1779,6 +1828,7 @@ public class NpcAdminScreen extends Screen {
             case 7 -> editingCerebellumSettings.setParanoidEnabled(!editingCerebellumSettings.isParanoidEnabled());
             case 8 -> editingCerebellumSettings.setHoarseEnabled(!editingCerebellumSettings.isHoarseEnabled());
             case 9 -> editingCerebellumSettings.setProgressiveEnabled(!editingCerebellumSettings.isProgressiveEnabled());
+            case 10 -> editingCerebellumSettings.setCardUsePenaltyEnabled(!editingCerebellumSettings.isCardUsePenaltyEnabled());
         }
         saveCerebellumSettings();
         rebuildCerebellumEditorWidgets();
@@ -1797,6 +1847,14 @@ public class NpcAdminScreen extends Screen {
                 editingCerebellumSettings.setRecoveryRounds(Integer.parseInt(cerebellumRecoveryRoundsBox.getValue().trim()));
             } catch (NumberFormatException ignored) {
                 editingCerebellumSettings.setRecoveryRounds(3);
+            }
+        }
+        if (cerebellumCardPenaltyAmountBox != null) {
+            try {
+                editingCerebellumSettings.setCardUsePenaltyAmount(
+                    Integer.parseInt(cerebellumCardPenaltyAmountBox.getValue().trim()));
+            } catch (NumberFormatException ignored) {
+                editingCerebellumSettings.setCardUsePenaltyAmount(1);
             }
         }
 
@@ -1820,6 +1878,8 @@ public class NpcAdminScreen extends Screen {
         editingCerebellumSettings.setTaxedEnabled(cerebellumSettings.isTaxedEnabled());
         editingCerebellumSettings.setParanoidEnabled(cerebellumSettings.isParanoidEnabled());
         editingCerebellumSettings.setHoarseEnabled(cerebellumSettings.isHoarseEnabled());
+        editingCerebellumSettings.setCardUsePenaltyEnabled(cerebellumSettings.isCardUsePenaltyEnabled());
+        editingCerebellumSettings.setCardUsePenaltyAmount(cerebellumSettings.getCardUsePenaltyAmount());
         rebuildCerebellumEditorWidgets();
     }
 
@@ -1849,6 +1909,13 @@ public class NpcAdminScreen extends Screen {
                 toggleCerebellumMode(3 + i);
                 return;
             }
+        }
+        // 单次小脑：扣身份卡次数
+        if (cerebellumCardPenaltyCheckboxX >= 0 && cerebellumCardPenaltyCheckboxY >= 0
+            && isMouseOver(cerebellumCardPenaltyCheckboxX, cerebellumCardPenaltyCheckboxY, 12, 12,
+                (int) mouseX, (int) mouseY)) {
+            toggleCerebellumMode(10);
+            return;
         }
     }
 
@@ -1904,7 +1971,8 @@ public class NpcAdminScreen extends Screen {
                 }
                 // 左侧编辑器区域滚动
                 int visibleHeight = PANEL_H - 86;
-                int totalHeight = Math.max(0, cerebellumModifierCheckboxBaseY[5] + 12 - (py + 58));
+                int totalHeight = Math.max(0, Math.max(cerebellumModifierCheckboxBaseY[5] + 12,
+                    cerebellumCardPenaltyBaseY + 16) - (py + 58));
                 if (totalHeight > visibleHeight) {
                     scrollOffset -= scrollY * 15;
                     applyCerebellumEditorScroll();

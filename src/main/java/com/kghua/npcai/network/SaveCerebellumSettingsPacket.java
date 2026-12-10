@@ -26,6 +26,8 @@ public record SaveCerebellumSettingsPacket(CerebellumSettings settings) implemen
                 buf.writeBoolean(pkt.settings.isTaxedEnabled());
                 buf.writeBoolean(pkt.settings.isParanoidEnabled());
                 buf.writeBoolean(pkt.settings.isHoarseEnabled());
+                buf.writeBoolean(pkt.settings.isCardUsePenaltyEnabled());
+                buf.writeVarInt(pkt.settings.getCardUsePenaltyAmount());
             },
             buf -> {
                 CerebellumSettings settings = new CerebellumSettings();
@@ -41,6 +43,8 @@ public record SaveCerebellumSettingsPacket(CerebellumSettings settings) implemen
                 settings.setTaxedEnabled(buf.readBoolean());
                 settings.setParanoidEnabled(buf.readBoolean());
                 settings.setHoarseEnabled(buf.readBoolean());
+                settings.setCardUsePenaltyEnabled(buf.readBoolean());
+                settings.setCardUsePenaltyAmount(buf.readVarInt());
                 return new SaveCerebellumSettingsPacket(settings);
             }
         );
