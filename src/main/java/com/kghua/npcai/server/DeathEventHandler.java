@@ -8,7 +8,7 @@ import com.kghua.npcai.data.CompensationRule;
 import com.kghua.npcai.data.CompensationStorage;
 import com.kghua.npcai.player.PlayerPendingTracker;
 import com.kghua.npcai.service.DeathPushService;
-import com.habitrain.lottery.backpack.DailyFactionCardService;
+import com.kghua.npcai.service.FactionCardQuotaService;
 import io.wifi.starrailexpress.api.SREGameModes;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.event.OnPlayerDeath;
@@ -811,7 +811,8 @@ public class DeathEventHandler {
      * （错杀好人或杀手互杀，且未被恋人豁免）就执行一次；扣除量由管理端
      * {@code cardUsePenaltyAmount} 设置，点击开关为 {@code cardUsePenaltyEnabled}。
      * 次数由 Mike 的 habitrain-lottery 每日阵营卡配额统一管理（含突破上限卡带来的额外次数），
-     * 已为 0 时不会扣成负数。</p>
+     * 已为 0 时不会扣成负数。这里只调用对方 1.2.1 的公开类/方法，不修改对方仓库。
+     * </p>
      */
     private static void applyCardUsePenalty(ServerPlayer player) {
         if (player == null) return;
@@ -821,7 +822,7 @@ public class DeathEventHandler {
         if (amount <= 0) return;
         int deducted;
         try {
-            deducted = DailyFactionCardService.deductUses(player, amount);
+            deducted = FactionCardQuotaService.deduct(player, amount);
         } catch (Throwable failure) {
             NpcAiMod.LOGGER.warn("小脑惩罚：扣除 {} 身份卡次数失败", player.getName().getString(), failure);
             return;
@@ -830,7 +831,7 @@ public class DeathEventHandler {
             NpcAiMod.LOGGER.info("小脑惩罚：{} 今日身份卡次数已为 0，本次无可扣除", player.getName().getString());
             return;
         }
-        int remaining = DailyFactionCardService.remaining(player);
+        int remaining = FactionCardQuotaService.remaining(player);
         player.sendSystemMessage(Component.literal(
             "§c小脑惩罚：今日身份卡使用次数 -" + deducted + "（剩余 " + remaining + " 次）"));
         NpcAiMod.LOGGER.info("小脑惩罚：{} 身份卡次数 -{}（剩余 {}）",
