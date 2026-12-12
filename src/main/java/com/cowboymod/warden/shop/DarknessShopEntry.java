@@ -13,7 +13,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 
 /**
- * 深暗之域：80 金币（3.4.43 用户口径：120 → 80）。3.4.37 起<b>完全当作杀手熄灯</b>处理（用户 2026-10-21 口径）：
+ * 深暗之域：150 金币（12-12 用户口径：80 → 150）。3.4.37 起<b>完全当作杀手熄灯</b>处理（用户 2026-10-21 口径）：
  *
  * <ul>
  *   <li>购买冷却只有一个来源——{@link TMMItems#BLACKOUT} 的共享冷却。任一杀手熄灯后，
@@ -32,7 +32,7 @@ import net.minecraft.world.item.Items;
 public class DarknessShopEntry extends ShopEntry {
     public DarknessShopEntry() {
         super(WardenShop.named(Items.SCULK_CATALYST, "shop.western_cowboy.warden.darkness",
-                "shop.western_cowboy.warden.darkness.desc"), 80, Type.TOOL);
+                "shop.western_cowboy.warden.darkness.desc"), 150, Type.TOOL);
     }
 
     @Override
