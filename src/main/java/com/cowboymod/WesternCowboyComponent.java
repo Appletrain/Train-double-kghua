@@ -263,7 +263,22 @@ public class WesternCowboyComponent {
         // Delayed gameplay is valid only for the original, still-active round.
         for (UUID victimId : new ArrayList<>(PENDING_VOODOO.keySet())) {
             int next = PENDING_VOODOO.get(victimId) - 1;
-            if (next > 0) { PENDING_VOODOO.put(victimId, next); continue; }
+            if (next > 0) {
+                PENDING_VOODOO.put(victimId, next);
+                // 失败方回到原位后的延迟死亡窗口内同样保持破法（禁背包/禁技能），不能操作。
+                try {
+                    RecoveryEntry pendingEntry = DuelRecoveryStore.get(victimId);
+                    if (pendingEntry != null && sameActiveMatch(server, pendingEntry)) {
+                        ServerPlayer pending = server.getPlayerList().getPlayer(victimId);
+                        if (pending != null && pending.isAlive() && !pending.isSpectator()) {
+                            applyDuelEffects(pending);
+                        }
+                    }
+                } catch (Exception ex) {
+                    if (next % 20 == 0) CowboyLog.LOGGER.error("Delayed duel loss effect refresh failed for {}", victimId, ex);
+                }
+                continue;
+            }
             PENDING_VOODOO.remove(victimId);
             ResourceLocation voodooReason = PENDING_VOODOO_REASON.remove(victimId);
             try {
@@ -556,8 +571,12 @@ public class WesternCowboyComponent {
 
         @Override
         public void scheduleGameplay(RecoveryEntry e) {
-            PENDING_VOODOO.putIfAbsent(e.playerUuid, 20);
+            // 失败方回到原位后延迟 2s（40t）死亡；期间保持破法，禁止开背包与使用技能。
+            PENDING_VOODOO.putIfAbsent(e.playerUuid, 40);
             PENDING_VOODOO_REASON.putIfAbsent(e.playerUuid, e.voodooReasonResource());
+            if (player.isAlive() && !player.isSpectator()) {
+                applyDuelEffects(player);
+            }
         }
     }
 
@@ -660,6 +679,15 @@ public class WesternCowboyComponent {
             if (duelCooldownTicks == 0 || duelCooldownTicks % 20 == 0) {
                 syncPlayer(server, cowboyUuid);
             }
+        }
+
+        if (duelState == DuelState.PREPARING) {
+            // 拉取瞬间即施加破法；准备阶段每 tick 续上，直到倒计时/决斗阶段接管。
+            ServerPlayer prepSp = server.getPlayerList().getPlayer(cowboyUuid);
+            if (prepSp != null) applyDuelEffects(prepSp);
+            ServerPlayer prepTsp = getTargetPlayer(server);
+            if (prepTsp != null) applyDuelEffects(prepTsp);
+            return;
         }
 
         if (duelState != DuelState.COUNTDOWN && duelState != DuelState.FIGHTING) {
@@ -840,6 +868,9 @@ public class WesternCowboyComponent {
         PLAYER_WORLDS.put(targetUuid, w.dimension());
         String matchId = MATCHES.computeIfAbsent(w.dimension(), ignored -> UUID.randomUUID().toString());
         try {
+            // 拉取瞬间（进入 PREPARING 的第一步）双方立即获得破法：禁开背包 + 禁技能。
+            applyDuelEffects(sp);
+            applyDuelEffects(tsp);
             cowDim = sp.serverLevel().dimension();
             cowPos = sp.position();
             cowYaw = sp.getYRot();
@@ -1131,7 +1162,12 @@ public class WesternCowboyComponent {
         // Isolate each participant: one failure must not skip the other or erase its journal.
         try {
             RecoveryEntry entry = DuelRecoveryStore.get(uuid);
-            if (entry == null) return; // Preparation may fail before snapshots were committed.
+            if (entry == null) {
+                // Preparation may fail before snapshots were committed; still clear any 破法 applied at pull.
+                ServerPlayer player = server.getPlayerList().getPlayer(uuid);
+                if (player != null) clearDuelEffects(player);
+                return;
+            }
             if (matchEnded) {
                 entry.matchEnded = true;
                 entry.pendingVoodooDeath = false;
