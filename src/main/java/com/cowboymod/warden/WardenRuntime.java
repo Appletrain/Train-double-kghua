@@ -50,6 +50,21 @@ public final class WardenRuntime {
         return player != null && isWarden(player);
     }
 
+    /**
+     * 监守者视角的「杀手阵营队友」：迷失杀手虽在杀手阵营，但必须按平民处理
+     * （深暗之域/共鸣照常吃黑暗、不算队友）。用户 2026-12-15 口径。
+     */
+    public static boolean isKillerTeamForWarden(Player target) {
+        if (target == null) return false;
+        try {
+            SREGameWorldComponent game = SREGameWorldComponent.KEY.maybeGet(target.level()).orElse(null);
+            if (game != null && WardenConstants.isLostKiller(game.getRole(target))) return false;
+            return SREGameWorldComponent.isKillerTeamStatic(target);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     /** 清空单个玩家的监守者世界侧资源（尖啸体、黑暗会话、共鸣状态）。幂等。 */
     public static void cleanup(ServerPlayer player, WardenPlayerComponent comp) {
         if (player == null || comp == null) return;

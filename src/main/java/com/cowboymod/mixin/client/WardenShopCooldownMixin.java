@@ -5,9 +5,9 @@ import com.cowboymod.warden.WardenItems;
 import com.cowboymod.warden.WardenPlayerComponent;
 import com.cowboymod.warden.shop.ArmShopEntry;
 import com.cowboymod.warden.shop.DarknessShopEntry;
-import com.cowboymod.warden.shop.SonicBombShopEntry;
 import com.cowboymod.warden.shop.RageShopEntry;
 import com.cowboymod.warden.shop.ShriekerShopEntry;
+import com.cowboymod.warden.shop.SonicBombShopEntry;
 import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.client.gui.screen.ingame.LimitedInventoryScreen;
 import io.wifi.starrailexpress.index.TMMItems;
@@ -18,6 +18,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -29,19 +30,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.List;
 
 /**
- * 3.4.37：在商店格子上画购买冷却进度（原版物品冷却同款由下往上收缩的罩子）。
+ * 商店格子统一冷却罩（12-14 重做，口径对齐 {@code SREPlayerShopComponent.tryBuy}）。
  *
- * <p>用户口径：「商店购买的cd也要像手雷购买cd一样展示出来，有一个cd的进度能看见」。
- * SRE 的 {@code StoreItemWidget} 自己不画冷却，这里在 {@code renderWidget} 返回后补一层：
+ * <p>{@code tryBuy} 的购买门禁是 {@code player.getCooldowns().isOnCooldown(entry.stack().getItem())}，
+ * 但监守者部分商品（怒火/尖啸体/声爆/手臂）的购买冷却写在 {@link WardenPlayerComponent}
+ * 的结束时刻里。为了让「看到的冷却」与「实际能不能买」始终一致：
  * <ul>
- *   <li>深暗怒火 / 幽匿尖啸体 / 幽匿声爆 / 监守者的手臂：冷却写在监守者组件里
- *       （{@code rageReadyAt / shriekerReadyAt / armBuyReadyAt}，已同步给本人），
- *       用「剩余 tick ÷ 本次总时长」算比例；</li>
- *   <li>深暗之域：完全等同杀手熄灯，直接用 {@link TMMItems#BLACKOUT} 的冷却比例
- *       （任一杀手熄灯都会写这个冷却，所以别人熄灯后自己的图标也会立刻显示 CD）；</li>
- *   <li>手臂额外叠加原版物品冷却（攻击冷却与购买冷却共用同一把手臂，取更长的那个显示）。</li>
+ *   <li>深暗之域：直接用共享的 {@link TMMItems#BLACKOUT} 冷却比例（也是 canBuy 的唯一门禁）；</li>
+ *   <li>怒火 / 尖啸体 / 声爆：用组件的剩余 tick ÷ 实际总时长；</li>
+ *   <li>手臂：购买冷却（组件）与攻击冷却（物品）取更长的那个；</li>
+ *   <li>其它商品（含连环杀手的刀/枪）：用格子物品自己的 {@code ItemCooldowns} 比例。</li>
  * </ul>
- * 悬停剩余秒数见 {@code WardenShopTooltips}。
+ * 耳朵（EarShopEntry）没有任何冷却来源，因此不会出现罩子。
  */
 @Mixin(LimitedInventoryScreen.StoreItemWidget.class)
 public abstract class WardenShopCooldownMixin {
@@ -50,8 +50,8 @@ public abstract class WardenShopCooldownMixin {
     @Shadow @Final public int index;
 
     @Inject(method = "renderWidget", at = @At("RETURN"))
-    private void cowboy$drawPurchaseCooldown(GuiGraphics graphics, int mouseX, int mouseY, float delta,
-                                             CallbackInfo ci) {
+    private void cowboy$drawShopCooldown(GuiGraphics graphics, int mouseX, int mouseY, float delta,
+                                         CallbackInfo ci) {
         float fraction = cowboy$cooldownFraction(delta);
         if (fraction <= 0.0F) return;
         AbstractWidget widget = (AbstractWidget) (Object) this;
@@ -63,34 +63,28 @@ public abstract class WardenShopCooldownMixin {
         graphics.fill(RenderType.guiOverlay(), x, top, x + 16, bottom, Integer.MAX_VALUE);
     }
 
-    /** 商店每帧重建条目：widget 里存的是 ShopEntryDisplayItem 副本，必须按 index 取真实子类。 */
-    @Unique
-    private ShopEntry cowboy$liveEntry() {
-        List<ShopEntry> live = this.screen.getShopEntries();
-        if (this.index >= 0 && this.index < live.size()) return live.get(this.index);
-        return this.entry;
-    }
-
     @Unique
     private float cowboy$cooldownFraction(float delta) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) return 0.0F;
         ShopEntry live = cowboy$liveEntry();
+        ItemStack stack = live.stack();
+        if (stack == null || stack.isEmpty()) return 0.0F;
 
-        // 深暗之域 = 熄灯：冷却完全由共享的 BLACKOUT 冷却决定（谁熄灯都算）。
+        // 深暗之域 = 熄灯：canBuy 只看 BLACKOUT 冷却（含其它杀手熄灯写入的全局冷却）。
         if (live instanceof DarknessShopEntry) {
             return player.getCooldowns().getCooldownPercent(TMMItems.BLACKOUT, delta);
         }
 
         WardenPlayerComponent comp = WardenPlayerComponent.getOrNull(player);
-        if (comp == null) return 0.0F;
+        if (comp == null) {
+            return player.getCooldowns().getCooldownPercent(stack.getItem(), delta);
+        }
         long now = mc.level.getGameTime();
-
         if (live instanceof ArmShopEntry) {
             float buy = cowboy$fraction(comp.getArmBuyReadyAt() - now,
                     SREConfig.instance().knifeCooldown * 20);
-            // 攻击冷却写在原版物品冷却上（WardenArmAttackHandler），与购买冷却无关；取更长的显示。
             float attack = player.getCooldowns().getCooldownPercent(WardenItems.WARDEN_ARM, delta);
             return Math.max(buy, attack);
         }
@@ -106,7 +100,16 @@ public abstract class WardenShopCooldownMixin {
             return cowboy$fraction(comp.getSonicBombReadyAt() - now,
                     WardenConstants.SONIC_BOMB_BUY_COOLDOWN_TICKS);
         }
-        return 0.0F;
+        // 连环杀手的连环之刃/连环之枪、以及其它 SRE 商品：按格子物品自身冷却。
+        return player.getCooldowns().getCooldownPercent(stack.getItem(), delta);
+    }
+
+    /** 商店每帧重建条目：widget 里存的是 ShopEntryDisplayItem 副本，按 index 取真实子类。 */
+    @Unique
+    private ShopEntry cowboy$liveEntry() {
+        List<ShopEntry> live = this.screen.getShopEntries();
+        if (this.index >= 0 && this.index < live.size()) return live.get(this.index);
+        return this.entry;
     }
 
     @Unique

@@ -3,8 +3,8 @@ package com.cowboymod.warden.client;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 
 /**
@@ -22,31 +22,19 @@ import net.minecraft.sounds.SoundSource;
 public final class WardenMusicClient {
     private WardenMusicClient() {}
 
-    /** 五个独立事件：别名到原版 roar_1.ogg ~ roar_5.ogg。 */
-    private static final SoundEvent[] ROARS = new SoundEvent[5];
-    /**
-     * 每个 roar 的实际时长（tick，向上取整 +1t 余量）。
-     * 原版 ogg 实测：3.3126 / 3.2747 / 3.3574 / 3.2747 / 4.0498 秒。
-     */
-    private static final int[] ROAR_TICKS = {67, 66, 68, 66, 82};
-
-    static {
-        for (int i = 0; i < ROARS.length; i++) {
-            ROARS[i] = SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(
-                    "western_cowboy", "warden_roar_" + (i + 1)));
-        }
-    }
+    /** 原版注册的 warden roar：事件本身随机 5 个变体，避免自定义 sounds.json 事件在部分客户端静默。 */
+    private static final SoundEvent ROAR = SoundEvents.WARDEN_ROAR;
+    /** 单次 roar 间隔（tick）。 */
+    private static final int ROAR_INTERVAL_TICKS = 67;
 
     private static WardenRoar sound;
     private static boolean active;
-    private static int nextIndex;
     private static long nextAtTick;
 
     public static void start() {
         // 幂等：重复的开始包不重开、不叠加第二份音乐
         if (active) return;
         active = true;
-        nextIndex = 0;
         sound = null;
         nextAtTick = 0L;
         playNext();
@@ -58,7 +46,6 @@ public final class WardenMusicClient {
             Minecraft.getInstance().getSoundManager().stop(sound);
             sound = null;
         }
-        nextIndex = 0;
     }
 
     /** 每 client tick：当前 roar 播完（按原版文件时长）后自动切下一种，5 种循环。 */
@@ -81,11 +68,9 @@ public final class WardenMusicClient {
     private static void playNext() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.getSoundManager() == null) return;
-        int index = nextIndex;
-        nextIndex = (index + 1) % ROARS.length;
-        WardenRoar roar = new WardenRoar(ROARS[index]);
+        WardenRoar roar = new WardenRoar(ROAR);
         sound = roar;
-        nextAtTick = mc.level == null ? 0L : mc.level.getGameTime() + ROAR_TICKS[index];
+        nextAtTick = mc.level == null ? 0L : mc.level.getGameTime() + ROAR_INTERVAL_TICKS;
         mc.getSoundManager().play(roar);
     }
 
@@ -98,9 +83,8 @@ public final class WardenMusicClient {
             super(event, SoundSource.MASTER, SoundInstance.createUnseededRandom());
             this.looping = false; // 单次播放；轮播由 WardenMusicClient.tick() 驱动
             this.delay = 0;
-            // 3.4.37 用户口径：600 怒以上专属音效改为「最开始（0.75 之前）的 1/3」。
-            // 3.4.39 再改「到现在这一版的一半」→ 1/6（3.4.24 曾把 0.75 提到 1.0）。
-            this.volume = 1.0F / 6.0F;
+            // 12-14：1/6 在多数主音量下几乎听不见；恢复到可听但不刺耳的音量。
+            this.volume = 0.75F;
             this.pitch = 1.0F;
             this.relative = true;
             this.attenuation = SoundInstance.Attenuation.NONE;

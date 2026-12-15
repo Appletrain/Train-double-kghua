@@ -42,6 +42,8 @@ public class RageShopEntry extends ShopEntry {
         if (comp == null) return false;
         comp.addAnger(ANGER_GAIN);
         comp.setRageReadyAt(player.level().getGameTime() + SREConfig.instance().psychoModeCooldown * 20L);
+        // 商店格子的统一冷却罩按格子物品读取。
+        player.getCooldowns().addCooldown(Items.ECHO_SHARD, SREConfig.instance().psychoModeCooldown * 20);
         return true;
     }
 }

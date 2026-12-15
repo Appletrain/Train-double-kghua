@@ -39,6 +39,9 @@ public class SonicBombShopEntry extends SimpleItemShopEntry {
             comp.setSonicBombReadyAt(player.level().getGameTime()
                     + WardenConstants.SONIC_BOMB_BUY_COOLDOWN_TICKS);
         }
+        // 商店格子的统一冷却罩按格子物品读取。
+        player.getCooldowns().addCooldown(WardenItems.WARDEN_SONIC_BOMB,
+                WardenConstants.SONIC_BOMB_BUY_COOLDOWN_TICKS);
         return true;
     }
 }

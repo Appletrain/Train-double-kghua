@@ -42,6 +42,8 @@ public class ShriekerShopEntry extends ShopEntry {
                 ? "message.western_cowboy.warden.shrieker_replaced"
                 : "message.western_cowboy.warden.shrieker_placed"), true);
         comp.setShriekerReadyAt(player.level().getGameTime() + WardenConstants.SHRIEKER_BUY_COOLDOWN_TICKS);
+        // 商店格子的统一冷却罩按格子物品读取。
+        player.getCooldowns().addCooldown(Items.SCULK_SHRIEKER, WardenConstants.SHRIEKER_BUY_COOLDOWN_TICKS);
         return true;
     }
 }

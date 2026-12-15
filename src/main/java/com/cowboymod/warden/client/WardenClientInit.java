@@ -2,6 +2,8 @@ package com.cowboymod.warden.client;
 
 import com.cowboymod.CowboyMod;
 import com.cowboymod.warden.WardenConstants;
+import com.cowboymod.warden.WardenSonicBombService;
+import com.cowboymod.warden.item.SonicBombItem;
 import com.cowboymod.warden.item.WardenArmItem;
 import com.cowboymod.warden.network.WardenAnimPayload;
 import com.cowboymod.warden.network.WardenSoundPayload;
@@ -13,6 +15,8 @@ import io.wifi.starrailexpress.util.TrueFalseAndCustomResult;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityFeatureRendererRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.world.entity.EntityType;
@@ -46,6 +50,18 @@ public final class WardenClientInit {
         ClientTickEvents.END_CLIENT_TICK.register(client -> WardenFistClient.tick());
 
         RoleHudRenderCallback.EVENT.register(WardenConstants.ROLE_ID, WardenClientHud::render);
+
+        // 幽匿声爆：SRE 原生蓄力条上方只显示距离数值（无单位、无秒数文字）。
+        HudRenderCallback.EVENT.register((graphics, delta) -> {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player == null || !mc.player.isUsingItem()) return;
+            if (!(mc.player.getUseItem().getItem() instanceof SonicBombItem)) return;
+            int distance = (int) Math.round(WardenSonicBombService.chargeDistance(mc.player.getTicksUsingItem()));
+            String text = Integer.toString(distance);
+            int x = graphics.guiWidth() / 2 - mc.font.width(text) / 2;
+            int y = graphics.guiHeight() - 35 - 12;
+            graphics.drawString(mc.font, text, x, y, 0xFFFFFFFF, true);
+        });
 
         // 3.4.37：商店购买冷却的悬停剩余秒数（图标上的冷却罩见 WardenShopCooldownMixin）
         WardenShopTooltips.register();

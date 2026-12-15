@@ -3,6 +3,7 @@ package com.cowboymod.warden.item;
 import com.cowboymod.WesternCowboyComponent;
 import com.cowboymod.warden.WardenConstants;
 import com.cowboymod.warden.WardenSonicBombService;
+import io.wifi.starrailexpress.api.ChargeableItem;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import net.minecraft.ChatFormatting;
 import org.agmas.noellesroles.init.ModEffects;
@@ -40,7 +41,7 @@ import java.util.Locale;
  * {@link WardenConstants#SONIC_BOMB_CHARGE_VOLUME}）。释放音效由
  * {@link WardenSonicBombService} 原地外放。物品在释放后消耗 1 个。
  */
-public class SonicBombItem extends Item {
+public class SonicBombItem extends Item implements ChargeableItem {
     public SonicBombItem(Properties properties) {
         super(properties);
     }
@@ -68,6 +69,22 @@ public class SonicBombItem extends Item {
     @Override
     public int getUseDuration(ItemStack stack, LivingEntity entity) {
         return WardenConstants.SONIC_BOMB_USE_DURATION;
+    }
+
+    // 用 SRE 原生蓄力条（与杀手举刀同款）；100t = 5s 满，百分比由音波射程同一套常量决定。
+    @Override
+    public int getMaxChargeTime(ItemStack stack, Player player) {
+        return WardenConstants.SONIC_BOMB_MAX_CHARGE_TICKS;
+    }
+
+    @Override
+    public float getChargePercentage(ItemStack stack, Player player, int ticksUsingItem) {
+        return Math.min(1.0F, ticksUsingItem / (float) WardenConstants.SONIC_BOMB_MAX_CHARGE_TICKS);
+    }
+
+    @Override
+    public float getMaxStamina(ItemStack stack, Player player) {
+        return WardenConstants.SONIC_BOMB_MAX_CHARGE_TICKS;
     }
 
     @Override
@@ -106,19 +123,8 @@ public class SonicBombItem extends Item {
                     WardenConstants.SONIC_BOMB_CHARGE_VOLUME, pitch);
         }
 
-        if (elapsed >= WardenConstants.SONIC_BOMB_MAX_CHARGE_TICKS) {
-            if (elapsed % 20 == 0) {
-                player.displayClientMessage(Component.translatable(
-                        "message.western_cowboy.warden.sonic_bomb.ready"), true);
-            }
-        } else if (elapsed % 4 == 0) {
-            player.displayClientMessage(Component.translatable(
-                            "message.western_cowboy.warden.sonic_bomb.charging",
-                            String.format(Locale.ROOT, "%.1f", elapsed / 20.0D),
-                            String.format(Locale.ROOT, "%.1f",
-                                    WardenSonicBombService.chargeDistance(elapsed))),
-                    true);
-        }
+        // 蓄力进度改由 SRE 原生 ChargeableItem 进度条显示；这里不再发任何
+        // “蓄力 X 秒 / 射程 Y 格”文字。距离数值由客户端 WardenClientInit 画在进度条上方。
     }
 
     @Override

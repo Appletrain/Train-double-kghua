@@ -4,6 +4,7 @@ import com.cowboymod.WesternCowboyComponent;
 import com.cowboymod.warden.network.WardenVeilPayload;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.cca.SREWorldBlackoutComponent;
+import io.wifi.starrailexpress.index.TMMSounds;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -67,7 +68,7 @@ public final class WardenDarknessService {
         long now = now(server);
         for (ServerPlayer target : server.getPlayerList().getPlayers()) {
             if (target == warden || target.isSpectator() || !target.isAlive()) continue;
-            if (SREGameWorldComponent.isKillerTeamStatic(target)) continue;
+            if (WardenRuntime.isKillerTeamForWarden(target)) continue;
             // 3.4.46：决斗双方不受深暗之域影响（不铺黑幕、不给黑暗）。
             if (WesternCowboyComponent.isDuelActive(target.getUUID())) continue;
             // 3.4.43：叠加普通杀手熄灯同款「黑暗」效果 20s（不含失明，不显示图标）。
@@ -78,6 +79,11 @@ public final class WardenDarknessService {
         // 3.4.43：全场关灯 20s（仅关灯；不调用 playBlackoutSound，避免附带失明）。
         SREWorldBlackoutComponent.getInstance(warden.serverLevel())
                 .triggerBlackout(false, WardenConstants.DARKNESS_DURATION_TICKS);
+        // 深暗之域也要有普通杀手熄灯同款音效；只播声音，不附带失明/额外黑暗。
+        for (ServerPlayer target : server.getPlayerList().getPlayers()) {
+            if (target.isSpectator() || !target.isAlive()) continue;
+            target.playNotifySound(TMMSounds.AMBIENT_BLACKOUT, SoundSource.PLAYERS, 100.0F, 1.0F);
+        }
         // 全场监守者心跳（原版「监守者在附近」音效）：立即一下，之后每 2s 一下。
         heartbeatUntil = Math.max(heartbeatUntil, now + WardenConstants.DARKNESS_DURATION_TICKS);
         WardenSounds.playGlobal(server, SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, 1.5F, 1.0F);
@@ -105,7 +111,7 @@ public final class WardenDarknessService {
                 clearFor(target);
                 continue;
             }
-            boolean teammate = SREGameWorldComponent.isKillerTeamStatic(target);
+            boolean teammate = WardenRuntime.isKillerTeamForWarden(target);
             if (!teammate) {
                 // 黑暗脉动：保留隐约视野；先清掉可能正在生效的深暗之域全黑会话。
                 clearFor(target);

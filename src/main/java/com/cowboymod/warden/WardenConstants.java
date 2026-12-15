@@ -1,5 +1,6 @@
 package com.cowboymod.warden;
 
+import io.wifi.starrailexpress.api.SRERole;
 import net.minecraft.resources.ResourceLocation;
 
 /**
@@ -8,6 +9,15 @@ import net.minecraft.resources.ResourceLocation;
  */
 public final class WardenConstants {
     private WardenConstants() {}
+
+    /**
+     * 迷失杀手（lost_killer）：属于杀手阵营，但监守者必须把他当平民看待
+     * （看不见、不共享队友黑暗豁免、深暗之域按平民处理）。用户 2026-12-15 口径。
+     */
+    public static boolean isLostKiller(SRERole role) {
+        return role != null && role.identifier() != null
+                && "lost_killer".equals(role.identifier().getPath());
+    }
 
     public static final String MOD_ID = "western_cowboy";
     public static final ResourceLocation ROLE_ID = ResourceLocation.fromNamespaceAndPath(MOD_ID, "warden");

@@ -24,9 +24,9 @@ import java.util.concurrent.CompletableFuture;
  *
  * 原版 /forceRole 的 RoleArgumentType 匹配逻辑是
  * `role.identifier().equals(roleId) || role.identifier().getPath().startsWith(input)`，
- * 其中 input 在 ':' 处截断——因此 `western_cowboy:actor` 会同时命中
- * 演员(exact 匹配) 与 牛仔(path "western_cowboy" 是 "western_cowboy" 的前缀) 两个角色，
- * 永远报「存在多重身份」，SRE 依赖 jar 内无法修复。
+ * 其中 input 在 ':' 处截断——因此带 namespace 的角色 ID 可能同时命中
+ * 精确子角色与本体（本体 path 是 namespace 的前缀），永远报「存在多重身份」，
+ * SRE 依赖 jar 内无法修复。
  *
  * 本命令改用修正解析：先完整 ID 精确匹配，再纯 path 唯一匹配，任何形式都能正确给身份。
  * 语义与原版一致：写入 Harpymodloader.FORCED_MODDED_ROLE_FLIP，下局开局强制分配该角色。

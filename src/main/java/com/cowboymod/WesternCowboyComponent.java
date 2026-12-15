@@ -1,6 +1,7 @@
 package com.cowboymod;
 
 import com.cowboymod.DuelRecoveryStore.RecoveryEntry;
+import com.cowboymod.duel.DuelExamTracker;
 import com.cowboymod.entity.CowboyPuppetEntity;
 import com.cowboymod.network.CowboyDuelSyncS2C;
 import com.cowboymod.warden.WardenDarknessService;
@@ -36,7 +37,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.harpymodloader.component.WorldModifierComponent;
 import org.agmas.harpymodloader.modifiers.SREModifier;
-
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -44,6 +44,17 @@ public class WesternCowboyComponent {
     private static final Map<UUID, WesternCowboyComponent> STORE = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> SHIELD_MAP = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> PENDING_VOODOO = new ConcurrentHashMap<>();
+    private static final Map<UUID, ResourceLocation> PENDING_VOODOO_REASON = new ConcurrentHashMap<>();
+    /** 本 tick 内刚走「真实死亡」的决斗参与者，护盾不得再拦这次死亡。 */
+    private static final Set<UUID> EXTERNAL_DEATH_TICK = ConcurrentHashMap.newKeySet();
+    /** 赌徒被动可能取消死亡：先冻结快照，等 SRE 的赌徒结算返回后再决定恢复/删除。 */
+    private static final Set<UUID> GAMBLER_DEATH_PENDING = ConcurrentHashMap.newKeySet();
+    /** 决斗正常分出胜负的败者死亡理由（显示为决斗失败，实际仍走巫毒击杀）。 */
+    public static final ResourceLocation DUEL_LOSS_REASON =
+            ResourceLocation.fromNamespaceAndPath(CowboyMod.MOD_ID, "duel_loss");
+    /** 离开决斗场/掉线超时的败者死亡理由（显示为违背决斗意志，实际仍走巫毒击杀）。 */
+    public static final ResourceLocation DUEL_DESERT_REASON =
+            ResourceLocation.fromNamespaceAndPath(CowboyMod.MOD_ID, "duel_desert");
     private static final Map<UUID, ResourceKey<Level>> PLAYER_WORLDS = new ConcurrentHashMap<>();
     private static final Map<ResourceKey<Level>, String> MATCHES = new HashMap<>();
     private static final String RECEIPT_PREFIX = "western_cowboy.duel:";
@@ -88,8 +99,12 @@ public class WesternCowboyComponent {
         STORE.clear();
         SHIELD_MAP.clear();
         PENDING_VOODOO.clear();
+        PENDING_VOODOO_REASON.clear();
+        EXTERNAL_DEATH_TICK.clear();
+        GAMBLER_DEATH_PENDING.clear();
         PLAYER_WORLDS.clear();
         MATCHES.clear();
+        DuelExamTracker.clear();
     }
 
     public static boolean isDuelActive(UUID uuid) {
@@ -100,6 +115,50 @@ public class WesternCowboyComponent {
             if (uuid.equals(comp.cowboyUuid) || uuid.equals(comp.duelTargetUuid)) return true;
         }
         return false;
+    }
+
+    /** 找到该玩家当前正在 FIGHTING、尚未结算的决斗会话。 */
+    public static WesternCowboyComponent findFightingDuel(ServerPlayer player) {
+        if (player == null || player.getServer() == null) return null;
+        UUID id = player.getUUID();
+        for (WesternCowboyComponent comp : getAllActive()) {
+            if (comp.duelState != DuelState.FIGHTING || comp.duelResolved) continue;
+            if (id.equals(comp.cowboyUuid) || id.equals(comp.duelTargetUuid)) return comp;
+        }
+        return null;
+    }
+
+    public static void markExternalDeathThisTick(UUID uuid) {
+        if (uuid != null) EXTERNAL_DEATH_TICK.add(uuid);
+    }
+
+    public static boolean isExternalDeathThisTick(UUID uuid) {
+        return uuid != null && EXTERNAL_DEATH_TICK.contains(uuid);
+    }
+
+    /**
+     * 赌徒在决斗中死亡：在 SRE 的 {@code GamblerHandler.onGamblerDeath} 之前结算决斗，
+     * 让另一名参与者直接获胜；赌徒自身的「可能取消死亡并换身份」逻辑照常执行。
+     */
+    public static void onGamblerDuelDeath(ServerPlayer victim, ResourceLocation cause) {
+        // 掉线不是「死亡」：必须留给决斗 tick 的 2s 宽限 + 登录恢复，不能在这里删快照。
+        if (cause != null && "disconnected".equals(cause.getPath())) return;
+        WesternCowboyComponent comp = findFightingDuel(victim);
+        if (comp == null) return;
+        GAMBLER_DEATH_PENDING.add(victim.getUUID());
+        comp.onDuelExternalDeath(victim, true);
+    }
+
+    /**
+     * SRE 赌徒死亡结算返回后：死亡被取消则恢复决斗前快照；真正死亡则删除快照。
+     */
+    public static void finishGamblerDuelDeath(ServerPlayer victim, boolean died) {
+        if (victim == null || !GAMBLER_DEATH_PENDING.remove(victim.getUUID())) return;
+        if (died) {
+            DuelRecoveryStore.remove(victim.getUUID());
+        } else {
+            recoverPlayer(victim);
+        }
     }
 
     public static int getShieldLayers(UUID uuid) {
@@ -199,18 +258,24 @@ public class WesternCowboyComponent {
      */
     public static void tickServer(MinecraftServer server) {
         if (server == null) return;
+        EXTERNAL_DEATH_TICK.clear();
 
         // Delayed gameplay is valid only for the original, still-active round.
         for (UUID victimId : new ArrayList<>(PENDING_VOODOO.keySet())) {
             int next = PENDING_VOODOO.get(victimId) - 1;
             if (next > 0) { PENDING_VOODOO.put(victimId, next); continue; }
             PENDING_VOODOO.remove(victimId);
+            ResourceLocation voodooReason = PENDING_VOODOO_REASON.remove(victimId);
             try {
                 RecoveryEntry e = DuelRecoveryStore.get(victimId);
                 if (e == null || !sameActiveMatch(server, e)) continue;
                 ServerPlayer victim = server.getPlayerList().getPlayer(victimId);
                 if (victim == null) continue; // Journal retains the pending loss for login.
-                if (victim.isAlive() && !victim.isSpectator()) killByVoodoo(victim);
+                if (victim.isAlive() && !victim.isSpectator()) {
+                    // 决斗败者的巫毒处决不能被自己的决斗护盾抵消（否则会双方都不死）。
+                    markExternalDeathThisTick(victimId);
+                    killByVoodoo(victim, voodooReason);
+                }
                 if (!victim.isAlive() || victim.isSpectator()) {
                     if (e.phase == DuelRecoveryStore.Phase.RESTORED) {
                         DuelRecoveryStore.remove(victimId);
@@ -291,6 +356,7 @@ public class WesternCowboyComponent {
     /** New-round boundary: invalidate old gameplay before restoring assets. */
     public static void onMatchStarted(ServerLevel world) {
         endAllActiveDuels(world, true);
+        DuelExamTracker.clear();
         MATCHES.put(world.dimension(), UUID.randomUUID().toString());
     }
 
@@ -321,6 +387,7 @@ public class WesternCowboyComponent {
             if (!targetDim.equals(PLAYER_WORLDS.get(uuid))) continue;
             SHIELD_MAP.remove(uuid);
             PENDING_VOODOO.remove(uuid);
+            PENDING_VOODOO_REASON.remove(uuid);
             PLAYER_WORLDS.remove(uuid);
         }
     }
@@ -488,7 +555,10 @@ public class WesternCowboyComponent {
         // a subsequent fully snapshotted duel starts; removing it earlier adds a commit window.
 
         @Override
-        public void scheduleGameplay(RecoveryEntry e) { PENDING_VOODOO.putIfAbsent(e.playerUuid, 20); }
+        public void scheduleGameplay(RecoveryEntry e) {
+            PENDING_VOODOO.putIfAbsent(e.playerUuid, 20);
+            PENDING_VOODOO_REASON.putIfAbsent(e.playerUuid, e.voodooReasonResource());
+        }
     }
 
     public static void syncPlayer(MinecraftServer server, UUID uuid) {
@@ -523,6 +593,11 @@ public class WesternCowboyComponent {
     private UUID duelTargetUuid;
     private int duelCooldownTicks = 0;
     private int countdownTicks = 0, duelTimerTicks = 0;
+    /** 任一方离开决斗场/掉线的宽限；满 40t（2s）才结束，避免瞬断直接判负。 */
+    private int leaveGraceTicks = 0;
+    // 全员做题暂停期间锁定双方视角（每 tick 回写进入暂停时的 yaw/pitch）。
+    private boolean examPaused = false;
+    private float examCowYaw, examCowPitch, examTgtYaw, examTgtPitch;
     private boolean isInArena = false;
     private ServerLevel arenaLevel;
     private ResourceKey<Level> arenaLevelKey;
@@ -546,11 +621,29 @@ public class WesternCowboyComponent {
 
     private static void applyDuelEffects(ServerPlayer p) {
         if (p == null) return;
-        p.addEffect(new MobEffectInstance(spellbreakStance(), 5, 0, false, false, true));
-        p.addEffect(new MobEffectInstance(org.agmas.noellesroles.init.ModEffects.SKILL_BANED, 5, 0, false, false, true));
-        p.addEffect(new MobEffectInstance(org.agmas.noellesroles.init.ModEffects.INVENTORY_BANED, 5, 0, false, false, true));
+        var spellbreak = spellbreakStance();
+        var skillBan = org.agmas.noellesroles.init.ModEffects.SKILL_BANED;
+        var inventoryBan = org.agmas.noellesroles.init.ModEffects.INVENTORY_BANED;
+        // 决斗场地内绝对公平：每 tick 清除双方所有外部效果（风精灵永久隐身等），
+        // 只保留决斗自身施加的三种；角色被动若每 tick 重新施加，会持续被这里清掉。
+        for (MobEffectInstance active : new ArrayList<>(p.getActiveEffects())) {
+            var effect = active.getEffect();
+            if (effect.value() == spellbreak.value()
+                    || effect.value() == skillBan.value()
+                    || effect.value() == inventoryBan.value()) continue;
+            p.removeEffect(effect);
+        }
+        p.addEffect(new MobEffectInstance(spellbreak, 5, 0, false, false, true));
+        p.addEffect(new MobEffectInstance(skillBan, 5, 0, false, false, true));
+        p.addEffect(new MobEffectInstance(inventoryBan, 5, 0, false, false, true));
         p.removeEffect(MobEffects.BLINDNESS);
         p.removeEffect(MobEffects.DARKNESS);
+    }
+
+    /** 全员做题暂停：把视角拉回进入暂停时的朝向。 */
+    private static void lockView(ServerPlayer p, float yaw, float pitch) {
+        p.teleportTo(p.serverLevel(), p.getX(), p.getY(), p.getZ(),
+                Collections.emptySet(), yaw, pitch);
     }
 
     private static void clearDuelEffects(ServerPlayer p) {
@@ -576,27 +669,39 @@ public class WesternCowboyComponent {
         ServerPlayer sp = server.getPlayerList().getPlayer(cowboyUuid);
         ServerPlayer tsp = getTargetPlayer(server);
         ServerLevel arena = resolveArenaLevel(server);
+        long now = server.overworld() == null ? 0L : server.overworld().getGameTime();
 
         if (duelState == DuelState.COUNTDOWN) {
-            if (sp == null || sp.isSpectator() || !sp.isAlive()) {
-                if (!duelResolved) resolveDuel(server, duelTargetUuid);
+            if (sp != null && (sp.isSpectator() || !sp.isAlive())) {
+                if (!duelResolved) resolveDuel(server, duelTargetUuid, DUEL_LOSS_REASON);
                 return;
             }
-            if (tsp == null || tsp.isSpectator() || !tsp.isAlive()) {
-                if (!duelResolved) resolveDuel(server, cowboyUuid);
+            if (tsp != null && (tsp.isSpectator() || !tsp.isAlive())) {
+                if (!duelResolved) resolveDuel(server, cowboyUuid, DUEL_LOSS_REASON);
                 return;
             }
+            if (sp == null || tsp == null) {
+                leaveGraceTicks++;
+                if (leaveGraceTicks < 40) {
+                    if (leaveGraceTicks % 20 == 0) syncBoth(server);
+                    return;
+                }
+                UUID winner = sp != null ? cowboyUuid : tsp != null ? duelTargetUuid : null;
+                if (!duelResolved) resolveDuel(server, winner, DUEL_DESERT_REASON);
+                return;
+            }
+            leaveGraceTicks = 0;
             countdownTicks--;
             ServerLevel targetArena = arena != null ? arena : sp.serverLevel();
             sp.teleportTo(targetArena, CowboyConfig.spawnAX, CowboyConfig.spawnAY, CowboyConfig.spawnAZ,
                     Collections.emptySet(), CowboyConfig.spawnAYaw, 0.0f);
-            sp.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 5, 255, false, false));
             applyDuelEffects(sp);
+            sp.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 5, 255, false, false));
 
             tsp.teleportTo(targetArena, CowboyConfig.spawnBX, CowboyConfig.spawnBY, CowboyConfig.spawnBZ,
                     Collections.emptySet(), CowboyConfig.spawnBYaw, 0.0f);
-            tsp.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 5, 255, false, false));
             applyDuelEffects(tsp);
+            tsp.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 5, 255, false, false));
 
             if (countdownTicks <= 0) {
                 duelState = DuelState.FIGHTING;
@@ -610,26 +715,59 @@ public class WesternCowboyComponent {
         }
 
         if (duelState == DuelState.FIGHTING) {
-            duelTimerTicks--;
+            // 先处理真正的死亡（做题/战斗），死亡方立即判负，另一方直接胜。
             if (tsp != null && (tsp.isSpectator() || !tsp.isAlive())) {
-                if (!duelResolved) resolveDuel(server, cowboyUuid);
+                if (!duelResolved) resolveDuel(server, cowboyUuid, DUEL_LOSS_REASON);
                 return;
             }
-            if (sp == null || sp.isSpectator() || !sp.isAlive()) {
-                if (!duelResolved) resolveDuel(server, duelTargetUuid);
+            if (sp != null && (sp.isSpectator() || !sp.isAlive())) {
+                if (!duelResolved) resolveDuel(server, duelTargetUuid, DUEL_LOSS_REASON);
                 return;
             }
-            if (tsp == null) {
-                if (!duelResolved) resolveDuel(server, cowboyUuid);
+
+            // 离开决斗（掉线/离场）：给 2s 宽限；仍在场的一方最终判胜。
+            boolean missing = sp == null || tsp == null;
+            boolean outOfBounds = !missing && (!isInArenaBounds(sp) || !isInArenaBounds(tsp));
+            if (missing || outOfBounds) {
+                leaveGraceTicks++;
+                if (leaveGraceTicks < 40) {
+                    if (sp != null) applyDuelEffects(sp);
+                    if (tsp != null) applyDuelEffects(tsp);
+                    if (leaveGraceTicks % 20 == 0) syncBoth(server);
+                    return;
+                }
+                UUID winner = sp != null && !sp.isSpectator() && sp.isAlive() ? cowboyUuid
+                        : tsp != null && !tsp.isSpectator() && tsp.isAlive() ? duelTargetUuid : null;
+                if (!duelResolved) resolveDuel(server, winner, DUEL_DESERT_REASON);
                 return;
             }
+            leaveGraceTicks = 0;
+
+            // 全员做题：决斗时间暂停、双方停留原地；做题死亡由死亡事件走「另一方直接胜」。
+            // 先做完的一方仍被定身，直到双方都交卷才恢复计时与移动。
+            if (DuelExamTracker.isActive(cowboyUuid, now) || DuelExamTracker.isActive(duelTargetUuid, now)) {
+                if (!examPaused) {
+                    examPaused = true;
+                    examCowYaw = sp.getYRot();
+                    examCowPitch = sp.getXRot();
+                    examTgtYaw = tsp.getYRot();
+                    examTgtPitch = tsp.getXRot();
+                }
+                applyDuelEffects(sp);
+                applyDuelEffects(tsp);
+                sp.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 5, 255, false, false));
+                tsp.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 5, 255, false, false));
+                lockView(sp, examCowYaw, examCowPitch);
+                lockView(tsp, examTgtYaw, examTgtPitch);
+                if (now % 20 == 0) syncBoth(server);
+                return;
+            }
+            examPaused = false;
+
+            duelTimerTicks--;
             applyDuelEffects(sp);
             applyDuelEffects(tsp);
 
-            if (!isInArenaBounds(sp) || !isInArenaBounds(tsp)) {
-                cancelDuelLeave(server, sp, tsp);
-                return;
-            }
             if (isOtherworldActive(tsp)) {
                 CowboyLog.LOGGER.info("Duel cancelled: target {} entered otherworld during duel",
                         tsp.getName().getString());
@@ -637,7 +775,7 @@ public class WesternCowboyComponent {
                 return;
             }
             if (duelTimerTicks <= 0) {
-                resolveDuel(server, null);
+                resolveDuel(server, null, null);
             } else if (duelTimerTicks % 20 == 0) {
                 syncBoth(server);
             }
@@ -846,22 +984,86 @@ public class WesternCowboyComponent {
     // ===== Death Intercepted =====
     public void onDuelDeath(ServerPlayer victim, ServerPlayer killer) {
         CowboyLog.LOGGER.info("onDuelDeath called: victim={}, killer={}, state={}, resolved={}",
-                victim.getName().getString(), killer.getName().getString(), duelState, duelResolved);
+                victim.getName().getString(), killer != null ? killer.getName().getString() : "null",
+                duelState, duelResolved);
         if (duelState != DuelState.FIGHTING || duelResolved) {
             CowboyLog.LOGGER.info("onDuelDeath skipped (not fighting or already resolved)");
             return;
+        }
+        UUID winner = killer != null ? killer.getUUID() : null;
+        if (winner == null || (!winner.equals(cowboyUuid) && !winner.equals(duelTargetUuid))) {
+            winner = victim.getUUID().equals(cowboyUuid) ? duelTargetUuid : cowboyUuid;
         }
         duelResolved = true;
         victim.setHealth(victim.getMaxHealth());
         victim.setAbsorptionAmount(0);
         MinecraftServer server = victim.getServer();
         if (server != null) {
-            resolveDuel(server, killer.getUUID());
+            resolveDuel(server, winner, DUEL_LOSS_REASON);
         }
     }
 
+    /**
+     * 真实死亡路径（赌徒自杀换身份、做题失败等）：允许本次死亡落地，
+     * 另一名参与者直接获胜；死亡方不再恢复快照/不再走巫毒补杀。
+     */
+    public void onDuelExternalDeath(ServerPlayer victim) {
+        onDuelExternalDeath(victim, false);
+    }
+
+    public void onDuelExternalDeath(ServerPlayer victim, boolean keepVictimRecovery) {
+        if (victim == null) return;
+        if (duelState != DuelState.FIGHTING || duelResolved) return;
+        UUID winner = victim.getUUID().equals(cowboyUuid) ? duelTargetUuid : cowboyUuid;
+        duelResolved = true;
+        markExternalDeathThisTick(victim.getUUID());
+        DuelExamTracker.consumed(victim.getUUID());
+        MinecraftServer server = victim.getServer();
+        if (server == null) return;
+        UUID victimId = victim.getUUID();
+        UUID tgtCopy = duelTargetUuid;
+        boolean roundActive = false;
+        try {
+            RecoveryEntry entry = DuelRecoveryStore.get(cowboyUuid);
+            roundActive = entry != null && sameActiveMatch(server, entry);
+        } catch (Exception ex) {
+            CowboyLog.LOGGER.error("Cannot authorize external duel death result {}", duelId, ex);
+        }
+        boolean cowboyWins = roundActive && winner != null && winner.equals(cowboyUuid);
+        boolean targetWins = roundActive && winner != null && tgtCopy != null && winner.equals(tgtCopy);
+
+        finishSession(
+                () -> {
+                    if (cowboyUuid.equals(victimId)) {
+                        // 真正死亡：清掉快照，避免复活/重连时把死者恢复回决斗现场。
+                        // 赌徒被动可能取消死亡：保留快照，等 onGamblerDeath 返回后再决定。
+                        if (!keepVictimRecovery) DuelRecoveryStore.remove(victimId);
+                    } else {
+                        restoreParticipant(server, cowboyUuid, true, false, null, cowboyWins);
+                    }
+                },
+                () -> {
+                    if (tgtCopy != null) {
+                        if (tgtCopy.equals(victimId)) {
+                            if (!keepVictimRecovery) DuelRecoveryStore.remove(victimId);
+                        } else {
+                            restoreParticipant(server, tgtCopy, false, false, null, targetWins);
+                        }
+                    }
+                },
+                () -> { },
+                () -> cleanupSessionArena(server),
+                () -> {
+                    if (cowboyWins) addShield(cowboyUuid);
+                    else if (targetWins) addShield(tgtCopy);
+                });
+
+        syncPlayer(server, cowboyUuid);
+        if (tgtCopy != null) syncPlayer(server, tgtCopy);
+    }
+
     // ===== Resolve Duel (hit, disconnect, or timeout) =====
-    private void resolveDuel(MinecraftServer server, UUID winnerUuid) {
+    private void resolveDuel(MinecraftServer server, UUID winnerUuid, ResourceLocation voodooReason) {
         if (duelState == DuelState.IDLE || duelState == DuelState.ENDING) return;
         UUID tgtCopy = duelTargetUuid;
         boolean roundActive = false;
@@ -873,8 +1075,10 @@ public class WesternCowboyComponent {
         boolean targetWins = roundActive && winnerUuid != null && tgtCopy != null && winnerUuid.equals(tgtCopy);
 
         finishSession(
-                () -> restoreParticipant(server, cowboyUuid, true, false, targetWins, cowboyWins),
-                () -> { if (tgtCopy != null) restoreParticipant(server, tgtCopy, false, false, cowboyWins, targetWins); },
+                () -> restoreParticipant(server, cowboyUuid, true, false,
+                        targetWins ? voodooReason : null, cowboyWins),
+                () -> { if (tgtCopy != null) restoreParticipant(server, tgtCopy, false, false,
+                        cowboyWins ? voodooReason : null, targetWins); },
                 () -> { },
                 () -> cleanupSessionArena(server),
                 () -> {
@@ -889,8 +1093,8 @@ public class WesternCowboyComponent {
     private void forceEndDuel(MinecraftServer server, boolean matchEnded, boolean refundCowboy) {
         if (server == null) return;
         finishSession(
-                () -> restoreParticipant(server, cowboyUuid, true, matchEnded, false, false),
-                () -> { if (duelTargetUuid != null) restoreParticipant(server, duelTargetUuid, false, matchEnded, false, false); },
+                () -> restoreParticipant(server, cowboyUuid, true, matchEnded, null, false),
+                () -> { if (duelTargetUuid != null) restoreParticipant(server, duelTargetUuid, false, matchEnded, null, false); },
                 () -> { if (refundCowboy) refundGold(server.getPlayerList().getPlayer(cowboyUuid)); },
                 () -> cleanupSessionArena(server));
     }
@@ -917,11 +1121,13 @@ public class WesternCowboyComponent {
             duelTargetUuid = null;
             isInArena = false;
             countdownTicks = duelTimerTicks = 0;
+            leaveGraceTicks = 0;
+            examPaused = false;
         }
     }
 
     private void restoreParticipant(MinecraftServer server, UUID uuid, boolean isCowboy,
-                                    boolean matchEnded, boolean scheduleVoodooLoss, boolean notifyWinShield) {
+                                    boolean matchEnded, ResourceLocation voodooReason, boolean notifyWinShield) {
         // Isolate each participant: one failure must not skip the other or erase its journal.
         try {
             RecoveryEntry entry = DuelRecoveryStore.get(uuid);
@@ -930,8 +1136,9 @@ public class WesternCowboyComponent {
                 entry.matchEnded = true;
                 entry.pendingVoodooDeath = false;
                 DuelRecoveryStore.put(entry);
-            } else if (scheduleVoodooLoss && sameActiveMatch(server, entry)) {
-                DuelRecoveryStore.markPendingDeath(uuid);
+            } else if (voodooReason != null && sameActiveMatch(server, entry)) {
+                DuelRecoveryStore.markPendingDeath(uuid,
+                        DUEL_DESERT_REASON.equals(voodooReason) ? "desert" : "loss");
             }
             ServerPlayer player = server.getPlayerList().getPlayer(uuid);
             if (player == null) return;
@@ -997,15 +1204,17 @@ public class WesternCowboyComponent {
         return getShieldLayers(cowboyUuid);
     }
 
-    private static void killByVoodoo(Player v) {
+    private static void killByVoodoo(Player v, ResourceLocation deathReason) {
         try {
+            ResourceLocation reason = deathReason != null
+                    ? deathReason
+                    : ResourceLocation.fromNamespaceAndPath("noellesroles", "voodoo");
             Class<?> gu = Class.forName("io.wifi.starrailexpress.game.GameUtils");
             gu.getMethod("forceKillPlayer",
                     Player.class, boolean.class,
                     Player.class,
                     ResourceLocation.class)
-                    .invoke(null, v, true, null,
-                            ResourceLocation.fromNamespaceAndPath("noellesroles", "voodoo"));
+                    .invoke(null, v, true, null, reason);
         } catch (Exception e) {
             CowboyLog.LOGGER.warn("killByVoodoo failed", e);
         }

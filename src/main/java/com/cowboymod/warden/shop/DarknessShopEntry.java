@@ -63,6 +63,8 @@ public class DarknessShopEntry extends ShopEntry {
         player.level().players().forEach(p ->
                 p.getCooldowns().addCooldown(TMMItems.BLACKOUT, GameConstants.getBlackoutCooldownGlobal()));
         player.getCooldowns().addCooldown(TMMItems.BLACKOUT, WardenConstants.DEEP_DARK_COOLDOWN_TICKS);
+        // 商店格子的统一冷却罩按格子物品读取，必须把冷却也写到深暗之域的图标物品上。
+        player.getCooldowns().addCooldown(Items.SCULK_CATALYST, WardenConstants.DEEP_DARK_COOLDOWN_TICKS);
         return true;
     }
 }

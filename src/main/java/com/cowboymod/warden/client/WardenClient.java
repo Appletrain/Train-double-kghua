@@ -129,10 +129,12 @@ public final class WardenClient {
         return self != null && self == player;
     }
 
-    /** 杀手阵营（含杀手中立）：监守者的「队友」。 */
+    /** 杀手阵营（含杀手中立）：监守者的「队友」。迷失杀手按平民处理（看不见、不共享队友视野）。 */
     public static boolean isKillerTeam(UUID uuid) {
         try {
-            return uuid != null && SREClient.gameComponent != null && SREClient.gameComponent.isKillerTeam(uuid);
+            if (uuid == null || SREClient.gameComponent == null) return false;
+            if (WardenConstants.isLostKiller(SREClient.gameComponent.getRole(uuid))) return false;
+            return SREClient.gameComponent.isKillerTeam(uuid);
         } catch (Throwable ignored) {
             return false;
         }

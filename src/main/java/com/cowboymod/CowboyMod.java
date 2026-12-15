@@ -1,12 +1,5 @@
 package com.cowboymod;
 
-import com.cowboymod.actor.ActorHandler;
-import com.cowboymod.actor.ActorRole;
-import com.cowboymod.actor.EmperorRole;
-import com.cowboymod.actor.item.ActorItems;
-import com.cowboymod.actor.network.ActorAudiencePayload;
-import com.cowboymod.actor.network.ActorDisguisePayload;
-import com.cowboymod.actor.network.ActorKillerDisguisePayload;
 import com.cowboymod.entity.CowboyPuppetEntity;
 import com.cowboymod.network.CowboyDuelPacket;
 import com.cowboymod.network.CowboyDuelSyncS2C;
@@ -20,10 +13,10 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.server.level.ServerLevel;
-import org.agmas.noellesroles.role.ModRoles;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -42,11 +35,7 @@ public class CowboyMod implements ModInitializer {
     public static final ResourceLocation COWBOY_ROLE_ID = ResourceLocation.fromNamespaceAndPath(MOD_ID, "cowboy");
     public static final ResourceLocation KILLER_DUELIST_ID = ResourceLocation.fromNamespaceAndPath(MOD_ID, "killer_duelist");
     public static final ResourceLocation NEUTRAL_DUELIST_ID = ResourceLocation.fromNamespaceAndPath(MOD_ID, "neutral_duelist");
-    public static SRERole WESTERN_COWBOY, KILLER_DUELIST, NEUTRAL_DUELIST, ACTOR, EMPEROR;
-
-    // 演员/影帝（2.2.0 机制调整后重新上线：商店改精简、演员无杀手商店与杀手技能；2026-08-29）。
-    // 改 false 重新构建部署即下线；注意 ActorHandler 直接访问 ACTOR/EMPEROR 静态字段，必须与其一起开关
-    public static final boolean ENABLE_ACTOR_ROLES = true;
+    public static SRERole WESTERN_COWBOY, KILLER_DUELIST, NEUTRAL_DUELIST;
 
     public static final EntityType<CowboyPuppetEntity> COWBOY_PUPPET =
         EntityType.Builder.of(CowboyPuppetEntity::new, MobCategory.MISC)
@@ -97,31 +86,7 @@ public class CowboyMod implements ModInitializer {
             .setDefaultMax(0).setDefaultEnableChance(0).setDefaultEnableNeededPlayerCount(0).setCanBeRandomedByOtherRoles(false);
         TMMRoles.registerRole(NEUTRAL_DUELIST);
 
-        if (ENABLE_ACTOR_ROLES) {
-            // Actor role（演员，独赢中立）：状态机 + 伪装 S2C
-            ACTOR = TMMRoles.registerRole(new ActorRole());
-            // Emperor role（影帝，独赢中立，紫色）：有演员的对局 10% 概率生成，被演员直接绑定为观众
-            EMPEROR = TMMRoles.registerRole(new EmperorRole());
-            // 演员相关角色：变形者 + 影帝（单向 addRelatedRole，只在演员的角色介绍页「相关角色」分组渲染）
-            // 注：变形者 = ModRoles.MORPHLING（noellesroles:morphling，中文名见其 lang；SKINCRAWLER 是「窃皮者」，勿混淆）
-            ACTOR.addRelatedRole(ModRoles.MORPHLING, EMPEROR);
-            ActorHandler.register();
-            PayloadTypeRegistry.playS2C().register(ActorDisguisePayload.TYPE, ActorDisguisePayload.CODEC);
-
-            // 演员专属武器：玩具枪 / 道具小刀（独立冷却 15s / 原版刀 CD）。
-            // SRE 冷却按物品查表，必须注册新物品并写入 ITEM_COOLDOWNS
-            // （SRE 的 GameConstants.init 在 mod 初始化期先执行，这里 put 不会被清；开局再补一次防配置重载）
-            // 刀对齐 SRE 原版匕首：SREConfig.knifeCooldown × 20 tick（默认 30s=600）
-            ActorItems.register();
-            GameConstants.ITEM_COOLDOWNS.put(ActorItems.ACTOR_REVOLVER, 300); // 15s
-            GameConstants.ITEM_COOLDOWNS.put(ActorItems.ACTOR_KNIFE, SREConfig.instance().knifeCooldown * 20); // 默认 30s
-
-            // 观众身份同步（S2C，仅发给演员本人）：右下角 HUD + 灰色高亮
-            PayloadTypeRegistry.playS2C().register(ActorAudiencePayload.TYPE, ActorAudiencePayload.CODEC);
-            // 杀手伪装身份同步（S2C，全员广播）：观众是杀手方时演员的伪装身份
-            PayloadTypeRegistry.playS2C().register(ActorKillerDisguisePayload.TYPE, ActorKillerDisguisePayload.CODEC);
-        }
-        // 自家 /cowboy forcerole：修复 SRE 原版 /forceRole 对 western_cowboy:actor 的多重身份 bug
+        // 自家 /cowboy forcerole：修复 SRE 原版 /forceRole 对多身份角色的匹配 bug
         com.cowboymod.command.CowboyForceRoleCommand.register();
         // 监守者愤怒值测试命令：/cowboy warden anger set|add <player> <value>
         com.cowboymod.command.CowboyWardenAngerCommand.register();
@@ -174,26 +139,17 @@ public class CowboyMod implements ModInitializer {
             return io.wifi.starrailexpress.util.TrueFalseResult.PASS;
         });
 
-        // 演员的玩具枪 / 巡警手枪：击杀别的玩家不掉落（死亡时仍正常掉落）
-        io.wifi.starrailexpress.event.AllowShootRevolverDrop.EVENT.register((shooter, target) -> {
-            if (ActorHandler.isActor(shooter)
-                    && (shooter.getMainHandItem().is(ActorItems.ACTOR_REVOLVER)
-                        || shooter.getMainHandItem().is(org.agmas.noellesroles.init.ModItems.PATROLLER_REVOLVER)))
-                return io.wifi.starrailexpress.util.TrueFalseResult.FALSE;
-            return io.wifi.starrailexpress.util.TrueFalseResult.PASS;
-        });
-
-        // Intercept arena death (fires BEFORE body spawns) — we handle result ourselves
-        // This is the PRIMARY duel death handler: prevents death in arena and resolves the duel.
+        // Intercept arena death (fires BEFORE body spawns) — we handle result ourselves.
+        // 任何决斗参与者死亡（含决斗外因素）都拦截并按「本场决斗落败」结算：
+        // 若 killer 不是另一名参与者，onDuelDeath 会把另一名参与者判胜并给盾；
+        // 败者恢复后按巫毒补杀（"在决斗中失败！"），不再出现双方都不死。
         io.wifi.starrailexpress.event.AllowPlayerDeathWithKiller.EVENT.register((victim, killer, cause) -> {
-            if (victim instanceof net.minecraft.server.level.ServerPlayer v
-                    && killer instanceof net.minecraft.server.level.ServerPlayer k) {
-                for (var comp : WesternCowboyComponent.getAllActive()) {
-                    if (comp.isInArena() && comp.isDuelParticipant(v.getUUID())) {
-                        LOGGER.info("AllowPlayerDeathWithKiller intercepted for duel victim {}", v.getName().getString());
-                        comp.onDuelDeath(v, k);
-                        return false; // Block death in arena — onDuelDeath resolves the duel
-                    }
+            if (victim instanceof net.minecraft.server.level.ServerPlayer v) {
+                WesternCowboyComponent comp = WesternCowboyComponent.findFightingDuel(v);
+                if (comp != null) {
+                    LOGGER.info("AllowPlayerDeathWithKiller intercepted for duel victim {}", v.getName().getString());
+                    comp.onDuelDeath(v, killer instanceof net.minecraft.server.level.ServerPlayer k ? k : null);
+                    return false; // Block death in arena — onDuelDeath resolves the duel
                 }
             }
             return true;
@@ -202,14 +158,12 @@ public class CowboyMod implements ModInitializer {
         // Safety net: also intercept AFTER shield (in case earlier SRE handlers
         // short-circuit the pre-shield AllowPlayerDeathWithKiller event)
         io.wifi.starrailexpress.event.AfterShieldAllowPlayerDeathWithKiller.EVENT.register((victim, killer, cause) -> {
-            if (victim instanceof net.minecraft.server.level.ServerPlayer v
-                    && killer instanceof net.minecraft.server.level.ServerPlayer k) {
-                for (var comp : WesternCowboyComponent.getAllActive()) {
-                    if (comp.isInArena() && comp.isDuelParticipant(v.getUUID())) {
-                        LOGGER.info("AfterShieldAllowPlayerDeathWithKiller intercepted for duel victim {}", v.getName().getString());
-                        comp.onDuelDeath(v, k);
-                        return false;
-                    }
+            if (victim instanceof net.minecraft.server.level.ServerPlayer v) {
+                WesternCowboyComponent comp = WesternCowboyComponent.findFightingDuel(v);
+                if (comp != null) {
+                    LOGGER.info("AfterShieldAllowPlayerDeathWithKiller intercepted for duel victim {}", v.getName().getString());
+                    comp.onDuelDeath(v, killer instanceof net.minecraft.server.level.ServerPlayer k ? k : null);
+                    return false;
                 }
             }
             return true;
@@ -235,23 +189,31 @@ public class CowboyMod implements ModInitializer {
             LOGGER.info("Western Cowboy: state reset on game end");
         });
 
-        // Stackable duel shield: intercept non-duel deaths and consume one layer
+        // 决斗参与者死亡（无 killer 路径）+ 可叠加决斗护盾（拦截非决斗死亡并消耗一层）
         io.wifi.starrailexpress.event.AllowPlayerDeath.EVENT.register((player, deathReason) -> {
-            if (player instanceof net.minecraft.server.level.ServerPlayer sp
-                    && WesternCowboyComponent.getShieldLayers(sp.getUUID()) > 0
-                    && !isDuelParticipant(sp)) {
-                WesternCowboyComponent.consumeShield(sp.getUUID());
-                WesternCowboyComponent.syncPlayer(sp.getServer(), sp.getUUID());
-                sp.displayClientMessage(net.minecraft.network.chat.Component.literal("§e护盾抵消了这次死亡"), true);
-                sp.playNotifySound(net.minecraft.sounds.SoundEvents.ANVIL_LAND,
-                        net.minecraft.sounds.SoundSource.MASTER, 0.5F, 1.0F);
-                return false;
+            if (player instanceof net.minecraft.server.level.ServerPlayer sp) {
+                WesternCowboyComponent comp = WesternCowboyComponent.findFightingDuel(sp);
+                if (comp != null) {
+                    comp.onDuelDeath(sp, null);
+                    return false;
+                }
+                if (WesternCowboyComponent.getShieldLayers(sp.getUUID()) > 0
+                        && !WesternCowboyComponent.isExternalDeathThisTick(sp.getUUID())
+                        && !isDuelParticipant(sp)) {
+                    WesternCowboyComponent.consumeShield(sp.getUUID());
+                    WesternCowboyComponent.syncPlayer(sp.getServer(), sp.getUUID());
+                    sp.displayClientMessage(net.minecraft.network.chat.Component.literal("§e护盾抵消了这次死亡"), true);
+                    sp.playNotifySound(net.minecraft.sounds.SoundEvents.ANVIL_LAND,
+                            net.minecraft.sounds.SoundSource.MASTER, 0.5F, 1.0F);
+                    return false;
+                }
             }
             return true;
         });
         io.wifi.starrailexpress.event.AllowPlayerDeathWithKiller.EVENT.register((player, killer, deathReason) -> {
             if (player instanceof net.minecraft.server.level.ServerPlayer sp
                     && WesternCowboyComponent.getShieldLayers(sp.getUUID()) > 0
+                    && !WesternCowboyComponent.isExternalDeathThisTick(sp.getUUID())
                     && !isDuelParticipant(sp)) {
                 WesternCowboyComponent.consumeShield(sp.getUUID());
                 WesternCowboyComponent.syncPlayer(sp.getServer(), sp.getUUID());
@@ -274,6 +236,15 @@ public class CowboyMod implements ModInitializer {
         com.cowboymod.knife.KgRevolverServerInit.register();
         com.cowboymod.knife.YiyiBladeActionServerInit.register();
 
+        // 小镇做题家交卷回包：清除「决斗中做题」暂停标记（发卷由 DuelExamTrackerMixin 记录）。
+        ServerPlayNetworking.registerGlobalReceiver(
+                org.agmas.noellesroles.packet.ProblemSetEventC2SPacket.ID,
+                (payload, context) -> {
+                    if (payload.forced()) {
+                        com.cowboymod.duel.DuelExamTracker.consumed(context.player().getUUID());
+                    }
+                });
+
         LOGGER.info("Western Cowboy Addon initialized!");
 
         // Initialize Vengeance Agent role (HuaRoleMods addon) as a separate role
@@ -286,6 +257,8 @@ public class CowboyMod implements ModInitializer {
         }
         return false;
     }
+
+    // 赌徒自杀/被杀由 GamblerDuelDeathMixin 在 SRE 赌徒结算之前单独处理（保留换身份机制）。
 
     private static void logStructureTemplatePresence() {
         if (CowboyConfig.structureTemplateParts.isEmpty()) {

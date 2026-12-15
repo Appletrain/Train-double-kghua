@@ -91,6 +91,8 @@ public final class DuelRecoveryStore {
         public final List<String> modifierIds;
         public boolean pendingVoodooDeath;
         public boolean matchEnded;
+        /** "desert" = 离开决斗场；其它/缺省 = 正常决斗失败。 */
+        public String voodooReason = "loss";
         public String duelId;
         public String matchId;
         public Phase phase = Phase.NEEDS_RECONCILIATION;
@@ -125,9 +127,17 @@ public final class DuelRecoveryStore {
                     itemSnbt, modifierIds, pendingVoodooDeath, matchEnded);
             e.duelId = duelId;
             e.matchId = matchId;
+            e.voodooReason = voodooReason;
             e.phase = phase;
             e.problem = problem;
             return e;
+        }
+
+        /** 旧日志缺省按正常决斗失败处理；只有明确标记 desert 才显示「违背决斗意志」。 */
+        public net.minecraft.resources.ResourceLocation voodooReasonResource() {
+            return "desert".equals(voodooReason)
+                    ? WesternCowboyComponent.DUEL_DESERT_REASON
+                    : WesternCowboyComponent.DUEL_LOSS_REASON;
         }
     }
 
@@ -289,9 +299,14 @@ public final class DuelRecoveryStore {
     }
 
     public static synchronized void markPendingDeath(UUID uuid) {
+        markPendingDeath(uuid, "loss");
+    }
+
+    public static synchronized void markPendingDeath(UUID uuid, String reason) {
         RecoveryEntry e = get(uuid);
         if (e != null && !e.matchEnded) {
             e.pendingVoodooDeath = true;
+            e.voodooReason = "desert".equals(reason) ? "desert" : "loss";
             put(e);
         }
     }
@@ -416,6 +431,7 @@ public final class DuelRecoveryStore {
                         e.duelId = o.has("duelId") ? o.get("duelId").getAsString() : null;
                         e.matchId = o.has("matchId") ? o.get("matchId").getAsString() : null;
                         e.problem = o.has("problem") ? o.get("problem").getAsString() : "";
+                        e.voodooReason = o.has("voodooReason") ? o.get("voodooReason").getAsString() : "loss";
                     }
                     validateEntry(e);
                     if (candidate.put(uuid, e) != null) throw new IllegalStateException("Duplicate recovery player");
@@ -461,6 +477,7 @@ public final class DuelRecoveryStore {
                 if (e.duelId != null) o.addProperty("duelId", e.duelId);
                 if (e.matchId != null) o.addProperty("matchId", e.matchId);
                 o.addProperty("problem", e.problem);
+                o.addProperty("voodooReason", e.voodooReason);
                 arr.add(o);
             }
             root.add("entries", arr);

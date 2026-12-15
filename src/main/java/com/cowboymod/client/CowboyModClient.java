@@ -1,7 +1,6 @@
 package com.cowboymod.client;
 
 import com.cowboymod.CowboyMod;
-import com.cowboymod.actor.client.ActorClient;
 import com.cowboymod.entity.CowboyPuppetEntity;
 import com.cowboymod.network.CowboyDuelSyncS2C;
 import io.wifi.starrailexpress.index.TMMItems;
@@ -74,12 +73,6 @@ public class CowboyModClient implements ClientModInitializer {
         com.cowboymod.knife.client.KgSwordClient.register();
         java.util.concurrent.CompletableFuture.runAsync(
                 com.cowboymod.knife.client.KgSwordClient::preload);
-        // 演员/影帝下线（2.1.7）：客户端注册必须与服务端 payload type 注册同步包住——
-        // 2.1.7/2.1.8 曾漏包导致客户端启动崩（actor_disguise 无 payload type 却注册 handler）
-        if (CowboyMod.ENABLE_ACTOR_ROLES) {
-            ActorClient.register();
-        }
-
         EntityRendererRegistry.register(CowboyMod.COWBOY_PUPPET, ctx ->
                 new EntityRenderer<CowboyPuppetEntity>(ctx) {
                     @Override public ResourceLocation getTextureLocation(CowboyPuppetEntity e) { return null; }

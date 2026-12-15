@@ -22,9 +22,8 @@ import net.minecraft.world.item.ItemStack;
  * </table>
  * （作者 21:35 版删掉了「待机」段，三段动画的结尾都是同一个持枪姿势。）
  *
- * <p><b>为什么判定不用 {@link ItemSkinSpec#owns} 的「物品必须是 REVOLVER」</b>：演员的玩具左轮
- * （{@code ActorItems.ACTOR_REVOLVER}）也是 {@link RevolverItem}，用户希望它吃同一张皮。
- * 所以这里只要求「是 {@link RevolverItem}」+ 皮肤名命中。
+ * <p><b>为什么判定不用 {@link ItemSkinSpec#owns} 的「物品必须是 REVOLVER」</b>：同阵营其它
+ * {@link RevolverItem} 也希望吃同一张皮；所以这里只要求「是 {@link RevolverItem}」+ 皮肤名命中。
  */
 public final class KgRevolver {
 
