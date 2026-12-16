@@ -87,6 +87,17 @@ public class DeathEventHandler {
     // 小脑惩罚绑定生成的钳工（UUID）：角色分配落定为钳工时发 50 金币（仅一次）。
     // 正常随机刷新/occupation 绑定的钳工不在其中，不会获得金币。
     private static final java.util.Set<UUID> PENALTY_FITTERS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    // 本局是否已走过开局分配确认主路径（OnGamePlayerRolesConfirm）：
+    // 若已走过，则所有开局随机杀手惩罚已在 onBeforeAssignRole 处理完毕，兜底路径 onModdedRoleAssigned 不再执行，
+    // 彻底避免起义军/起义者/梦者/失忆等局中 RoleUtils.changeRole 误触小脑强制悍匪与诅咒。
+    private static final java.util.concurrent.atomic.AtomicBoolean ROLES_CONFIRMED_THIS_GAME =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
+    // 本局是否已正式开局（OnGameTrueStarted，安全时间结束之后）：兜底路径绝不在局中触发。
+    private static final java.util.concurrent.atomic.AtomicBoolean GAME_TRUE_STARTED_THIS_GAME =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
+    // 本局已收到过首次角色分配的玩家 UUID：兜底路径仅允许对玩家的首次开局分配生效，局中二次转职一律放行。
+    private static final java.util.Set<UUID> INITIAL_ASSIGNED_THIS_GAME =
+        java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
      * 游戏结束时结算小脑惩罚：
@@ -176,6 +187,9 @@ public class DeathEventHandler {
         XIAONAO_COUNTED_THIS_GAME.clear(); // 递进模式本局小脑标记，下局重新可触发
         CURSE_LAST_APPLY.clear();
         PENALTY_FITTERS.clear();
+        ROLES_CONFIRMED_THIS_GAME.set(false);
+        GAME_TRUE_STARTED_THIS_GAME.set(false);
+        INITIAL_ASSIGNED_THIS_GAME.clear();
         DeathPushService.clearRound(); // 死亡推送的「每局每人一次」守卫，下局重新可推
     }
 
@@ -187,7 +201,11 @@ public class DeathEventHandler {
                                          java.util.List<ServerPlayer> readyPlayerList) {
         CEREBELLUM_TRIGGERED_THIS_GAME.clear();
         XIAONAO_COUNTED_THIS_GAME.clear();
+        CURSE_LAST_APPLY.clear();
         PENALTY_FITTERS.clear();
+        ROLES_CONFIRMED_THIS_GAME.set(false);
+        GAME_TRUE_STARTED_THIS_GAME.set(false);
+        INITIAL_ASSIGNED_THIS_GAME.clear();
         DeathPushService.clearRound();
     }
 
@@ -202,6 +220,7 @@ public class DeathEventHandler {
                                                io.wifi.starrailexpress.api.SRERole> roleMap) {
         try {
             if (roleMap == null) return;
+            ROLES_CONFIRMED_THIS_GAME.set(true);
             // 09-09 模式白名单：非 谋杀/职业轮选 局整局不观察——待执行惩罚不在本局消耗、
             // 不替换悍匪，原样保留到下一场观察局玩家随机到杀手时再执行
             if (!isCerebellumTrackedMode(level)) {
@@ -248,12 +267,22 @@ public class DeathEventHandler {
     }
 
     /**
-     * 兜底路径（未走分配确认事件的其他模式，如部分 funny 模式）：
-     * 玩家被分配杀手阵营角色时，立即强制悍匪 + 清除已有修饰符 + 施加勾选修饰符。
+     * 兜底路径（仅限未走分配确认事件的其他模式，如部分 funny 模式，且仅在开局首次分配阶段生效）：
+     * 玩家开局首次被分配杀手阵营角色时，立即强制悍匪 + 清除已有修饰符 + 施加勾选修饰符。
+     * 局中转职（如起义军、反叛者、梦者、失忆患者等调用 RoleUtils.changeRole）一律不触发。
      */
     private static void onModdedRoleAssigned(ServerPlayer player, io.wifi.starrailexpress.api.SRERole role) {
         try {
             if (player == null || role == null) return;
+            // 标准模式已在 OnGamePlayerRolesConfirm（onBeforeAssignRole）完成开局替换，
+            // 或本局已进入正式对局（OnGameTrueStarted），兜底路径一律不再触发。
+            if (ROLES_CONFIRMED_THIS_GAME.get() || GAME_TRUE_STARTED_THIS_GAME.get()) {
+                return;
+            }
+            // 每名玩家仅开局首次角色分配允许进入兜底路径，后续任何局中转职（起义军/梦者/失忆等）直接跳过。
+            if (!INITIAL_ASSIGNED_THIS_GAME.add(player.getUUID())) {
+                return;
+            }
             // 09-09 模式白名单：非 谋杀/职业轮选 局整局不观察——兜底惩罚路径同样跳过，
             // 待执行惩罚保留到观察局（主路径 onBeforeAssignRole 亦已同闸）
             if (!isCerebellumTrackedMode(player.level())) {
@@ -578,6 +607,7 @@ public class DeathEventHandler {
      */
     private static void ensurePenaltyFitter(net.minecraft.server.level.ServerLevel level) {
         try {
+            GAME_TRUE_STARTED_THIS_GAME.set(true);
             if (CEREBELLUM_TRIGGERED_THIS_GAME.isEmpty()) return;
             io.wifi.starrailexpress.cca.SREGameWorldComponent comp =
                 io.wifi.starrailexpress.cca.SREGameWorldComponent.KEY.get(level);
