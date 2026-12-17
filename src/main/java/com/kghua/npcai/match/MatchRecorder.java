@@ -70,6 +70,8 @@ public final class MatchRecorder {
         WebBridge.addOnReady(MatchUploadQueue::flush);
         // 局末定稿驱动器：END_SERVER_TICK 必然晚于本 tick 的 finalizeGame（含 recordWinStats）
         ServerTickEvents.END_SERVER_TICK.register(MatchRecorder::onEndServerTick);
+        // 上游 Mike 局内记录桥缓存刷新（12-17，只读 MatchRecordStore；与本站上报互不干扰）
+        ServerTickEvents.END_SERVER_TICK.register(MatchRecordBridge::tick);
 
         // 游戏初始化（早于游戏状态 ACTIVE）：按世界清上一局泄漏草稿
         io.wifi.starrailexpress.event.OnGameInitialized.EVENT.register(world -> {
@@ -360,6 +362,7 @@ public final class MatchRecorder {
             if (d.players.containsKey(uuid)) return;
             SREGameWorldComponent comp = SREGameWorldComponent.KEY.get(sp.level());
             SRERole role = comp != null ? comp.getRole(sp) : null;
+            if (role == null || role.identifier() == null) return; // 未分配角色者不入名单（防幽灵未知角色）
             d.players.put(uuid, new MatchRoundDraft.PlayerSnap(
                 uuid, sp.getGameProfile().getName(), roleIdOf(role), sideOf(role)));
         } catch (Throwable ignored) {
@@ -376,6 +379,9 @@ public final class MatchRecorder {
         for (ServerPlayer p : world.players()) {
             try {
                 SRERole role = comp != null ? comp.getRole(p) : null;
+                // 12-17 幽灵对局修复：只快照真正分配了角色的玩家；旁观/未分配/大厅玩家（role=null）
+                // 绝不写进名单，否则旧版会生成 role='' side='unknown' 的未知角色行。
+                if (role == null || role.identifier() == null) continue;
                 d.players.put(p.getUUID().toString(), new MatchRoundDraft.PlayerSnap(
                     p.getUUID().toString(), p.getGameProfile().getName(), roleIdOf(role), sideOf(role)));
             } catch (Throwable ignored) {
