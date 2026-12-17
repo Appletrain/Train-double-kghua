@@ -19,7 +19,7 @@ public class CowboyConfig {
     }
 
     // 配置文件版本号，mod 更新后递增可强制覆盖用户旧配置
-    public static final int CONFIG_VERSION = 1;
+    public static final int CONFIG_VERSION = 2;
     public static int configVersion = CONFIG_VERSION;
 
     // ===== Duel Arena Configuration =====
@@ -42,9 +42,9 @@ public class CowboyConfig {
     public static float spawnBYaw = 180;   // 朝向北侧（-Z），背对 A
 
     // 决斗场地边界 (对角: minX minY minZ maxX maxY maxZ)
-    // 结构尺寸 74*27*116，中心 (10000,200,10000)，margin=2
+    // 新结构尺寸 67*20*109，原点 (10000,200,10000)，margin=2；y=199 为常驻屏障底层
     public static double arenaMinX = 9998, arenaMinY = 199, arenaMinZ = 9998;
-    public static double arenaMaxX = 10076, arenaMaxY = 229, arenaMaxZ = 10118;
+    public static double arenaMaxX = 10069, arenaMaxY = 222, arenaMaxZ = 10111;
 
     // ===== Custom Structure Template =====
     // 是否使用自定义结构模板（把你造的决斗场地导出为 NBT 放进 mod 资源）
@@ -52,12 +52,12 @@ public class CowboyConfig {
     public static boolean useStructureTemplate = true;
     public static String structureTemplateId = "western_cowboy:duel_arena";
     // 结构模板内两个出生点相对于拼接原点的偏移。
-    // 你的 6 块结构以最小角为原点保存，原区域 12527,-4,3823 ~ 12600,22,3938：
-    //   原 A (12563, 3, 3894) -> 相对偏移 (36, 7, 74)（再往外移 3 格）
-    //   原 B (12563, 3, 3875) -> 相对偏移 (36, 7, 49)（再往外移 3 格）
-    public static double structureSpawnAX = 36, structureSpawnAY = 7, structureSpawnAZ = 74;
+    // 新 6 块结构以最小角为原点保存：存档区域 36,-37,-24 ~ 102,-18,84（67x20x109）：
+    //   存档 A (70, -34, 54) -> 相对偏移 (34, 3, 78)（结构原点映射到 10000,200,10000）
+    //   存档 B (70, -34, 24) -> 相对偏移 (34, 3, 48)
+    public static double structureSpawnAX = 34, structureSpawnAY = 3, structureSpawnAZ = 78;
     public static float structureSpawnAYaw = 0;      // 朝向南侧（+Z），背对 B
-    public static double structureSpawnBX = 36, structureSpawnBY = 7, structureSpawnBZ = 49;
+    public static double structureSpawnBX = 34, structureSpawnBY = 3, structureSpawnBZ = 48;
     public static float structureSpawnBYaw = 180;    // 朝向北侧（-Z），背对 A
     // 使用结构模板时，边界在结构尺寸基础上额外扩展的格数
     public static int structureBoundsMargin = 2;
@@ -292,12 +292,12 @@ public class CowboyConfig {
         double spawnBX = 10036, spawnBY = 207, spawnBZ = 10049;
         float spawnBYaw = 180;
         double arenaMinX = 9998, arenaMinY = 199, arenaMinZ = 9998;
-        double arenaMaxX = 10076, arenaMaxY = 229, arenaMaxZ = 10118;
+        double arenaMaxX = 10069, arenaMaxY = 222, arenaMaxZ = 10111;
         boolean useStructureTemplate = true;
         String structureTemplateId = "western_cowboy:duel_arena";
-        double structureSpawnAX = 36, structureSpawnAY = 7, structureSpawnAZ = 74;
+        double structureSpawnAX = 34, structureSpawnAY = 3, structureSpawnAZ = 78;
         float structureSpawnAYaw = 0;
-        double structureSpawnBX = 36, structureSpawnBY = 7, structureSpawnBZ = 49;
+        double structureSpawnBX = 34, structureSpawnBY = 3, structureSpawnBZ = 48;
         float structureSpawnBYaw = 180;
         int structureBoundsMargin = 2;
         List<String> structureTemplateParts = new ArrayList<>(Arrays.asList(
