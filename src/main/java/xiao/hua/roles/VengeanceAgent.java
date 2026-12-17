@@ -74,6 +74,36 @@ public class VengeanceAgent extends NormalRole {
 
     public static final int CONTRACT_TARGET_PURPLE_COLOR = -8388353;
 
+    private record PendingKnifeCooldown(UUID playerUuid, int ticks) {}
+
+    private static final List<PendingKnifeCooldown> PENDING_KNIFE_COOLDOWNS = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    static {
+
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
+
+            if (PENDING_KNIFE_COOLDOWNS.isEmpty()) return;
+
+            for (PendingKnifeCooldown pending : PENDING_KNIFE_COOLDOWNS) {
+
+                if (!PENDING_KNIFE_COOLDOWNS.remove(pending)) continue;
+
+                var sp = server.getPlayerList().getPlayer(pending.playerUuid());
+
+                if (sp == null) continue;
+
+                var cooldowns = sp.getCooldowns();
+
+                cooldowns.removeCooldown(io.wifi.starrailexpress.index.TMMItems.KNIFE);
+
+                cooldowns.addCooldown(HuaItems.VENGEANCE_KNIFE, pending.ticks());
+
+            }
+
+        });
+
+    }
+
 
 
     public VengeanceAgent() {
@@ -111,6 +141,50 @@ public class VengeanceAgent extends NormalRole {
             shopComponent.addToBalance(50);
 
         }
+
+    }
+
+
+
+    /**
+     * 复仇匕首冷却（替代原 KnifeStabPayload.Receiver.addCooldown 重定向）：
+     * 上游在 onUseKnifeHit 返回 true 后会把冷却写到 TMMItems.KNIFE；这里用公共角色钩子
+     * 排到同 tick 结束后移除原版刀冷却，改为写复仇匕首自己的冷却（口径与原重定向一致：
+     * max(10, round(35 - 5 * 人数 / 6)) 秒）。
+     */
+
+    @Override
+
+    public boolean onUseKnifeHit(Player player, Player target) {
+
+        if (player instanceof net.minecraft.server.level.ServerPlayer sp
+
+                && !sp.isCreative()
+
+                && sp.getMainHandItem().is(HuaItems.VENGEANCE_KNIFE)) {
+
+            SREGameWorldComponent game = SREGameWorldComponent.KEY.get(sp.level());
+
+            boolean excluded = game != null
+
+                    && (game.isRole(sp, io.wifi.starrailexpress.api.TMMRoles.LOOSE_END)
+
+                    || game.isRole(sp, io.wifi.starrailexpress.game.roles.SpecialGameModeRoles.SUPER_LOOSE_END));
+
+            if (!excluded) {
+
+                int totalPlayers = sp.serverLevel().players().size();
+
+                int seconds = Math.max(10, Math.round((float) (35 - 5.0 * totalPlayers / 6)));
+
+                // 放到本 tick 末尾统一改冷却，确保上游 Receiver 已先把原版刀冷却写入
+                PENDING_KNIFE_COOLDOWNS.add(new PendingKnifeCooldown(sp.getUUID(), seconds * 20));
+
+            }
+
+        }
+
+        return super.onUseKnifeHit(player, target);
 
     }
 

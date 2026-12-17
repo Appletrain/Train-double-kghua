@@ -6,13 +6,11 @@ import net.minecraft.world.entity.player.Player;
  * 储能：「钱不能被别人拿走 / 不能塞进信封」的**外部流出**守卫。
  *
  * <p>真实余额始终在 {@code SREPlayerShopComponent.balance} 里（能消费、能买、能吃强运），
- * 这里只挡"别人发起的转移"。已接的写入点：
+ * 这里只挡"别人发起的转移"。已接的写入点（见 {@link StorageHooks}，全部走公共事件）：
  * <ul>
- *   <li>{@code ThiefPlayerComponent#stealMoney} —— 小偷整条偷钱取消（{@code ThiefStorageMixin}）。</li>
- *   <li>{@code BanditPlayerComponent#handleKilledVictim} —— 强盗分钱读成 0，技能通知保留
- *       （{@code BanditStorageMixin}）。</li>
- *   <li>{@code PassbookItem#depositMoney} —— 禁止存入；取出自己以前的钱允许
- *       （{@code PassbookStorageMixin}）。</li>
+ *   <li>小偷偷钱 —— {@code OnRoleSkillUse.BEFORE} 取消技能并提示；</li>
+ *   <li>强盗击杀分钱 —— 击杀事件期间临时读成 0，事件结束恢复；</li>
+ *   <li>存折存入 —— {@code UseItemCallback} 禁止存入；取出自己以前的钱允许。</li>
  * </ul>
  *
  * <p><b>已知例外（编译器 lambda，无法稳定命中，暂不接）</b>：

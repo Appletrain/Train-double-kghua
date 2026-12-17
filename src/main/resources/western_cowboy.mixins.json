@@ -3,23 +3,12 @@
   "package": "com.cowboymod.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "FoolMeetingBlocker",
-    "RefugeeSaveMixin",
-    "DuelGunPayloadMixin",
-    "DuelKnifePayloadMixin",
-    "DuelExamTrackerMixin",
-    "GamblerDuelDeathMixin",
-    "LegacyActorRoleMigrationMixin",
-    "WardenSpeedMixin",
-    "modifier.ThiefStorageMixin",
-    "modifier.BanditStorageMixin",
-    "modifier.PassbookStorageMixin"
+    "WardenSpeedMixin"
   ],
   "overwrites": {
     "requireAnnotations": true
   },
   "client": [
-    "CowboyScreenMixin",
     "KcardItemRendererMixin",
     "client.WardenInvisibleMixin",
     "client.WardenGlowMixin",
@@ -32,7 +21,6 @@
     "client.WardenArmPoseMixin",
     "client.ItemInHandLayerMixin",
     "client.ItemInHandRendererMixin",
-    "client.WardenShopCooldownMixin",
     "client.WardenItemCooldownTrackerMixin",
     "client.YuebingThrownItemMixin",
     "client.YuebingArmMixin",
@@ -43,15 +31,8 @@
     "client.KgSwordArmMixin",
     "client.KgRevolverSoundMixin",
     "client.KgRevolverMuzzlePacketMixin",
-    "client.KgRevolverHandParticleMixin",
     "client.YiyiBladeArmMixin",
     "client.YiyiHolyBladeArmMixin",
-    "client.YiyiBladeActionButtonMixin",
-    "client.ScreenWidgetInvoker",
-    "client.HudStoreRendererMaskMixin",
-    "client.StoreRendererMaskMixin",
-    "client.VendingMachineMoneyMaskMixin",
-    "client.SansRendererOblivionMixin",
     "client.GiantPlayerModelMixin"
   ],
   "injectors": {

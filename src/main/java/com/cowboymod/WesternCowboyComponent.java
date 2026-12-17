@@ -348,6 +348,46 @@ public class WesternCowboyComponent {
         syncPlayer(player.getServer(), player.getUUID());
     }
 
+    /** 中止当前所有仍在场地中的决斗（愚者会议前 / 难民复活前等服务端公共时点调用）。 */
+    public static void cancelAllArenaDuels() {
+        for (WesternCowboyComponent comp : getAllActive()) {
+            try {
+                if (comp.isInArena()) comp.cancelDuelForRefugee();
+            } catch (Exception ex) {
+                CowboyLog.LOGGER.warn("cancelAllArenaDuels error", ex);
+            }
+        }
+    }
+
+    /**
+     * 难民复活（RefugeeComponent#SavePlayersStats，首次复活前）前置检查：
+     * 原实现挂在 SavePlayersStats HEAD 取消所有决斗；改用服务端 tick 开头读取公开的
+     * pendingRevivals 状态，在本次 tick 即将执行首次复活前完成同样的清理。
+     */
+    public static void beforeServerTick(MinecraftServer server) {
+        if (server == null) return;
+        for (ServerLevel level : server.getAllLevels()) {
+            try {
+                var refugee = pro.fazeclan.river.stupid_express.modifier.refugee.cca.RefugeeComponent.KEY
+                        .getNullable(level);
+                if (refugee == null || refugee.isAnyRevivals) continue;
+                var gameTime = io.wifi.starrailexpress.cca.SREGameTimeComponent.KEY.getNullable(level);
+                if (gameTime != null && gameTime.timeFrozen) continue;
+                long now = level.getGameTime();
+                boolean revivalDue = false;
+                for (var data : refugee.getPendingRevivals()) {
+                    if (!data.isRevive() && now + 1L >= data.getRevivalTime()) {
+                        revivalDue = true;
+                        break;
+                    }
+                }
+                if (revivalDue) cancelAllArenaDuels();
+            } catch (Throwable t) {
+                CowboyLog.LOGGER.error("Refugee duel guard failed", t);
+            }
+        }
+    }
+
     private static boolean sameActiveMatch(MinecraftServer server, RecoveryEntry entry) {
         ServerLevel original = server.getLevel(entry.dimensionKey());
         return !entry.matchEnded && entry.matchId != null

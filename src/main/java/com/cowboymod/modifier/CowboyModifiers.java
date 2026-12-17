@@ -73,6 +73,7 @@ public final class CowboyModifiers {
         SpiritSenseHandler.register();
         FlashDeathHandler.register();
         FortuneHandler.register();
+        StorageHooks.register();
         ModifierLifecycle.register();
     }
 

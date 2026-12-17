@@ -3,6 +3,7 @@ package com.cowboymod;
 import com.cowboymod.entity.CowboyPuppetEntity;
 import com.cowboymod.network.CowboyDuelPacket;
 import com.cowboymod.network.CowboyDuelSyncS2C;
+import com.cowboymod.network.DuelExamOpenC2S;
 import com.cowboymod.network.SkinIconUploadPacket;
 import com.kghua.npcai.data.NpcAiPaths;
 import io.wifi.starrailexpress.SREConfig;
@@ -52,6 +53,7 @@ public class CowboyMod implements ModInitializer {
         FabricDefaultAttributeRegistry.register(COWBOY_PUPPET, CowboyPuppetEntity.createLivingAttributes());
         CowboyDuelPacket.register();
         CowboyDuelSyncS2C.registerType();
+        DuelExamOpenC2S.register();
         SkinIconUploadPacket.register();
 
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
@@ -60,8 +62,10 @@ public class CowboyMod implements ModInitializer {
             try { DuelRecoveryStore.loadAndMarkRestarted(); }
             catch (Exception ex) { LOGGER.error("Duel recovery unavailable; new duels will fail closed", ex); }
         });
+        ServerLifecycleEvents.SERVER_STARTED.register(LegacyActorRoleMigrator::migrate);
         ServerLifecycleEvents.SERVER_STOPPING.register(WesternCowboyComponent::endAllActiveDuelsOnServerStop);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> NpcAiPaths.unbindServer());
+        ServerTickEvents.START_SERVER_TICK.register(WesternCowboyComponent::beforeServerTick);
         ServerTickEvents.END_SERVER_TICK.register(WesternCowboyComponent::tickServer);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 WesternCowboyComponent.onPlayerJoin(handler.getPlayer()));
@@ -236,7 +240,7 @@ public class CowboyMod implements ModInitializer {
         com.cowboymod.knife.KgRevolverServerInit.register();
         com.cowboymod.knife.YiyiBladeActionServerInit.register();
 
-        // 小镇做题家交卷回包：清除「决斗中做题」暂停标记（发卷由 DuelExamTrackerMixin 记录）。
+        // 小镇做题家交卷回包：清除「决斗中做题」暂停标记（发卷由客户端 DuelExamClientBridge 通知）。
         ServerPlayNetworking.registerGlobalReceiver(
                 org.agmas.noellesroles.packet.ProblemSetEventC2SPacket.ID,
                 (payload, context) -> {
@@ -258,7 +262,7 @@ public class CowboyMod implements ModInitializer {
         return false;
     }
 
-    // 赌徒自杀/被杀由 GamblerDuelDeathMixin 在 SRE 赌徒结算之前单独处理（保留换身份机制）。
+    // 赌徒在决斗中的死亡与其它角色一样由 AllowPlayerDeath 决斗拦截统一结算。
 
     private static void logStructureTemplatePresence() {
         if (CowboyConfig.structureTemplateParts.isEmpty()) {

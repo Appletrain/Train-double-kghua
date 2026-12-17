@@ -28,6 +28,18 @@ public class CowboyModClient implements ClientModInitializer {
                 context.client().execute(() -> CowboyDuelClientState.apply(payload)));
         ClientTickEvents.END_CLIENT_TICK.register(mc -> CowboyDuelClientState.tickClient());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> CowboyDuelClientState.clear());
+        // 决斗做题暂停：客户端识别强制试题屏幕并上报服务端（替代 DuelExamTrackerMixin）
+        DuelExamClientBridge.register();
+        // 牛仔库存界面目标选择（SRERole#setAddChild + Fabric Screen 事件，替代 CowboyScreenMixin）
+        CowboyScreenExtension.register();
+        // 储能修饰符客户端显示遮罩（替代 3 个余额字段重定向 Mixin）
+        com.cowboymod.modifier.client.StorageHudMask.register();
+        // 忘忧：替换公开的 SansRenderer 实例，低理智后处理/血丝遮罩不再执行（替代 SansRendererOblivionMixin）
+        com.cowboymod.modifier.client.OblivionSansRenderer.install();
+        // kg 左轮开枪时压掉上游第一人称枪口图（替代 KgRevolverHandParticleMixin）
+        com.cowboymod.knife.client.KgRevolverParticleMask.install();
+        // 一一刃皮肤柜动作开关按钮（替代 YiyiBladeActionButtonMixin）
+        com.cowboymod.knife.client.YiyiBladeActionButton.register();
         CowboyDuelHud.register();
         SkinIconExporter.init();
         // K卡闪卡渲染（核心着色器注册 + 客户端开关；动态不可用时自动走静态贴图）

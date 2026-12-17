@@ -9,7 +9,8 @@ import net.minecraft.world.entity.player.Player;
  * 储能：只遮"显示出来的数字"，绝不动真实 {@code SREPlayerShopComponent.balance}。
  *
  * <p>为什么只遮显示：上游大量角色 HUD 用真实余额判断"技能能不能放"，全局改读取会让
- * 这些判断一起失效。真正需要挡的外部流出（小偷/强盗/存折存入）由服务端 mixin 单独处理。
+ * 这些判断一起失效。真正需要挡的外部流出（小偷/强盗/存折存入）由服务端
+ * {@link com.cowboymod.modifier.StorageHooks} 走公共事件单独处理。
  */
 public final class StorageClient {
 

@@ -2,9 +2,7 @@
 	"required": true,
 	"package": "xiao.hua.mixin",
 	"compatibilityLevel": "JAVA_21",
-	"mixins": [
-		"KnifeStabPayloadReceiverMixin"
-	],
+	"mixins": [],
 	"client": [
 		"IngameGuiMixin",
 		"ItemCooldownsAccessor",

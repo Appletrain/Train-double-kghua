@@ -63,8 +63,9 @@ public final class WardenClientInit {
             graphics.drawString(mc.font, text, x, y, 0xFFFFFFFF, true);
         });
 
-        // 3.4.37：商店购买冷却的悬停剩余秒数（图标上的冷却罩见 WardenShopCooldownMixin）
+        // 3.4.37：商店购买冷却的悬停剩余秒数（图标上的冷却罩见 WardenShopCooldownOverlay）
         WardenShopTooltips.register();
+        WardenShopCooldownOverlay.register();
 
         // 3.4.45：幽匿声爆的音波圆圈（复用原版 sonic_boom 贴图，只把缩放做成参数）
         ParticleFactoryRegistry.getInstance().register(WardenParticles.SONIC_RING,
