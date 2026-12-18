@@ -1,5 +1,6 @@
 package com.cowboymod.modifier;
 
+import io.wifi.starrailexpress.contract.match.PlayerParticipation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -33,6 +34,6 @@ public final class ModifierUtil {
 
     /** 存活且非旁观。 */
     public static boolean isAlive(Player player) {
-        return player != null && io.wifi.starrailexpress.game.GameUtils.isPlayerAliveAndSurvival(player);
+        return player != null && PlayerParticipation.isActive(player);
     }
 }

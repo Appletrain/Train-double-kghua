@@ -1,10 +1,9 @@
 package com.kghua.npcai.service;
 
+import com.habitrain.lottery.api.bridge.LotteryOperations;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.habitrain.lottery.api.skin.SkinQuality;
-import com.habitrain.lottery.crate.CrateCatalog;
-import com.habitrain.lottery.crate.CrateService;
 import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import com.kghua.npcai.webbridge.WebException;
@@ -73,7 +72,7 @@ public final class CrateFacade {
             keyCounts.put(id, e.getValue() == null ? 0 : e.getValue());
         }
 
-        for (CrateCatalog.Entry entry : entries()) {
+        for (LotteryOperations.Crate entry : entries()) {
             if (entry == null || entry.archived()) continue;
             JsonObject c = crateJson(server, entry, keyCounts, inv);
             if (c != null) crates.add(c);
@@ -82,7 +81,7 @@ public final class CrateFacade {
     }
 
     /** 单个箱子 → JSON（含配额与附加奖励）；宿主接口不可用时返回空配额列表而不是报错 */
-    private static JsonObject crateJson(MinecraftServer server, CrateCatalog.Entry entry,
+    private static JsonObject crateJson(MinecraftServer server, LotteryOperations.Crate entry,
             Map<String, Integer> keyCounts, Map<String, Integer> inv) {
         String id = entry.id();
         if (id == null || id.isBlank()) return null;
@@ -119,7 +118,7 @@ public final class CrateFacade {
         // 奖励预览（上游自己的 publicRewards 快照；皮肤条目补中文名）
         JsonArray rewards = new JsonArray();
         if (entry.rewards() != null) {
-            for (CrateCatalog.RewardPreview p : entry.rewards()) {
+            for (LotteryOperations.RewardPreview p : entry.rewards()) {
                 if (p == null) continue;
                 JsonObject o = new JsonObject();
                 o.addProperty("kind", p.kind() == null ? "" : p.kind());
@@ -166,14 +165,14 @@ public final class CrateFacade {
         if (useKey == null || useKey.isBlank()) {
             useKey = str(safeKeyItemId(crateId));
             if (useKey.isBlank()) {
-                CrateCatalog.Entry entry = find(crateId);
+                LotteryOperations.Crate entry = find(crateId);
                 useKey = entry == null ? "" : str(entry.keyItemId());
             }
         }
 
-        CrateService.OpenResult res;
+        LotteryOperations.OpenResult res;
         try {
-            res = CrateService.open(player, crateId, useKey);
+            res = LotteryOperations.current().open(player, crateId, useKey);
         } catch (Throwable t) {
             NpcAiLog.LOGGER.error("[开箱] {} 开 {} 失败", gameId, crateId, t);
             throw new WebException("E_INTERNAL", "开箱服务异常，请稍后在游戏内查看仓库");
@@ -205,7 +204,7 @@ public final class CrateFacade {
 
         JsonArray rewards = new JsonArray();
         if (res.rewards() != null) {
-            for (CrateService.Reward w : res.rewards()) {
+            for (LotteryOperations.Reward w : res.rewards()) {
                 if (w == null) continue;
                 JsonObject o = new JsonObject();
                 o.addProperty("kind", w.kind() == null ? "" : w.kind());
@@ -221,9 +220,9 @@ public final class CrateFacade {
 
     // ---------- 工具 ----------
 
-    private static java.util.List<CrateCatalog.Entry> entries() {
+    private static java.util.List<LotteryOperations.Crate> entries() {
         try {
-            java.util.List<CrateCatalog.Entry> e = CrateCatalog.entries();
+            java.util.List<LotteryOperations.Crate> e = LotteryOperations.current().crates();
             return e == null ? java.util.List.of() : e;
         } catch (Throwable t) {
             return java.util.List.of();
@@ -231,9 +230,9 @@ public final class CrateFacade {
     }
 
     /** 目录条目（归档的也找，开箱时要用它的 keyId） */
-    private static CrateCatalog.Entry find(String crateId) {
+    private static LotteryOperations.Crate find(String crateId) {
         try {
-            return CrateCatalog.find(crateId);
+            return LotteryOperations.current().crate(crateId);
         } catch (Throwable t) {
             return null;
         }
@@ -241,7 +240,7 @@ public final class CrateFacade {
 
     private static Map<String, Integer> inventory(UUID uuid) {
         try {
-            Map<String, Integer> m = CrateService.inventory(uuid);
+            Map<String, Integer> m = LotteryOperations.current().inventory(uuid);
             return m == null ? Map.of() : m;
         } catch (Throwable t) {
             return Map.of();
@@ -293,7 +292,7 @@ public final class CrateFacade {
 
     private static String safeKeyItemId(String crateId) {
         try {
-            return CrateService.keyItemId(crateId);
+            return LotteryOperations.current().keyItemId(crateId);
         } catch (Throwable t) {
             return null;
         }
@@ -301,7 +300,7 @@ public final class CrateFacade {
 
     private static String safeCrateItemId(String crateId) {
         try {
-            return CrateService.crateItemId(crateId);
+            return LotteryOperations.current().crateItemId(crateId);
         } catch (Throwable t) {
             return null;
         }

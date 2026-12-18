@@ -3,7 +3,7 @@ package com.cowboymod.warden.client;
 import com.cowboymod.warden.WardenConstants;
 import com.cowboymod.warden.network.WardenSoundPayload;
 import io.wifi.starrailexpress.api.SRERole;
-import io.wifi.starrailexpress.client.SREClient;
+import io.wifi.starrailexpress.api.role.RoleClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.world.entity.Entity;
@@ -45,7 +45,7 @@ public final class WardenClient {
         // 与角色无关：离开对局/退回标题时立刻撤销全黑，避免静态状态残留到下一局。
         Minecraft tickMc = Minecraft.getInstance();
         if (tickMc.player == null || tickMc.level == null
-                || SREClient.gameComponent == null || !SREClient.gameComponent.isRunning()) {
+                || RoleClient.game() == null || !RoleClient.game().isRunning()) {
             veilActive = false;
         }
         // 音乐与本人是否监守者无关：≥600 时全场玩家都要听到，所以放在 wardenView 门之前。
@@ -70,8 +70,8 @@ public final class WardenClient {
         if (mc.player.isSpectator()) return false;
         // 3.3.4：仅对局进行中生效——局末/大厅可能残留上一局的角色缓存，
         // 若不设门，本地「前监守者」会继续隐藏其他玩家（对方本地渲染不受影响）。
-        if (SREClient.gameComponent == null || !SREClient.gameComponent.isRunning()) return false;
-        SRERole role = SREClient.getCachedPlayerRole();
+        if (RoleClient.game() == null || !RoleClient.game().isRunning()) return false;
+        SRERole role = RoleClient.getCachedPlayerRole();
         return role != null && WardenConstants.ROLE_ID.equals(role.identifier());
     }
 
@@ -140,9 +140,9 @@ public final class WardenClient {
     /** 杀手阵营（含杀手中立）：监守者的「队友」。迷失杀手按平民处理（看不见、不共享队友视野）。 */
     public static boolean isKillerTeam(UUID uuid) {
         try {
-            if (uuid == null || SREClient.gameComponent == null) return false;
-            if (WardenConstants.isLostKiller(SREClient.gameComponent.getRole(uuid))) return false;
-            return SREClient.gameComponent.isKillerTeam(uuid);
+            if (uuid == null || RoleClient.game() == null) return false;
+            if (WardenConstants.isLostKiller(RoleClient.game().getRole(uuid))) return false;
+            return RoleClient.game().isKillerTeam(uuid);
         } catch (Throwable ignored) {
             return false;
         }

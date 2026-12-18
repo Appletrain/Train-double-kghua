@@ -1,12 +1,12 @@
 package com.cowboymod.crate;
 
+import com.habitrain.lottery.api.bridge.CrateConfigurationApi;
 import com.cowboymod.CowboyMod;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.habitrain.lottery.crate.CrateService;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
@@ -156,7 +156,7 @@ public final class FollowRefCratePool {
         JsonObject root;
         JsonObject crates;
         try {
-            JsonElement parsed = JsonParser.parseString(CrateService.configJson());
+            JsonElement parsed = JsonParser.parseString(CrateConfigurationApi.service().configJson());
             if (!parsed.isJsonObject()) return Result.error("开箱配置格式异常，跳过");
             root = parsed.getAsJsonObject();
             JsonElement cratesEl = root.get("crates");
@@ -217,9 +217,9 @@ public final class FollowRefCratePool {
             return new Result(false, settled, false, message);
         }
 
-        boolean ok = CrateService.applyConfigJson(root.toString());
+        boolean ok = CrateConfigurationApi.service().applyConfigJson(root.toString());
         if (!ok) {
-            return Result.error("写入失败（" + CrateService.configError() + "），下次启动重试；" + context);
+            return Result.error("写入失败（" + CrateConfigurationApi.service().configError() + "），下次启动重试；" + context);
         }
         String message = "已加入 " + skinKey + " → " + String.join("、", added)
                 + (kept.isEmpty() ? "" : "；已有 " + String.join("、", kept))
@@ -242,7 +242,7 @@ public final class FollowRefCratePool {
         out.append("，权重=").append(settings.weight() > 0 ? String.valueOf(settings.weight()) : "跟随参考");
         out.append("，已应用=").append(settings.applied() ? "是（启动不再扫描）" : "否");
         try {
-            JsonElement parsed = JsonParser.parseString(CrateService.configJson());
+            JsonElement parsed = JsonParser.parseString(CrateConfigurationApi.service().configJson());
             JsonObject root = parsed.getAsJsonObject();
             JsonElement cratesEl = root.get("crates");
             if (cratesEl == null || !cratesEl.isJsonObject()) return out + "；开箱配置尚未加载";

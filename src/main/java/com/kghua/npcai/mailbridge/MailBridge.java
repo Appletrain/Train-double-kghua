@@ -1,13 +1,11 @@
 package com.kghua.npcai.mailbridge;
 
+import com.habitrain.lottery.api.bridge.LotteryOperations;
 import com.habitrain.lottery.api.player.HabiCardKind;
 import com.habitrain.lottery.api.player.HabiLotteryApi;
 import com.habitrain.lottery.api.player.HabiMailApi;
-import com.habitrain.lottery.mail.LocalMailboxStore;
-import com.habitrain.lottery.mail.LocalMailboxStore.MailJson;
 import com.habitrain.lottery.mail.MailComposeLimits;
 import com.habitrain.lottery.mail.MailReward;
-import com.habitrain.lottery.network.LotteryNetwork;
 import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.service.RewardGranter;
 import com.kghua.npcai.data.NpcAiPaths;
@@ -95,10 +93,10 @@ public class MailBridge {
         int count = 0;
         try {
             if (!HabiLotteryApi.isReady()) return 0;
-            for (MailJson m : LocalMailboxStore.load(uuid)) {
-                if (m.claimed) continue;
-                if (m.read) continue;
-                if (m.expiresAt > 0 && now > m.expiresAt) continue;
+            for (LotteryOperations.Message m : LotteryOperations.current().inbox(uuid)) {
+                if (m.claimed()) continue;
+                if (m.read()) continue;
+                if (m.expiresAt() > 0 && now > m.expiresAt()) continue;
                 count++;
             }
             UNREAD_CACHE.put(uuid, new long[]{count, now, 0L});
@@ -182,7 +180,7 @@ public class MailBridge {
 
     public static void openMailbox(ServerPlayer player) {
         try {
-            LotteryNetwork.sendOpenMailbox(player);
+            LotteryOperations.current().openMailbox(player);
         } catch (Throwable e) {
             NpcAiLog.LOGGER.warn("MailBridge: failed to open mailbox for {}", player.getName().getString(), e);
         }

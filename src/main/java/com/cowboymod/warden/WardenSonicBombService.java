@@ -1,5 +1,6 @@
 package com.cowboymod.warden;
 
+import io.wifi.starrailexpress.contract.match.PlayerParticipation;
 import com.cowboymod.WesternCowboyComponent;
 import com.cowboymod.warden.particle.SonicRingParticleOptions;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
@@ -60,7 +61,7 @@ public final class WardenSonicBombService {
 
         List<ServerPlayer> hits = new ArrayList<>();
         for (ServerPlayer target : level.players()) {
-            if (target == player || !GameUtils.isPlayerAliveAndSurvival(target)) continue;
+            if (target == player || !PlayerParticipation.isActive(target)) continue;
             if (!intersects(target.getBoundingBox(), origin, dir, distance)) continue;
             hits.add(target);
         }

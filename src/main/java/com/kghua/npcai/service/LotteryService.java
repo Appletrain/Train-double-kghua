@@ -1,9 +1,9 @@
 package com.kghua.npcai.service;
 
+import com.habitrain.lottery.api.bridge.LotteryOperations;
 import com.google.gson.JsonObject;
 import com.habitrain.lottery.api.player.HabiCardApi;
 import com.habitrain.lottery.api.player.HabiLotteryApi;
-import com.habitrain.lottery.crate.CrateCatalog;
 import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import net.minecraft.server.MinecraftServer;
@@ -106,9 +106,9 @@ public final class LotteryService {
             if (!HabiLotteryApi.isReady()) return 0;
             long now = System.currentTimeMillis();
             int count = 0;
-            for (var m : com.habitrain.lottery.mail.LocalMailboxStore.load(uuid)) {
-                if (m.claimed || m.read) continue;
-                if (m.expiresAt > 0 && now > m.expiresAt) continue;
+            for (var m : LotteryOperations.current().inbox(uuid)) {
+                if (m.claimed() || m.read()) continue;
+                if (m.expiresAt() > 0 && now > m.expiresAt()) continue;
                 count++;
             }
             return count;
@@ -120,10 +120,10 @@ public final class LotteryService {
     /** 目录里未归档的箱子数（0 = 运营还没配箱子，网站显示「暂无箱子」而不是「加载失败」） */
     private static int crateEntryCount() {
         try {
-            var entries = CrateCatalog.entries();
+            var entries = LotteryOperations.current().crates();
             if (entries == null) return 0;
             int n = 0;
-            for (CrateCatalog.Entry e : entries) {
+            for (LotteryOperations.Crate e : entries) {
                 if (e != null && !e.archived()) n++;
             }
             return n;

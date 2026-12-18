@@ -1,10 +1,9 @@
 package com.kghua.npcai.service;
 
+import com.habitrain.lottery.api.bridge.LotteryOperations;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.habitrain.lottery.crate.CrateCatalog;
-import com.habitrain.lottery.crate.CrateService;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import com.kghua.npcai.webbridge.WebException;
 import net.minecraft.resources.ResourceLocation;
@@ -30,10 +29,10 @@ import java.util.regex.Pattern;
  *
  * 与 {@link CrateFacade} 的分工：那边是「目录 + 开箱」，这边只做**库存搬运**，不碰开箱逻辑，
  * 也不读绿苹果——本服务是 {@link HabiAssets} 仅有的两个写方法（grant/consumeSystemItem）的唯一调用方，
- * 且写之前 crateId 一定过了 {@link CrateCatalog} 校验，结构性到不了绿苹果（绿苹果不发不扣）。
+ * 且写之前 crateId 一定过了 {@link LotteryOperations.Crate} 校验，结构性到不了绿苹果（绿苹果不发不扣）。
  *
  * 物品 id：箱子 {@code habitrain_lottery:crate_<crateId>}、钥匙 {@code habitrain_lottery:key_<keyId>}，
- * 一律由 {@link CrateService#crateItemId}/{@link CrateService#keyItemId} 构造——上游对这两个前缀有特判，
+ * 一律由 {@link LotteryOperations.Service#crateItemId}/{@link LotteryOperations.Service#keyItemId} 构造——上游对这两个前缀有特判，
  * 自己拼字符串一旦命名空间写错就是操作失败。
  *
  * 并发：命令在主线程串行 dispatch（CommandDispatcher），「预检 → 执行」之间无并发间隙。
@@ -85,7 +84,7 @@ public final class CrateTradeService {
             if (e.getKey() == null || e.getValue() == null) continue;
             items.addProperty(e.getKey(), e.getValue()); // 原始键值，仅排障
         }
-        for (CrateCatalog.Entry entry : entries()) {
+        for (LotteryOperations.Crate entry : entries()) {
             if (entry == null || entry.id() == null || entry.id().isBlank()) continue;
             int n = crateCountOf(inv, entry.id());
             if (n != 0) crates.addProperty(entry.id(), n);
@@ -158,7 +157,7 @@ public final class CrateTradeService {
                 || (!KIND_CRATE.equals(kind) && !KIND_KEY.equals(kind))) {
                 throw new WebException("E_VALIDATION", BAD_ITEM_MSG);
             }
-            CrateCatalog.Entry entry = findCrate(crateId);
+            LotteryOperations.Crate entry = findCrate(crateId);
             if (entry == null || entry.archived()) {
                 throw new WebException("E_UNKNOWN_CRATE", UNKNOWN_CRATE_MSG);
             }
@@ -183,7 +182,7 @@ public final class CrateTradeService {
                 Entry e = parsed.get(i);
                 UUID uuid = identities.computeIfAbsent(e.gameId, name -> resolveUuid(server, name));
                 String itemId = KIND_KEY.equals(e.kind)
-                    ? CrateService.keyItemId(e.crateId) : CrateService.crateItemId(e.crateId);
+                    ? LotteryOperations.current().keyItemId(e.crateId) : LotteryOperations.current().crateItemId(e.crateId);
                 if (itemId == null || itemId.isBlank()) throw new WebException("E_VALIDATION", BAD_ITEM_MSG);
                 ResourceLocation id = ResourceLocation.parse(itemId);
                 Map<String, Integer> own = counts.computeIfAbsent(uuid, ignored -> new HashMap<>());
@@ -191,7 +190,7 @@ public final class CrateTradeService {
                 if (have == null) {
                     Map<String, Integer> inv = invCache.get(uuid);
                     if (inv == null) {
-                        inv = CrateService.inventory(uuid); // Never use the display helper that swallows IO errors.
+                        inv = LotteryOperations.current().inventory(uuid); // Never use the display helper that swallows IO errors.
                         if (inv == null) throw new WebException("E_INTERNAL", "库存读取失败");
                         invCache.put(uuid, inv);
                     }
@@ -241,13 +240,13 @@ public final class CrateTradeService {
     }
 
     /** 该玩家在此条目上的现有持有数（crate = 箱子、key = 对应钥匙） */
-    private static int heldCount(Map<String, Integer> inv, CrateCatalog.Entry entry, String kind, String crateId) {
+    private static int heldCount(Map<String, Integer> inv, LotteryOperations.Crate entry, String kind, String crateId) {
         return KIND_KEY.equals(kind) ? keyCountOf(inv, entry.keyId(), crateId) : crateCountOf(inv, crateId);
     }
 
-    private static List<CrateCatalog.Entry> entries() {
+    private static List<LotteryOperations.Crate> entries() {
         try {
-            List<CrateCatalog.Entry> e = CrateCatalog.entries();
+            List<LotteryOperations.Crate> e = LotteryOperations.current().crates();
             return e == null ? List.of() : e;
         } catch (Throwable t) {
             return List.of();
@@ -255,9 +254,9 @@ public final class CrateTradeService {
     }
 
     /** 目录条目（归档的也返回，由调用方决定是否拒绝） */
-    private static CrateCatalog.Entry findCrate(String crateId) {
+    private static LotteryOperations.Crate findCrate(String crateId) {
         try {
-            return CrateCatalog.find(crateId);
+            return LotteryOperations.current().crate(crateId);
         } catch (Throwable t) {
             return null;
         }
@@ -266,7 +265,7 @@ public final class CrateTradeService {
     /** 玩家库存（原始 itemId → 数量）；存档未就绪/异常 → 空 map */
     private static Map<String, Integer> inventory(UUID uuid) {
         try {
-            Map<String, Integer> m = CrateService.inventory(uuid);
+            Map<String, Integer> m = LotteryOperations.current().inventory(uuid);
             return m == null ? Map.of() : m;
         } catch (Throwable t) {
             return Map.of();
@@ -318,7 +317,7 @@ public final class CrateTradeService {
 
     private static String safeKeyItemId(String crateId) {
         try {
-            return CrateService.keyItemId(crateId);
+            return LotteryOperations.current().keyItemId(crateId);
         } catch (Throwable t) {
             return null;
         }
@@ -326,7 +325,7 @@ public final class CrateTradeService {
 
     private static String safeCrateItemId(String crateId) {
         try {
-            return CrateService.crateItemId(crateId);
+            return LotteryOperations.current().crateItemId(crateId);
         } catch (Throwable t) {
             return null;
         }

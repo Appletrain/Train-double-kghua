@@ -76,10 +76,10 @@ public class ClientCache {
 
     /** 客户端判断当前是否对局进行中（大厅/准备阶段返回 false） */
     public static boolean isGameInProgress() {
-        var gameComponent = io.wifi.starrailexpress.client.SREClient.gameComponent;
+        var gameComponent = io.wifi.starrailexpress.api.role.RoleClient.game();
         return gameComponent != null
             && gameComponent.isRunning()
-            && !io.wifi.starrailexpress.client.SREClient.isInLobby;
+            && !io.wifi.starrailexpress.api.role.RoleClient.inLobby();
     }
 
     public static void setCompensationRules(List<CompensationRule> rules) {

@@ -7,7 +7,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import io.wifi.starrailexpress.api.RoleSkill;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.cca.SREAbilityPlayerComponent;
-import io.wifi.starrailexpress.client.SREClient;
+import io.wifi.starrailexpress.api.role.RoleClient;
 import io.wifi.utils.client.betterrender.FakeGuiGraphics;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -117,7 +117,7 @@ public final class WardenClientHud {
     // ---- 技能面板 ----
 
     private static void renderSkillPanel(FakeGuiGraphics context, Minecraft mc, LocalPlayer player) {
-        SRERole role = SREClient.getCachedPlayerRole();
+        SRERole role = RoleClient.getCachedPlayerRole();
         if (role == null) return;
         List<RoleSkill.Definition> defs = RoleSkill.getSelectableDefinitions(role);
         if (defs.isEmpty()) return;

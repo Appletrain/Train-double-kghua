@@ -1,5 +1,6 @@
 package com.cowboymod.modifier;
 
+import io.wifi.starrailexpress.contract.match.PlayerParticipation;
 import com.cowboymod.CowboyLog;
 import io.wifi.starrailexpress.event.OnKillPlayerTriggered;
 import io.wifi.starrailexpress.event.OnPlayerDeath;
@@ -64,7 +65,7 @@ public final class ScapegoatHandler {
         for (ServerPlayer candidate : level.players()) {
             if (candidate == serverVictim || candidate == serverKiller) continue;
             if (!ModifierUtil.has(candidate, CowboyModifiers.SCAPEGOAT)) continue;
-            if (!GameUtils.isPlayerAliveAndSurvival(candidate)) continue;
+            if (!PlayerParticipation.isActive(candidate)) continue;
             if (ThreadLocalRandom.current().nextDouble() < CowboyModifiers.SCAPEGOAT_RATE) {
                 hits.add(candidate);
             }

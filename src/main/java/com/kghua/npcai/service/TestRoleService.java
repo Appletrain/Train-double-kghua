@@ -1,8 +1,8 @@
 package com.kghua.npcai.service;
 
+import com.habitrain.lottery.api.bridge.LotteryOperations;
 import com.habitrain.core.api.role.v2.RoleForceApi;
 import com.habitrain.core.api.role.v2.RoleKey;
-import com.habitrain.lottery.card.SelfSelectForces;
 import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.data.NpcAdminStorage;
 import com.kghua.npcai.data.TestRoleEntry;
@@ -138,7 +138,7 @@ public final class TestRoleService {
      * 自选卡（SelfSelectForces），或 /forceRole / RoleForceApi.queueExact（FORCED_MODDED_ROLE_FLIP）。
      */
     private static boolean isRoleClaimed(ResourceLocation roleId) {
-        if (SelfSelectForces.isRoleTaken(roleId)) return true;
+        if (LotteryOperations.current().roleTaken(roleId)) return true;
         for (SRERole forced : Harpymodloader.FORCED_MODDED_ROLE_FLIP.values()) {
             if (forced != null && roleId.equals(forced.identifier())) return true;
         }
@@ -158,7 +158,7 @@ public final class TestRoleService {
         List<ServerPlayer> preferred = new ArrayList<>();
         for (ServerPlayer player : players) {
             if (player == null || chosen.contains(player.getUUID())) continue;
-            if (SelfSelectForces.has(player.getUUID())) continue;
+            if (LotteryOperations.current().hasSelection(player.getUUID())) continue;
             // 玩家已有精确强制身份（指令 / 其它模组 queueExact）：绝不覆盖
             if (Harpymodloader.FORCED_MODDED_ROLE_FLIP.containsKey(player.getUUID())) continue;
             Integer forced = PlayerRoleWeightManager.ForcePlayerTeam.get(player.getUUID());
@@ -214,7 +214,7 @@ public final class TestRoleService {
         for (Player p : holders) {
             UUID id = p.getUUID();
             if (id.equals(testTarget)) continue;
-            if (roleId.equals(SelfSelectForces.get(id))) return id;
+            if (roleId.equals(LotteryOperations.current().selection(id))) return id;
             SRERole forced = Harpymodloader.FORCED_MODDED_ROLE_FLIP.get(id);
             if (forced != null && roleId.equals(forced.identifier())) return id;
         }

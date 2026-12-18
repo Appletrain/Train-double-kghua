@@ -1,5 +1,6 @@
 package com.cowboymod.warden;
 
+import io.wifi.starrailexpress.contract.match.PlayerParticipation;
 import com.cowboymod.WesternCowboyComponent;
 import com.cowboymod.warden.network.WardenAnimNet;
 import com.cowboymod.warden.network.WardenAnimPayload;
@@ -71,7 +72,7 @@ public final class WardenArmAttackHandler {
         if (payload.targetId() < 0) return;
         if (!(player.serverLevel().getEntity(payload.targetId()) instanceof ServerPlayer target)) return;
         if (target == player || !target.isAlive() || target.isSpectator()) return;
-        if (!GameUtils.isPlayerAliveAndSurvival(target)) return;
+        if (!PlayerParticipation.isActive(target)) return;
         if (target.distanceTo(player) > 3.0D) return;
         if (!player.hasLineOfSight(target)) return;
 

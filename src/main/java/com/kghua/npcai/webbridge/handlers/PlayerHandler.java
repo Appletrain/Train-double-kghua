@@ -1,8 +1,8 @@
 package com.kghua.npcai.webbridge.handlers;
 
+import com.habitrain.lottery.api.bridge.LotteryOperations;
 import com.google.gson.JsonObject;
 import com.habitrain.lottery.api.player.HabiLotteryApi;
-import com.habitrain.lottery.mail.LocalMailboxStore;
 import com.kghua.npcai.data.CerebellumStorage;
 import com.kghua.npcai.data.PlayerNameIndex;
 import com.kghua.npcai.service.HabiAssets;
@@ -146,7 +146,7 @@ public class PlayerHandler implements CommandDispatcher.Handler {
     /** 邮箱邮件数（habitrain 落盘，无副作用只读）；存储未就绪返回 -1。 */
     private static int mailCount(UUID uuid) {
         if (!HabiLotteryApi.isReady()) return -1;
-        var mails = LocalMailboxStore.load(uuid);
+        var mails = LotteryOperations.current().inbox(uuid);
         return mails == null ? 0 : mails.size();
     }
 }

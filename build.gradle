@@ -61,10 +61,9 @@ dependencies {
 
     // Only public contracts and signature-only compatibility types enter javac.
     modCompileOnly("org.agmas:star_rail_express:${project.sre_version}:api") { transitive = false }
-    modCompileOnly("org.agmas:star_rail_express:${project.sre_version}:legacy-api") { transitive = false }
+    modCompileOnly("org.agmas:star_rail_express:${project.sre_version}:role-api") { transitive = false }
     modCompileOnly("com.habitrain.core:habitrain_core:${project.core_version}:api") { transitive = false }
     modCompileOnly("com.habitrain.lottery:habitrain_lottery:${project.lottery_version}:api") { transitive = false }
-    modCompileOnly("com.habitrain.lottery:habitrain_lottery:${project.lottery_version}:legacy-api") { transitive = false }
     modRuntimeOnly("org.agmas:star_rail_express:${project.sre_version}") { transitive = false }
     modRuntimeOnly("com.habitrain.core:habitrain_core:${project.core_version}") { transitive = false }
     modRuntimeOnly("com.habitrain.lottery:habitrain_lottery:${project.lottery_version}") { transitive = false }

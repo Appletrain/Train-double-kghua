@@ -1,5 +1,6 @@
 package com.kghua.npcai.service;
 
+import com.habitrain.lottery.api.bridge.LotteryOperations;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.habitrain.lottery.api.player.HabiCardApi;
@@ -9,8 +10,6 @@ import com.habitrain.lottery.api.player.HabiSystemItemApi;
 import com.habitrain.lottery.api.player.HabiTitleApi;
 import com.habitrain.lottery.api.skin.SkinDefinition;
 import com.habitrain.lottery.api.skin.SkinQuality;
-import com.habitrain.lottery.crate.CrateCatalog;
-import com.habitrain.lottery.crate.CrateService;
 import com.kghua.npcai.webbridge.OfflineUuid;
 import net.minecraft.server.MinecraftServer;
 
@@ -138,15 +137,15 @@ public final class WarehouseService {
 
     /** 箱子与钥匙：两类同出一个 inventory，各自按箱子目录配钥匙（名字取自 crate.key.<crateId>） */
     private static void cratesAndKeys(MinecraftServer server, UUID uuid, JsonArray items) {
-        Map<String, Integer> inv = safe(() -> CrateService.inventory(uuid), Map.of());
-        List<CrateCatalog.Entry> entries = safe(CrateCatalog::entries, List.of());
-        for (CrateCatalog.Entry entry : entries) {
+        Map<String, Integer> inv = safe(() -> LotteryOperations.current().inventory(uuid), Map.of());
+        List<LotteryOperations.Crate> entries = safe(() -> LotteryOperations.current().crates(), List.of());
+        for (LotteryOperations.Crate entry : entries) {
             if (entry == null || entry.archived()) continue;
             String crateId = entry.id();
             if (crateId == null || crateId.isBlank()) continue;
             JsonObject pool = CrateQuotaBridge.poolInfo(crateId);
 
-            int crateCount = countOf(inv, crateId, safeKey(() -> CrateService.crateItemId(crateId)));
+            int crateCount = countOf(inv, crateId, safeKey(() -> LotteryOperations.current().crateItemId(crateId)));
             JsonObject c = new JsonObject();
             c.addProperty("kind", "crate");
             c.addProperty("id", crateId);
@@ -161,7 +160,7 @@ public final class WarehouseService {
             String rawKey = entry.keyId();
             int keyCount = 0;
             keyCount += inv.getOrDefault(rawKey == null ? "" : rawKey, 0);
-            String keyItem = safeKey(() -> CrateService.keyItemId(crateId));
+            String keyItem = safeKey(() -> LotteryOperations.current().keyItemId(crateId));
             keyCount += countOf(inv, crateId, keyItem);
             if (keyCount > 0) {
                 JsonObject k = new JsonObject();

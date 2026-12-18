@@ -1,10 +1,9 @@
 package com.kghua.npcai.service;
 
+import com.habitrain.lottery.api.bridge.LotteryOperations;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.habitrain.lottery.api.player.HabiLotteryApi;
-import com.habitrain.lottery.mail.LocalMailboxStore;
-import com.habitrain.lottery.mail.LocalMailboxStore.MailJson;
 import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.data.MailBindingStorage;
 import com.kghua.npcai.data.MailRecord;
@@ -49,19 +48,19 @@ public final class MailService {
         try {
             if (HabiLotteryApi.isReady()) {
                 long now = System.currentTimeMillis();
-                List<MailJson> mails = LocalMailboxStore.load(uuid);
+                List<LotteryOperations.Message> mails = LotteryOperations.current().inbox(uuid);
                 for (int i = mails.size() - 1; i >= 0; i--) { // 新→旧（文件按投递顺序追加）
-                    MailJson m = mails.get(i);
+                    LotteryOperations.Message m = mails.get(i);
                     JsonObject o = new JsonObject();
-                    o.addProperty("id", m.id);
-                    o.addProperty("sender", m.sender);
-                    o.addProperty("title", m.title);
-                    o.addProperty("content", m.content);
-                    o.addProperty("read", m.read);
-                    o.addProperty("claimed", m.claimed);
-                    o.addProperty("sentAt", m.sentAt);
-                    o.addProperty("expiresAt", m.expiresAt);
-                    o.addProperty("expired", m.expiresAt > 0 && now > m.expiresAt);
+                    o.addProperty("id", m.id());
+                    o.addProperty("sender", m.sender());
+                    o.addProperty("title", m.title());
+                    o.addProperty("content", m.content());
+                    o.addProperty("read", m.read());
+                    o.addProperty("claimed", m.claimed());
+                    o.addProperty("sentAt", m.sentAt());
+                    o.addProperty("expiresAt", m.expiresAt());
+                    o.addProperty("expired", m.expiresAt() > 0 && now > m.expiresAt());
                     arr.add(o);
                 }
             }
@@ -84,9 +83,9 @@ public final class MailService {
             try {
                 if (HabiLotteryApi.isReady()) {
                     long now = System.currentTimeMillis();
-                    for (MailJson m : LocalMailboxStore.load(OfflineUuid.of(gameId))) {
-                        if (m.claimed || m.read) continue;
-                        if (m.expiresAt > 0 && now > m.expiresAt) continue;
+                    for (LotteryOperations.Message m : LotteryOperations.current().inbox(OfflineUuid.of(gameId))) {
+                        if (m.claimed() || m.read()) continue;
+                        if (m.expiresAt() > 0 && now > m.expiresAt()) continue;
                         count++;
                     }
                 }
@@ -105,7 +104,7 @@ public final class MailService {
         }
         boolean ok = false;
         try {
-            ok = com.habitrain.lottery.mail.MailService.claim(player, mailId);
+            ok = LotteryOperations.current().claim(player, mailId);
         } catch (Throwable e) {
             NpcAiLog.LOGGER.error("MailService: claim failed for {}", gameId, e);
         }
@@ -122,7 +121,7 @@ public final class MailService {
         }
         int count = 0;
         try {
-            count = com.habitrain.lottery.mail.MailService.claimAll(player);
+            count = LotteryOperations.current().claimAll(player);
         } catch (Throwable e) {
             NpcAiLog.LOGGER.error("MailService: claimAll failed for {}", gameId, e);
         }

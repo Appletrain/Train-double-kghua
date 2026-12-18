@@ -1,7 +1,7 @@
 package xiao.hua;
 
 import io.wifi.starrailexpress.api.SRERole;
-import io.wifi.starrailexpress.client.SREClient;
+import io.wifi.starrailexpress.api.role.RoleClient;
 import io.wifi.starrailexpress.content.entity.PlayerBodyEntity;
 import io.wifi.starrailexpress.event.client.CommonInstinctEvents;
 import io.wifi.starrailexpress.util.TrueFalseAndCustomResult;
@@ -56,14 +56,14 @@ public class HuarolemodsClient implements ClientModInitializer {
         if (!(target instanceof Player targetPlayer) && !(target instanceof PlayerBodyEntity body)) {
             return false;
         }
-        if (SREClient.gameComponent == null) {
+        if (RoleClient.game() == null) {
             return false;
         }
         Player self = Minecraft.getInstance().player;
         if (self == null) {
             return false;
         }
-        SRERole selfRole = SREClient.gameComponent.getRole(self);
+        SRERole selfRole = RoleClient.game().getRole(self);
         if (selfRole == null || !selfRole.identifier().equals(HuaRoles.VENGEANCE_AGENT.identifier())) {
             return false;
         }
