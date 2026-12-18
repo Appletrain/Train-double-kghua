@@ -10,7 +10,7 @@ public final class FactionCardQuotaService {
     public static int remaining(ServerPlayer player) {
         if (player == null) return 0;
         try {
-            return LotteryOperations.current().remainingUses(player);
+            return LotteryOperations.quota().remainingUses(player);
         } catch (RuntimeException | LinkageError unavailable) {
             return 0;
         }
@@ -18,6 +18,6 @@ public final class FactionCardQuotaService {
 
     public static int deduct(ServerPlayer player, int amount) {
         if (player == null || amount <= 0) return 0;
-        return LotteryOperations.current().deductUses(player, amount);
+        return LotteryOperations.quota().deductUses(player, amount);
     }
 }

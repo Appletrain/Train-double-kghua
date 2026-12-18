@@ -75,7 +75,9 @@ public final class WarehouseService {
 
         skins(server, uuid, items);
         cards(server, uuid, items);
-        cratesAndKeys(server, uuid, items);
+        var inventory = CrateInventory.read(uuid);
+        r.addProperty("crateInventoryReady", inventory.isPresent());
+        inventory.ifPresent(inv -> cratesAndKeys(server, inv, items));
         specials(server, uuid, items);
         titles(server, uuid, items);
         return r;
@@ -136,16 +138,15 @@ public final class WarehouseService {
     }
 
     /** 箱子与钥匙：两类同出一个 inventory，各自按箱子目录配钥匙（名字取自 crate.key.<crateId>） */
-    private static void cratesAndKeys(MinecraftServer server, UUID uuid, JsonArray items) {
-        Map<String, Integer> inv = safe(() -> LotteryOperations.current().inventory(uuid), Map.of());
-        List<LotteryOperations.Crate> entries = safe(() -> LotteryOperations.current().crates(), List.of());
+    private static void cratesAndKeys(MinecraftServer server, Map<String, Integer> inv, JsonArray items) {
+        List<LotteryOperations.Crate> entries = safe(() -> LotteryOperations.inventory().crates(), List.of());
         for (LotteryOperations.Crate entry : entries) {
             if (entry == null || entry.archived()) continue;
             String crateId = entry.id();
             if (crateId == null || crateId.isBlank()) continue;
             JsonObject pool = CrateQuotaBridge.poolInfo(crateId);
 
-            int crateCount = countOf(inv, crateId, safeKey(() -> LotteryOperations.current().crateItemId(crateId)));
+            int crateCount = countOf(inv, crateId, safeKey(() -> LotteryOperations.inventory().crateItemId(crateId)));
             JsonObject c = new JsonObject();
             c.addProperty("kind", "crate");
             c.addProperty("id", crateId);
@@ -160,7 +161,7 @@ public final class WarehouseService {
             String rawKey = entry.keyId();
             int keyCount = 0;
             keyCount += inv.getOrDefault(rawKey == null ? "" : rawKey, 0);
-            String keyItem = safeKey(() -> LotteryOperations.current().keyItemId(crateId));
+            String keyItem = safeKey(() -> LotteryOperations.inventory().keyItemId(crateId));
             keyCount += countOf(inv, crateId, keyItem);
             if (keyCount > 0) {
                 JsonObject k = new JsonObject();

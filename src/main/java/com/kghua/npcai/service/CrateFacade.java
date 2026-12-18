@@ -56,10 +56,11 @@ public final class CrateFacade {
         } catch (Throwable t) {
             ready = false;
         }
-        r.addProperty("ready", ready);
 
         UUID uuid = OfflineUuid.of(gameId);
-        Map<String, Integer> inv = inventory(uuid);
+        var snapshot = CrateInventory.read(uuid);
+        r.addProperty("ready", ready && snapshot.isPresent());
+        Map<String, Integer> inv = snapshot.orElseGet(Map::of);
         // 玩家持有的 crateId → 数量 与 keyId → 数量（两种 id 形态都认，见 keyCountOf）
         Map<String, Integer> keyCounts = new LinkedHashMap<>();
         for (Map.Entry<String, Integer> e : inv.entrySet()) {
@@ -222,7 +223,7 @@ public final class CrateFacade {
 
     private static java.util.List<LotteryOperations.Crate> entries() {
         try {
-            java.util.List<LotteryOperations.Crate> e = LotteryOperations.current().crates();
+            java.util.List<LotteryOperations.Crate> e = LotteryOperations.inventory().crates();
             return e == null ? java.util.List.of() : e;
         } catch (Throwable t) {
             return java.util.List.of();
@@ -232,18 +233,9 @@ public final class CrateFacade {
     /** 目录条目（归档的也找，开箱时要用它的 keyId） */
     private static LotteryOperations.Crate find(String crateId) {
         try {
-            return LotteryOperations.current().crate(crateId);
+            return LotteryOperations.inventory().crate(crateId);
         } catch (Throwable t) {
             return null;
-        }
-    }
-
-    private static Map<String, Integer> inventory(UUID uuid) {
-        try {
-            Map<String, Integer> m = LotteryOperations.current().inventory(uuid);
-            return m == null ? Map.of() : m;
-        } catch (Throwable t) {
-            return Map.of();
         }
     }
 
@@ -292,7 +284,7 @@ public final class CrateFacade {
 
     private static String safeKeyItemId(String crateId) {
         try {
-            return LotteryOperations.current().keyItemId(crateId);
+            return LotteryOperations.inventory().keyItemId(crateId);
         } catch (Throwable t) {
             return null;
         }
@@ -300,7 +292,7 @@ public final class CrateFacade {
 
     private static String safeCrateItemId(String crateId) {
         try {
-            return LotteryOperations.current().crateItemId(crateId);
+            return LotteryOperations.inventory().crateItemId(crateId);
         } catch (Throwable t) {
             return null;
         }

@@ -79,7 +79,8 @@ public final class CrateTradeService {
         JsonObject crates = new JsonObject();
         JsonObject keys = new JsonObject();
         JsonObject items = new JsonObject();
-        Map<String, Integer> inv = inventory(uuid);
+        var snapshot = CrateInventory.read(uuid);
+        Map<String, Integer> inv = snapshot.orElseGet(Map::of);
         for (Map.Entry<String, Integer> e : inv.entrySet()) {
             if (e.getKey() == null || e.getValue() == null) continue;
             items.addProperty(e.getKey(), e.getValue()); // 原始键值，仅排障
@@ -95,7 +96,7 @@ public final class CrateTradeService {
         JsonObject r = new JsonObject();
         r.addProperty("gameId", gameId);
         r.addProperty("online", online != null);
-        r.addProperty("ready", ready);
+        r.addProperty("ready", ready && snapshot.isPresent());
         r.add("crates", crates);
         r.add("keys", keys);
         r.add("items", items);
@@ -175,46 +176,17 @@ public final class CrateTradeService {
         }
         return tx.execute(() -> {
             Map<String, UUID> identities = new LinkedHashMap<>();
-            Map<UUID, Map<String, Integer>> counts = new HashMap<>();
-            Map<UUID, Map<String, Integer>> invCache = new HashMap<>();
             List<Mutation> mutations = new ArrayList<>();
-            for (int i = 0; i < parsed.size(); i++) {
-                Entry e = parsed.get(i);
+            for (Entry e : parsed) {
                 UUID uuid = identities.computeIfAbsent(e.gameId, name -> resolveUuid(server, name));
                 String itemId = KIND_KEY.equals(e.kind)
-                    ? LotteryOperations.current().keyItemId(e.crateId) : LotteryOperations.current().crateItemId(e.crateId);
+                    ? LotteryOperations.inventory().keyItemId(e.crateId) : LotteryOperations.inventory().crateItemId(e.crateId);
                 if (itemId == null || itemId.isBlank()) throw new WebException("E_VALIDATION", BAD_ITEM_MSG);
-                ResourceLocation id = ResourceLocation.parse(itemId);
-                Map<String, Integer> own = counts.computeIfAbsent(uuid, ignored -> new HashMap<>());
-                Integer have = own.get(itemId); // Different crates can share a key: aggregate by actual item ID.
-                if (have == null) {
-                    Map<String, Integer> inv = invCache.get(uuid);
-                    if (inv == null) {
-                        inv = LotteryOperations.current().inventory(uuid); // Never use the display helper that swallows IO errors.
-                        if (inv == null) throw new WebException("E_INTERNAL", "库存读取失败");
-                        invCache.put(uuid, inv);
-                    }
-                    // The pinned HabiSystemItemApi mutates exactly this full ID; legacy display
-                    // aliases are not spendable balances and must not pass mutation preflight.
-                    have = inv.getOrDefault(itemId, 0);
-                }
-                long after = (long) have + e.delta;
-                if (after < 0) throw new WebException("E_NO_ITEM", KIND_KEY.equals(e.kind) ? NO_KEY_MSG : NO_CRATE_MSG);
-                if (after > Integer.MAX_VALUE) throw new WebException("E_VALIDATION", "物品数量超限");
-                own.put(itemId, (int) after);
-                mutations.add(new Mutation(uuid, id, e.delta, (int) after));
-                tx.checkpoint("preflight:item[" + i + "];uuid=" + uuid + ";item=" + id + ";before=" + have);
+                mutations.add(new Mutation(uuid, ResourceLocation.parse(itemId), e.delta));
             }
-            for (int i = 0; i < mutations.size(); i++) {
-                Mutation mutation = mutations.get(i);
-                int after = tx.mutate("item[" + i + "];uuid=" + mutation.uuid + ";item=" + mutation.id + ";delta=" + mutation.delta,
-                    () -> mutation.delta > 0
-                        ? HabiAssets.grantSystemItem(mutation.uuid, mutation.id, mutation.delta)
-                        : HabiAssets.consumeSystemItem(mutation.uuid, mutation.id, -mutation.delta));
-                if (after != mutation.expected) {
-                    throw new WebException("E_INTERNAL", "物品变更后数量不符，需核对实际应用量");
-                }
-            }
+            apply(tx, mutations, CrateInventory::read, mutation -> mutation.delta > 0
+                    ? HabiAssets.grantSystemItem(mutation.uuid, mutation.id, mutation.delta)
+                    : HabiAssets.consumeSystemItem(mutation.uuid, mutation.id, -mutation.delta));
             tx.commit("items=" + parsed.size());
             JsonObject r = new JsonObject();
             r.addProperty("applied", true);
@@ -223,7 +195,40 @@ public final class CrateTradeService {
         });
     }
 
-    private record Mutation(UUID uuid, ResourceLocation id, int delta, int expected) {}
+    record Mutation(UUID uuid, ResourceLocation id, int delta) {}
+    @FunctionalInterface interface Writer { int apply(Mutation change) throws WebException; }
+
+    // Keep the original request digest for retries. Never fund a debit with a pending credit.
+    static void apply(SettlementLedger.Transaction tx, List<Mutation> changes,
+            java.util.function.Function<UUID, java.util.Optional<Map<String, Integer>>> read, Writer writer) throws Exception {
+        List<Mutation> ordered = new ArrayList<>(changes);
+        ordered.sort(java.util.Comparator.comparing(change -> change.delta > 0));
+        Map<UUID, Map<String, Integer>> balances = new HashMap<>();
+        int[] expected = new int[ordered.size()];
+        for (int i = 0; i < ordered.size(); i++) {
+            Mutation change = ordered.get(i);
+            var account = balances.get(change.uuid);
+            if (account == null) {
+                account = new HashMap<>(read.apply(change.uuid)
+                        .orElseThrow(() -> new WebException("E_INTERNAL", "库存读取失败")));
+                balances.put(change.uuid, account);
+            }
+            String id = change.id.toString();
+            int have = account.getOrDefault(id, 0);
+            long after = (long) have + change.delta;
+            if (after < 0) throw new WebException("E_NO_ITEM", change.id.getPath().startsWith("key_") ? NO_KEY_MSG : NO_CRATE_MSG);
+            if (after > Integer.MAX_VALUE) throw new WebException("E_VALIDATION", "物品数量超限");
+            account.put(id, (int) after);
+            expected[i] = (int) after;
+            tx.checkpoint("preflight:item[" + i + "];uuid=" + change.uuid + ";item=" + id + ";before=" + have);
+        }
+        for (int i = 0; i < ordered.size(); i++) {
+            Mutation change = ordered.get(i);
+            int after = tx.mutate("item[" + i + "];uuid=" + change.uuid + ";item=" + change.id + ";delta=" + change.delta,
+                    () -> writer.apply(change));
+            if (after != expected[i]) throw new WebException("E_INTERNAL", "物品变更后数量不符，需核对实际应用量");
+        }
+    }
 
     // ---------- 工具 ----------
 
@@ -246,7 +251,7 @@ public final class CrateTradeService {
 
     private static List<LotteryOperations.Crate> entries() {
         try {
-            List<LotteryOperations.Crate> e = LotteryOperations.current().crates();
+            List<LotteryOperations.Crate> e = LotteryOperations.inventory().crates();
             return e == null ? List.of() : e;
         } catch (Throwable t) {
             return List.of();
@@ -256,19 +261,9 @@ public final class CrateTradeService {
     /** 目录条目（归档的也返回，由调用方决定是否拒绝） */
     private static LotteryOperations.Crate findCrate(String crateId) {
         try {
-            return LotteryOperations.current().crate(crateId);
+            return LotteryOperations.inventory().crate(crateId);
         } catch (Throwable t) {
             return null;
-        }
-    }
-
-    /** 玩家库存（原始 itemId → 数量）；存档未就绪/异常 → 空 map */
-    private static Map<String, Integer> inventory(UUID uuid) {
-        try {
-            Map<String, Integer> m = LotteryOperations.current().inventory(uuid);
-            return m == null ? Map.of() : m;
-        } catch (Throwable t) {
-            return Map.of();
         }
     }
 
@@ -317,7 +312,7 @@ public final class CrateTradeService {
 
     private static String safeKeyItemId(String crateId) {
         try {
-            return LotteryOperations.current().keyItemId(crateId);
+            return LotteryOperations.inventory().keyItemId(crateId);
         } catch (Throwable t) {
             return null;
         }
@@ -325,7 +320,7 @@ public final class CrateTradeService {
 
     private static String safeCrateItemId(String crateId) {
         try {
-            return LotteryOperations.current().crateItemId(crateId);
+            return LotteryOperations.inventory().crateItemId(crateId);
         } catch (Throwable t) {
             return null;
         }

@@ -146,7 +146,7 @@ public class PlayerHandler implements CommandDispatcher.Handler {
     /** 邮箱邮件数（habitrain 落盘，无副作用只读）；存储未就绪返回 -1。 */
     private static int mailCount(UUID uuid) {
         if (!HabiLotteryApi.isReady()) return -1;
-        var mails = LotteryOperations.current().inbox(uuid);
+        var mails = LotteryOperations.mail().inbox(uuid);
         return mails == null ? 0 : mails.size();
     }
 }

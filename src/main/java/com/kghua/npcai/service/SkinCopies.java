@@ -22,7 +22,7 @@ public final class SkinCopies {
     public static int count(UUID uuid, String type, String skin) {
         if (!available()) return -1;
         try {
-            return LotteryOperations.current().skinCopies(uuid, type, skin);
+            return LotteryOperations.inventory().skinCopies(uuid, type, skin);
         } catch (RuntimeException | LinkageError failure) {
             opWarn("读取", failure);
             return -1;

@@ -106,7 +106,7 @@ public final class LotteryService {
             if (!HabiLotteryApi.isReady()) return 0;
             long now = System.currentTimeMillis();
             int count = 0;
-            for (var m : LotteryOperations.current().inbox(uuid)) {
+            for (var m : LotteryOperations.mail().inbox(uuid)) {
                 if (m.claimed() || m.read()) continue;
                 if (m.expiresAt() > 0 && now > m.expiresAt()) continue;
                 count++;
@@ -120,7 +120,7 @@ public final class LotteryService {
     /** 目录里未归档的箱子数（0 = 运营还没配箱子，网站显示「暂无箱子」而不是「加载失败」） */
     private static int crateEntryCount() {
         try {
-            var entries = LotteryOperations.current().crates();
+            var entries = LotteryOperations.inventory().crates();
             if (entries == null) return 0;
             int n = 0;
             for (LotteryOperations.Crate e : entries) {

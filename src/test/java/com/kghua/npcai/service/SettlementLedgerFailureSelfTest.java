@@ -23,6 +23,7 @@ public final class SettlementLedgerFailureSelfTest {
             corruptionClosesWrites(root);
             candidatePublication(root);
             transactionFailures(root);
+            crateDeliveryRequiresDebit(root);
             commitFailureSurvivesReload(root);
             checkpointFailureRunsNoApi(root);
             interruptedAndCommittedCannotAbort(root);
@@ -40,6 +41,41 @@ public final class SettlementLedgerFailureSelfTest {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
             }
         }
+    }
+
+    private static void crateDeliveryRequiresDebit(Path base) throws Exception {
+        bind(base, "crate-delivery");
+        var buyer = java.util.UUID.randomUUID();
+        var seller = java.util.UUID.randomUUID();
+        var item = net.minecraft.resources.ResourceLocation.parse("habitrain_lottery:crate_test");
+        var changes = new java.util.ArrayList<>(java.util.List.of(
+                new CrateTradeService.Mutation(buyer, item, 1),
+                new CrateTradeService.Mutation(seller, item, -1)));
+        AtomicInteger grants = new AtomicInteger();
+        for (String scenario : java.util.List.of("unreadable", "empty", "failed", "success")) {
+            var tx = SettlementLedger.start("crate.transfer", scenario, scenario);
+            CheckedAction transfer = () -> tx.execute(() -> {
+                CrateTradeService.apply(tx, changes, uuid -> {
+                    if (uuid.equals(seller) && scenario.equals("unreadable")) return java.util.Optional.empty();
+                    return java.util.Optional.of(uuid.equals(buyer) || scenario.equals("empty")
+                            ? java.util.Map.of() : java.util.Map.of(item.toString(), 1));
+                }, change -> {
+                    if (change.delta() > 0) return grants.incrementAndGet();
+                    if (scenario.equals("failed")) throw new WebException("E_INTERNAL", "injected debit failure");
+                    return 0;
+                });
+                tx.commit("ok");
+                return true;
+            });
+            switch (scenario) {
+                case "unreadable" -> expect("E_INTERNAL", transfer);
+                case "empty" -> expect("E_NO_ITEM", transfer);
+                case "failed" -> expect("E_RECONCILIATION", transfer);
+                default -> transfer.run();
+            }
+            require(grants.get() == (scenario.equals("success") ? 1 : 0), "premature crate delivery");
+        }
+        System.out.println("T28 unavailable, empty, rejected debit and debit-before-grant passed");
     }
 
     private static void corruptionClosesWrites(Path base) throws Exception {

@@ -48,7 +48,7 @@ public final class MailService {
         try {
             if (HabiLotteryApi.isReady()) {
                 long now = System.currentTimeMillis();
-                List<LotteryOperations.Message> mails = LotteryOperations.current().inbox(uuid);
+                List<LotteryOperations.Message> mails = LotteryOperations.mail().inbox(uuid);
                 for (int i = mails.size() - 1; i >= 0; i--) { // 新→旧（文件按投递顺序追加）
                     LotteryOperations.Message m = mails.get(i);
                     JsonObject o = new JsonObject();
@@ -83,7 +83,7 @@ public final class MailService {
             try {
                 if (HabiLotteryApi.isReady()) {
                     long now = System.currentTimeMillis();
-                    for (LotteryOperations.Message m : LotteryOperations.current().inbox(OfflineUuid.of(gameId))) {
+                    for (LotteryOperations.Message m : LotteryOperations.mail().inbox(OfflineUuid.of(gameId))) {
                         if (m.claimed() || m.read()) continue;
                         if (m.expiresAt() > 0 && now > m.expiresAt()) continue;
                         count++;
@@ -104,7 +104,7 @@ public final class MailService {
         }
         boolean ok = false;
         try {
-            ok = LotteryOperations.current().claim(player, mailId);
+            ok = LotteryOperations.mail().claim(player, mailId);
         } catch (Throwable e) {
             NpcAiLog.LOGGER.error("MailService: claim failed for {}", gameId, e);
         }
@@ -121,7 +121,7 @@ public final class MailService {
         }
         int count = 0;
         try {
-            count = LotteryOperations.current().claimAll(player);
+            count = LotteryOperations.mail().claimAll(player);
         } catch (Throwable e) {
             NpcAiLog.LOGGER.error("MailService: claimAll failed for {}", gameId, e);
         }

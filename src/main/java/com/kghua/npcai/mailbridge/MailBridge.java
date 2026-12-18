@@ -93,7 +93,7 @@ public class MailBridge {
         int count = 0;
         try {
             if (!HabiLotteryApi.isReady()) return 0;
-            for (LotteryOperations.Message m : LotteryOperations.current().inbox(uuid)) {
+            for (LotteryOperations.Message m : LotteryOperations.mail().inbox(uuid)) {
                 if (m.claimed()) continue;
                 if (m.read()) continue;
                 if (m.expiresAt() > 0 && now > m.expiresAt()) continue;
@@ -180,7 +180,7 @@ public class MailBridge {
 
     public static void openMailbox(ServerPlayer player) {
         try {
-            LotteryOperations.current().openMailbox(player);
+            LotteryOperations.mail().openMailbox(player);
         } catch (Throwable e) {
             NpcAiLog.LOGGER.warn("MailBridge: failed to open mailbox for {}", player.getName().getString(), e);
         }
