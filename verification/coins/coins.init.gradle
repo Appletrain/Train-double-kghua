@@ -1,0 +1,17 @@
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin('java') {
+        if (project != gradle.rootProject || !project.hasProperty('lifecycleGameTest')) return
+        def mod = project.file('../train-double-kghua')
+        def probe = new File(mod, 'verification/coins')
+        def props = new Properties()
+        new File(mod, 'gradle.properties').withInputStream { props.load(it) }
+        def cowboy = new File(mod, "build/devlibs/western_cowboy-${props.mod_version}-dev.jar")
+        if (!cowboy.isFile()) throw new GradleException('Build train-double-kghua with -Parchives_base_name=western_cowboy first')
+        project.dependencies.add('runtimeOnly', project.files(cowboy, new File(probe, 'resources')))
+        project.afterEvaluate {
+            project.sourceSets.gametest.java.srcDir(new File(probe, 'java'))
+            project.loom.runs.server.runDir('build/lifecycle-coins-world')
+            project.loom.runs.server.vmArg('-Dfabric-api.gametest.report-file=reports/coin-lifecycle.xml')
+        }
+    }
+}

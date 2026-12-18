@@ -1,6 +1,7 @@
 package com.cowboymod.modifier;
 
 import com.cowboymod.CowboyMod;
+import io.wifi.starrailexpress.api.CoinOperationApi;
 import net.minecraft.resources.ResourceLocation;
 import org.agmas.harpymodloader.modifiers.HMLModifiers;
 import org.agmas.harpymodloader.modifiers.SREModifier;
@@ -72,6 +73,7 @@ public final class CowboyModifiers {
         KarmaHandler.register();
         SpiritSenseHandler.register();
         FlashDeathHandler.register();
+        CoinOperationApi.BEFORE_DEBIT.register(StorageGuard::blockDebit);
         FortuneHandler.register();
         ModifierLifecycle.register();
     }
