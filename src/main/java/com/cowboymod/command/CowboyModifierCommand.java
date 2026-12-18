@@ -65,11 +65,7 @@ public final class CowboyModifierCommand {
         if (component == null) {
             throw new SimpleCommandExceptionType(Component.literal("世界修饰符组件不可用")).create();
         }
-        if (add) {
-            component.addModifier(target.getUUID(), modifier);
-        } else {
-            component.removeModifier(target.getUUID(), modifier);
-        }
+        component.setAdminModifier(target.getUUID(), modifier, add);
 
         context.getSource().sendSuccess(() -> Component.literal(
                 (add ? "已给予 " : "已移除 ") + target.getGameProfile().getName() + " → "

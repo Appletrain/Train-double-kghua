@@ -365,7 +365,7 @@ public class DeathEventHandler {
                     wmc.getModifiers(player.getUUID());
                 for (org.agmas.harpymodloader.modifiers.SREModifier m :
                         new java.util.HashSet<>(existing)) {
-                    wmc.removeModifier(player.getUUID(), m);
+                    wmc.clearModifier(player.getUUID(), m);
                     NpcAiMod.LOGGER.info("小脑惩罚：{} 清除原有修饰符 {}", player.getName().getString(), m.identifier());
                 }
             } catch (Exception e) {
@@ -410,7 +410,7 @@ public class DeathEventHandler {
             // 随机分配的修饰符立即移除，并确保强制修饰符完整
             org.agmas.harpymodloader.component.WorldModifierComponent wmc =
                 org.agmas.harpymodloader.component.WorldModifierComponent.KEY.get(sp.level());
-            wmc.removeModifier(sp.getUUID(), modifier);
+            wmc.clearModifier(sp.getUUID(), modifier);
             NpcAiMod.LOGGER.info("小脑惩罚：{} 移除随机分配的修饰符 {}", sp.getName().getString(), modifier.identifier());
             ensureForcedModifiers(sp);
         } catch (Exception e) {
@@ -435,7 +435,7 @@ public class DeathEventHandler {
             for (org.agmas.harpymodloader.modifiers.SREModifier m : new java.util.HashSet<>(current)) {
                 if (m.identifier() == null) continue;
                 if (!isForcedModifier(m.identifier())) {
-                    wmc.removeModifier(sp.getUUID(), m);
+                    wmc.clearModifier(sp.getUUID(), m);
                     NpcAiMod.LOGGER.info("小脑惩罚：{} 清理非强制修饰符 {}", sp.getName().getString(), m.identifier());
                 }
             }
