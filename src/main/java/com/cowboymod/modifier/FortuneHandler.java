@@ -1,5 +1,7 @@
 package com.cowboymod.modifier;
 
+import io.wifi.starrailexpress.contract.economy.EconomyEvents.LedgerCategory;
+
 import io.wifi.starrailexpress.api.CoinOperationApi;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.cca.SREPlayerShopComponent;
@@ -71,7 +73,7 @@ public final class FortuneHandler {
         SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(player.level());
         if (gameWorld == null || !gameWorld.isRunning()) return;
 
-        shop.addToBalance(bonus);
+        shop.award(bonus, LedgerCategory.MODIFIER_EFFECT);
         LAST_BALANCE.put(id, current + bonus);
     }
 }

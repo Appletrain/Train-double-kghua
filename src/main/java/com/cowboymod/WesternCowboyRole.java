@@ -26,6 +26,7 @@ public class WesternCowboyRole extends SRERole {
     public void onInit(MinecraftServer server, ServerPlayer player) {}
 
     /** Duelist has empty shop. Cowboy uses default shop from starrailexpress. */
+    @Override
     public List<io.wifi.starrailexpress.util.ShopEntry> getShopEntries() {
         if (roleId.equals(CowboyMod.KILLER_DUELIST_ID) || roleId.equals(CowboyMod.NEUTRAL_DUELIST_ID)) return List.of();
         return super.getShopEntries();

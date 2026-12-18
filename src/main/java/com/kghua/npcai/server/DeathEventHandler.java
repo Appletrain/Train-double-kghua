@@ -1,5 +1,7 @@
 package com.kghua.npcai.server;
 
+import io.wifi.starrailexpress.contract.economy.EconomyEvents.LedgerCategory;
+
 import com.kghua.npcai.NpcAiMod;
 import com.kghua.npcai.data.CerebellumDetailStore;
 import com.kghua.npcai.data.CerebellumSettings;
@@ -648,7 +650,7 @@ public class DeathEventHandler {
             io.wifi.starrailexpress.cca.SREPlayerShopComponent shop =
                 io.wifi.starrailexpress.cca.SREPlayerShopComponent.KEY.get(player);
             if (shop != null) {
-                shop.addToBalance(50);
+                shop.award(50, LedgerCategory.MODIFIER_EFFECT);
                 NpcAiMod.LOGGER.info("小脑惩罚：绑定钳工 {} 开局获得 50 金币", player.getName().getString());
             }
         } catch (Exception e) {

@@ -1,5 +1,7 @@
 package com.cowboymod.warden;
 
+import io.wifi.starrailexpress.contract.economy.EconomyEvents.LedgerCategory;
+
 import io.wifi.starrailexpress.api.RoleSkill;
 import io.wifi.starrailexpress.cca.SREPlayerShopComponent;
 import net.minecraft.network.chat.Component;
@@ -87,7 +89,7 @@ public final class WardenSkills {
             player.displayClientMessage(Component.translatable("message.western_cowboy.warden.no_coin"), true);
             return false;
         }
-        shop.setBalance(shop.balance - WardenConstants.ECHO_COST);
+        shop.replaceBalance(shop.balance - WardenConstants.ECHO_COST, LedgerCategory.MODIFIER_EFFECT);
 
         WardenPlayerComponent comp = WardenPlayerComponent.get(player);
         // 3.4.43：施放瞬间对全场同维度目标做快照排队，波前以 2 格/tick（40 格/s）向外推进。

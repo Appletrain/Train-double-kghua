@@ -1,5 +1,7 @@
 package xiao.hua.roles;
 
+import io.wifi.starrailexpress.contract.economy.EconomyEvents.LedgerCategory;
+
 
 
 import io.wifi.starrailexpress.api.NormalRole;
@@ -108,7 +110,7 @@ public class VengeanceAgent extends NormalRole {
 
         if (shopComponent != null) {
 
-            shopComponent.addToBalance(50);
+            shopComponent.award(50, LedgerCategory.MODIFIER_EFFECT);
 
         }
 
@@ -170,7 +172,7 @@ public class VengeanceAgent extends NormalRole {
 
         SREPlayerShopComponent shopComponent = SREPlayerShopComponent.KEY.get(player);
 
-        shopComponent.addToBalance(amount);
+        shopComponent.award(amount, LedgerCategory.MODIFIER_EFFECT);
 
     }
 
