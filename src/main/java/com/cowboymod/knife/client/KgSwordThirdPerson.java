@@ -28,8 +28,8 @@ import org.joml.Matrix4f;
  * 然后照常遍历 {@code 剑} 骨（它自己的局部矩阵 {@code L_剑} 会把剩下的活干完）。
  *
  * <p>K剑 的 {@code Right Arm} 枢轴 = {@code (5,22,0)}，与 kg 左轮的作者骨架一致，
- * 所以 {@code KgRevolverArmMixin} 的旋转映射 {@code xRot=−rx、yRot=−ry、zRot=+rz}
- * 可以直接复用 —— 本类的兄弟 mixin {@code KgSwordArmMixin} 就是照那份写的。
+ * 所以 {@code CowboyPoses} 的旋转映射 {@code xRot=−rx、yRot=−ry、zRot=+rz}
+ * 可以直接复用 —— 姿态处理器 {@code CowboyPoses} 就是照那份写的。
  *
  * <p>只画 {@code 剑} 子树（含护手/剑身/光），两条手臂由原版 {@code PlayerModel} 负责；
  * 不依赖物品模型的 {@code display}（第三人称原版渲染已被取消）。

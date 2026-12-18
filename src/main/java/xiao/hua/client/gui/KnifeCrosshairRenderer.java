@@ -2,7 +2,6 @@ package xiao.hua.client.gui;
 
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
-import io.wifi.starrailexpress.SRE;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
@@ -16,8 +15,8 @@ import io.wifi.starrailexpress.content.item.KnifeItem;
 import xiao.hua.init.HuaItems;
 
 public class KnifeCrosshairRenderer {
-    private static final ResourceLocation CROSSHAIR = SRE.watheId("hud/crosshair");
-    private static final ResourceLocation CROSSHAIR_TARGET = SRE.watheId("hud/crosshair_target");
+    private static final ResourceLocation CROSSHAIR = ResourceLocation.fromNamespaceAndPath("wathe", "hud/crosshair");
+    private static final ResourceLocation CROSSHAIR_TARGET = ResourceLocation.fromNamespaceAndPath("wathe", "hud/crosshair_target");
 
     public static void renderCrosshair(@NotNull Minecraft client, @NotNull LocalPlayer player, GuiGraphics context) {
         if (!client.options.getCameraType().isFirstPerson()) return;

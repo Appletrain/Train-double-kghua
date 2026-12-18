@@ -20,7 +20,8 @@
     "habitrain_lottery_skins": ["com.cowboymod.CowboySkinsRegistrar"],
     "voicechat": ["com.cowboymod.warden.voice.WardenVoicePlugin", "com.cowboymod.modifier.voice.VoiceFilterPlugin"]
   },
-  "mixins": ["western_cowboy.mixins.json", "huarolemods.mixins.json"],
+  "accessWidener": "western_cowboy.accesswidener",
+  "mixins": ["western_cowboy.mixins.json"],
   "custom": {
     "cardinal-components": ["western_cowboy:vengeance_agent", "western_cowboy:kcard_wear", "western_cowboy:warden"],
     "habitrain_core:role_api": "2.0",
@@ -34,7 +35,8 @@
     "minecraft": "~1.21.1",
     "java": ">=21",
     "fabric-api": "*",
-    "starrailexpress": ">=5.0.0",
+    "starrailexpress": ">=5.1.0",
+    "starrailexpress_coin_api": "*",
     "wathe": ">=1.3.2-",
     "habitrain_core": ">=${core_version}",
     "habitrain_lottery": ">=${lottery_version}",

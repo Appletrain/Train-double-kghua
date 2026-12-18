@@ -61,6 +61,10 @@ public final class WardenFistClient {
         NpcModelData.get(UPPERCUT);
     }
 
+    public static void clearAll() {
+        STATES.clear();
+    }
+
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) {

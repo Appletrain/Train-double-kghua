@@ -11,9 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 /**
  * 绿苹果商店（网站终端「商店」页签）：shop.list / shop.buy。
  *
- * 3.0.0（09-29）新建。商店是 {@code habitrain_lottery} **1.1.48 才有**的模块
- * （1.1.43 = 当前生产版没有 {@code com.habitrain.lottery.daily.shop}）→ 全部调用走
- * {@link GreenAppleShopBridge} 反射，本类**不出现任何 1.1.48 独有类型**（详见该桥的注释）。
+ * {@link GreenAppleShopBridge} 使用抽奖模组的公开接口，保留价格核对及原有错误码。
  *
  * ★ 用户硬约束：服务器版本不支持商店时，网站**不得报错**，只能显示「需服务器升级抽奖模组」。
  * 所以 supported=false 时 list 正常返回（只是 rows 为空 + reason=NEED_SERVER_UPGRADE），

@@ -3,7 +3,7 @@ package com.kghua.npcai.service;
 import com.habitrain.core.api.MatchRestStateApi;
 import com.kghua.npcai.data.NpcAdminStorage;
 import io.wifi.starrailexpress.cca.AreasWorldComponent;
-import com.habitrain.core.vote.ModeMapVoteOrchestrator;
+import com.habitrain.core.api.ModeMapVoteApi;
 import io.wifi.starrailexpress.cca.ParticipationComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.game.GameUtils;
@@ -41,7 +41,7 @@ public final class TrainStateService {
             if (comp.isRunning()) {
                 running = true;
             }
-            if (ModeMapVoteOrchestrator.isRunning(level)
+            if (ModeMapVoteApi.isRunning(level)
                     || comp.getGameStatus() == SREGameWorldComponent.GameStatus.STARTING) {
                 selecting = true;
             }

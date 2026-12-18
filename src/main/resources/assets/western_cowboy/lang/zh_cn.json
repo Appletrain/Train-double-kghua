@@ -1,4 +1,6 @@
 {
+  "cowboy.yiyi.action.on": "动作开",
+  "cowboy.yiyi.action.off": "动作关",
   "effect.western_cowboy.spellbreak_stance": "破法立场",
   "entity.western_cowboy.customer_service_npc": "AI 客服 NPC",
   "item.western_cowboy.npc_admin_tool": "NPC 管理手杖",
@@ -138,6 +140,9 @@
   "announcement.star.modifier.scapegoat": "替罪",
   "info.screen.modifier.scapegoat": "每当有一个玩家死亡，你会有 1% 的概率代替他死亡。",
   "info.screen.modifier.scapegoat.simple": "有 1% 的概率替他人死亡。",
+  "message.western_cowboy.storage.theft": "对方的金币已被储存，偷不到",
+  "message.western_cowboy.storage.deposit": "金币已被储存，无法放入存折",
+  "message.western_cowboy.storage.exchange": "对方的金币已被储存，无法强制交易",
   "announcement.star.modifier.energy_storage": "储能",
   "info.screen.modifier.energy_storage": "你的所有金币都会被储存起来，等到需要消费的时候再拿出。因此你无法被偷取钱财，也无法向信封里塞钱。甚至看不到自己还剩下多少金币。",
   "info.screen.modifier.energy_storage.simple": "金币被储存：偷不走、塞不进，也看不见。",

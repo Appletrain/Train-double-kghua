@@ -34,7 +34,7 @@ import org.joml.Matrix4f;
  *   ⇒ pivot_v + R_v·X·(L_枪·p) = Cmap(M_gun(p))   ✔
  * </pre>
  * 所以<b>不需要</b>自己算手臂矩阵——{@code translateToHand} 用的就是
- * {@code KgRevolverArmMixin} 刚写进 {@code rightArm} 的角度，手臂和枪天然联动。
+ * {@code CowboyPoses} 刚写进 {@code rightArm} 的角度，手臂和枪天然联动。
  *
  * <p>不依赖 {@code GeneralModel.getTransforms()} / 物品模型的 {@code display}：
  * 上游 {@code GeneralModel} 把它整块代理给了默认模型，皮肤 JSON 里的 display 在运行时

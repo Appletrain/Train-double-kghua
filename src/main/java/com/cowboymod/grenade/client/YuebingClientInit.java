@@ -1,5 +1,6 @@
 package com.cowboymod.grenade.client;
 
+import com.cowboymod.client.CowboyClientEvents;
 import com.cowboymod.CowboyMod;
 import com.cowboymod.grenade.network.YuebingBoomS2C;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -19,7 +20,7 @@ public final class YuebingClientInit {
 
     public static void register() {
         ClientPlayNetworking.registerGlobalReceiver(YuebingBoomS2C.TYPE, (payload, context) ->
-                context.client().execute(() -> YuebingBoomRenderer.onPayload(payload)));
+                CowboyClientEvents.execute(context.client(), () -> YuebingBoomRenderer.onPayload(payload)));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> YuebingAnimClient.tick());
         ClientTickEvents.END_CLIENT_TICK.register(client -> YuebingBoomRenderer.tick());

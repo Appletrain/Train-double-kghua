@@ -32,6 +32,7 @@
 - **状态同步**：决斗倒计时、对战计时、冷却与护盾层数由服务端通过 `western_cowboy:duel_sync` 同步给客户端专用状态缓存；
 - **结算与恢复**：双方恢复原维度、位置与背包，修饰符及胜败死亡仅在原有效对局内恢复/执行；胜者获得可叠加护盾，败者 1 秒后被巫毒魔法杀死。世界级日志（`duel_recovery.json`）配合玩家持久收据处理断线 / 停服 / 崩溃；旧无收据日志、新库存或重启模糊窗口保留待核对，不保证跨文件故障均能自动回滚；
 - **特殊事件**：愚者会议 / 难民事件等会强制拉出决斗并还原状态；事件期间无法发起决斗。
+- **强制答题**　决斗双方任一人仍有待交试卷时暂停计时。状态通过 SRE 的 `ServerPacketPreconditions.hasPendingForcedProblemSet` 读取，交卷和超时由 SRE 统一处理。
 
 ### 演员（`western_cowboy:actor`）
 
@@ -68,9 +69,9 @@
 | 修饰符 | 效果 |
 | --- | --- |
 | **替罪** | 每当有玩家被他人非强制杀死，存活持有者有 **1%** 概率触发替罪：先以同死因、同凶手对替罪者执行死亡管线，**仅在替罪者确认死亡后**才取消原目标死亡（若替罪者被护盾/无敌等机制保下，原目标仍正常死亡） |
-| **储能** | 金币被「储存」：HUD 不显示余额，小偷/强盗/存折无法直接取用；消费与取出照常 |
+| **储能** | 钱包显示 0，隐藏精确余额和差额。阻止小偷、强盗、敛财、强制交易及存折存入，消费与取款照常 |
 | **招灾** | 持有者死亡时改变天气：晴 → 雨 → 雷；已是雷则不变 |
-| **强运** | 每次获得金币额外获得 **15%** |
+| **强运** | 金币净收入额外获得 **15%**，存折取回的本金不计入收入 |
 | **忘忧** | 免疫低理智画面遮罩效果 |
 | **因果** | 你杀死过的玩家会在你死亡后被重新标注死因 |
 | **巨化** | 随机一个身体部位视觉放大 1.5 倍（头部整体，四肢仅加粗） |
@@ -132,30 +133,41 @@
 
 ## 📦 依赖与离线构建要求
 
-| 依赖 | 版本 / 要求 | 说明 / JAR 来源 | 本次构建 SHA-256 |
+储能通过 SRE 的 `CoinDisplayApi` 和 `CoinOperationApi` 注册规则。请使用提供 `starrailexpress_coin_api` 的 SRE 及配套 Core，同时更新服务端和客户端。编译使用三仓的 :api 及 SRE、Lottery 的 :legacy-api 公开签名。完整运行包提供实现，客户端和服务端均须使用同批次构建。
+
+| 依赖 | 版本 / 要求 | 说明 / JAR 来源 | 历史构建 SHA-256 |
 | --- | --- | --- | --- |
 | Minecraft | `1.21.1` | — | — |
 | Java | `>= 21` | — | — |
-| Fabric Loader | `>= 0.18.2` | `gradle/wrapper` + `gradle.properties` | — |
+| Fabric Loader | `>= 0.18.2` | Fabric Loom `1.17.13`，Official Mojang Mappings | — |
 | Fabric API | `0.116.13+1.21.1` | 匹配 1.21.1 | — |
 | Cardinal Components API | `>= 6.1.3` | `base / entity / world / scoreboard` | — |
-| `starrailexpress` | `5.0.0` (`>=5.0.0`) | `libs/star_rail_express-5.0.0.jar` | `4e4e90e7b398c64353c36f5ebefd6850acd13fa8e9017cfdbcf1119c747c87e4` |
-| `wathe` | `1.3.2` (`>=1.3.2`) | `libs/wathe-1.3.2.jar` | `a74760001784ab95328db55e02af2286f79c9f4bce39fcae3c0c1cbcfe261e1e` |
-| `habitrain_core` | `2.1.2` (`>=2.1.2`) | `libs/habitrain_core-2.1.2.jar` | `b51c6c5f799e956167387e7651fd31ebccd333f658264fe74229d9faf3b34383` |
-| `habitrain_lottery` | `1.2.1` (`>=1.2.1`) | `libs/habitrain_lottery-1.2.1.jar` | `f208a6e5dacf9fbbd052badc386c501d81dc320e57d8f67efcc90b8c440e4b24` |
-| `voicechat` | `2.6.18`（目标插件为`suggests`；固定SRE 5.0.0本体要求必装） | `libs/voicechat-fabric-1.21.1-2.6.18.jar` | `cae3bf47d60755c9a44007c93bb79febffac4442b77f779b6fadd5d7c9eceffc` |
+| `starrailexpress` | `>=5.1.0` | `org.agmas:star_rail_express:5.1.0:api` | — |
+| `habitrain_core` | `>=2.2.0` | `com.habitrain.core:habitrain_core:2.2.0:api` | — |
+| `habitrain_lottery` | `>=1.3.0` | `com.habitrain.lottery:habitrain_lottery:1.3.0:api` | — |
+| `wathe` | `1.3.2` (`>=1.3.2`) | `shared-libs/wathe-1.3.2.jar` | `a74760001784ab95328db55e02af2286f79c9f4bce39fcae3c0c1cbcfe261e1e` |
+| `voicechat` | `2.6.18`（本模组建议安装，SRE 5.1.0 要求必装） | `shared-libs/voicechat-fabric-1.21.1-2.6.18.jar` | `cae3bf47d60755c9a44007c93bb79febffac4442b77f779b6fadd5d7c9eceffc` |
 
-运行校验与构建（Linux / macOS；须在正常执行权限下运行）：
+工作区使用 Maven 解析 SRE、Core 和 Lottery，优先读取 `mavenLocal()`，配置凭据后可回退到 Appletrain GitHub Packages。同步工作区根目录 `shared-libs/` 中的第三方 JAR，可用 `-PappletrainSharedLibs=<dir>` 或 `APPLETRAIN_SHARED_LIBS` 指定目录。若保留了本模组 `libs/` 下的同名第三方旧包，默认会优先读到旧包。
 
-```bash
-./gradlew check --no-daemon
-```
+本地联编时依次在 SRE、Core、Lottery 三个仓库运行 `./gradlew build publishToMavenLocal --no-daemon`，确保使用包含金币、配额、每日商店与衣柜接口的配套版本。然后在本模组目录执行下列命令。Windows PowerShell 使用 `.\gradlew.bat`，依赖已缓存时可追加 `--offline`。
 
 ```bash
-./gradlew build --no-daemon
+./gradlew build publishToMavenLocal --no-daemon
 ```
 
-`check` 自动执行 `build.gradle` 中列出的离线 JavaExec 自测套件（含原六项及本轮故障/重启回归）；普通 `Test` 任务禁用不代表自测可跳过。构建输出主 JAR 位于 `build/libs/Train double-kghua-3.5.0.jar`。源码存在和历史产物不等于本轮编译或测试通过，具体执行结果见修复复核报告。
+`build` 包含 `check`，会运行全部 17 项 JavaExec 自测，覆盖商店报价、皮肤注册回滚、取回本金与同刻奖励的结算等场景。只需自测时运行 `./gradlew check --no-daemon`。发布坐标为 `com.kghua.doubletrain:western_cowboy:3.5.2`，工作区成品为 `dist/western_cowboy-3.5.2.jar`。没有工作区 `dist/` 时归集到 `build/release/`。
+
+### 工作区金币联调
+
+完成上述联编后，从本模组目录运行以下独立 GameTest。三个初始化脚本直接读取 Core、Lottery 和本模组各自 `build/devlibs/` 中的 `-dev.jar`，Core 还会读取其 Loom 缓存中的 `player-animation-lib`。联调前请保留这些开发产物。
+
+```bash
+cd ../star-rail-express
+./gradlew runServer -PlifecycleGameTest -I ../habitrain-core/verification/lifecycle/core.init.gradle -I src/gametest/lottery.init.gradle -I ../train-double-kghua/verification/coins/coins.init.gradle --offline --no-daemon --max-workers=1
+```
+
+检查 SRE 的 `build/lifecycle-coins-world/reports/coin-lifecycle.xml` 中的 `cowboycoingametest.livestorageandfortune`。测试在独立世界添加、移除真实修饰符，并验证取回 300 金币且同刻获得 100 金币时只有奖励获得 15 金币加成。
 
 ---
 

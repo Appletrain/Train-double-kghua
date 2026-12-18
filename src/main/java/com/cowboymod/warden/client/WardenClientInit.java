@@ -1,5 +1,6 @@
 package com.cowboymod.warden.client;
 
+import com.cowboymod.client.CowboyClientEvents;
 import com.cowboymod.CowboyMod;
 import com.cowboymod.warden.WardenConstants;
 import com.cowboymod.warden.WardenSonicBombService;
@@ -34,15 +35,15 @@ public final class WardenClientInit {
         WardenArmItem.clientUse = WardenArmClient::onUse;
 
         ClientPlayNetworking.registerGlobalReceiver(WardenSoundPayload.TYPE, (payload, context) ->
-                context.client().execute(() -> WardenClient.onPayload(payload)));
+                CowboyClientEvents.execute(context.client(), () -> WardenClient.onPayload(payload)));
 
         // 深暗之域全黑（3.4.46）：不再看头盔栏物品，纯客户端状态
         ClientPlayNetworking.registerGlobalReceiver(WardenVeilPayload.TYPE, (payload, context) ->
-                context.client().execute(() -> WardenClient.setVeilActive(payload.active())));
+                CowboyClientEvents.execute(context.client(), () -> WardenClient.setVeilActive(payload.active())));
 
         // 出场/攻击动画（3.3.4）：只记录本地开始时刻，不改变实体 metadata
         ClientPlayNetworking.registerGlobalReceiver(WardenAnimPayload.TYPE, (payload, context) ->
-                context.client().execute(() -> WardenAnimClient.onPayload(payload)));
+                CowboyClientEvents.execute(context.client(), () -> WardenAnimClient.onPayload(payload)));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> WardenClient.tick());
         ClientTickEvents.END_CLIENT_TICK.register(client -> WardenAnimClient.tick());
@@ -63,7 +64,7 @@ public final class WardenClientInit {
             graphics.drawString(mc.font, text, x, y, 0xFFFFFFFF, true);
         });
 
-        // 3.4.37：商店购买冷却的悬停剩余秒数（图标上的冷却罩见 WardenShopCooldownMixin）
+        // 3.4.37：商店购买冷却的悬停剩余秒数（图标上的冷却罩见 WardenShopOverlay）
         WardenShopTooltips.register();
 
         // 3.4.45：幽匿声爆的音波圆圈（复用原版 sonic_boom 贴图，只把缩放做成参数）

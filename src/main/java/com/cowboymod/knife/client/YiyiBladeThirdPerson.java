@@ -27,7 +27,7 @@ import org.joml.Matrix4f;
  * <p>只画刀身子树；两条手臂由原版 {@code PlayerModel} 负责（一一刃只绑右手）。
  *
  * <p>用户 2026-11-11：一一刃单独一个「动作开 / 动作关」开关（{@link YiyiBladeActionClient}）。
- * 关闭时本类与 {@code YiyiBladeArmMixin} 都不接管，别人看到的就是上游静态 {@code _in_hand}
+ * 关闭时本类与 {@code CowboyPoses} 都不接管，别人看到的就是上游静态 {@code _in_hand}
  * 模型 + 原版持刀姿势。
  */
 public final class YiyiBladeThirdPerson {

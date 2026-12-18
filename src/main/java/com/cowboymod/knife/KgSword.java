@@ -24,7 +24,7 @@ import net.minecraft.world.item.ItemStack;
  * 状态机在 {@code client/KgSwordAnim}（所有玩家共享，第一/第三人称同一份）。
  *
  * <p><b>第三人称</b>（用户 2026-11-11：「跟上一把左轮一样外部显示」）：不再用静态物品模型，
- * 改由 {@code KgSwordArmMixin} 摆双臂 + {@code ItemInHandLayerMixin} 取消原版渲染后
+ * 改由 {@code CowboyPoses} 摆双臂 + {@code CowboyHandRenderer} 取消原版渲染后
  * 用 {@code KgSwordThirdPerson} 现画 {@code 剑} 子树 —— 与 kg 左轮同一套。
  */
 public final class KgSword {

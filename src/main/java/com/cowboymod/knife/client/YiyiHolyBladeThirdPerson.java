@@ -17,7 +17,7 @@ import org.joml.Matrix4f;
  *
  * <p>用户口径（2026-11-11 第五条）：「一一刃跟一一圣刃的动作也跟刚刚制作球棒一样第三人称可见」。
  * 一一圣刃是<b>双手</b>握棒（作者骨架自带 {@code Left_Arm}），所以
- * {@code YiyiHolyBladeArmMixin} 两条手臂都绑；本类只画 {@code Midas_sword} 子树
+ * {@code CowboyPoses} 两条手臂都绑；本类只画 {@code Midas_sword} 子树
  * （含 {@code MIdas_sword_fx} 特效子骨）。
  *
  * <p>作者骨架的 {@code Right_Arm} 枢轴 = {@code (0.3125, 1.375, 0)} 格，与 K剑 完全一致，

@@ -13,7 +13,6 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.server.level.ServerLevel;
@@ -43,6 +42,13 @@ public class CowboyMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        io.wifi.starrailexpress.contract.role.RoleBehaviorEvents.OBSERVE_EFFECT.register((player, effect) -> {
+            if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer && effect != null
+                    && effect.getEffect().value() == net.minecraft.world.effect.MobEffects.MOVEMENT_SPEED.value()
+                    && !com.cowboymod.warden.WardenSpeedService.isInternalApply()) {
+                com.cowboymod.warden.WardenSpeedService.recordExternal(serverPlayer, effect);
+            }
+        });
         LOGGER.info("Western Cowboy Addon initializing...");
         // 破法立场效果（牛仔对决中施加，显示名「破法立场」；禁背包/禁技能由 SRE 原生效果承担）
         Registry.register(BuiltInRegistries.MOB_EFFECT,
@@ -50,6 +56,7 @@ public class CowboyMod implements ModInitializer {
                 new SpellBreakStanceEffect());
         Registry.register(BuiltInRegistries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath(MOD_ID, "cowboy_puppet"), COWBOY_PUPPET);
         FabricDefaultAttributeRegistry.register(COWBOY_PUPPET, CowboyPuppetEntity.createLivingAttributes());
+        CowboyMechanics.register();
         CowboyDuelPacket.register();
         CowboyDuelSyncS2C.registerType();
         SkinIconUploadPacket.register();
@@ -235,15 +242,6 @@ public class CowboyMod implements ModInitializer {
         com.cowboymod.knife.YiyiBlade.registerNetwork();
         com.cowboymod.knife.KgRevolverServerInit.register();
         com.cowboymod.knife.YiyiBladeActionServerInit.register();
-
-        // 小镇做题家交卷回包：清除「决斗中做题」暂停标记（发卷由 DuelExamTrackerMixin 记录）。
-        ServerPlayNetworking.registerGlobalReceiver(
-                org.agmas.noellesroles.packet.ProblemSetEventC2SPacket.ID,
-                (payload, context) -> {
-                    if (payload.forced()) {
-                        com.cowboymod.duel.DuelExamTracker.consumed(context.player().getUUID());
-                    }
-                });
 
         LOGGER.info("Western Cowboy Addon initialized!");
 

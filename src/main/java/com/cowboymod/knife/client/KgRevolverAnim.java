@@ -42,7 +42,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p><b>音效时刻 = 作者 bbmodel「效果」轨道上摆的节点</b>（用户 2026-11-10 原话「全部按照我
  * 放好的位置来」）。只有<b>本地玩家</b>播这些音效，且开关关掉时一个都不播
  * （见 {@link KgRevolverSounds#enabled}）。开枪声不在这张表里 —— 它是服务端广播的原版枪声，
- * 由 {@code KgRevolverSoundMixin} 在客户端逐人替换。
+ * 由 {@code CowboyWeaponEffects} 在客户端逐人替换。
  */
 public final class KgRevolverAnim {
 
@@ -172,7 +172,7 @@ public final class KgRevolverAnim {
         resetCues(s, Phase.FIRE, now);
     }
 
-    /** 渲染插值（{@code ageInTicks - tickCount}，由 {@code KgRevolverArmMixin} 每帧写好）。 */
+    /** 渲染插值（{@code ageInTicks - tickCount}，由 {@code CowboyPoses} 每帧写好）。 */
     private static final Map<Integer, Float> PARTIAL = new ConcurrentHashMap<>();
 
     public static void setPartialTick(int entityId, float partialTick) {

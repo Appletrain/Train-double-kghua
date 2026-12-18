@@ -1,7 +1,7 @@
 package com.cowboymod;
 
+import com.habitrain.core.api.role.v2.MechanicIds;
 import com.cowboymod.DuelRecoveryStore.RecoveryEntry;
-import com.cowboymod.duel.DuelExamTracker;
 import com.cowboymod.entity.CowboyPuppetEntity;
 import com.cowboymod.network.CowboyDuelSyncS2C;
 import com.cowboymod.warden.WardenDarknessService;
@@ -9,6 +9,7 @@ import com.cowboymod.warden.WardenRuntime;
 import io.wifi.starrailexpress.cca.ParticipationComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.content.entity.PlayerBodyEntity;
+import io.wifi.starrailexpress.network.ServerPacketPreconditions;
 import net.minecraft.network.chat.Component;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
@@ -104,7 +105,6 @@ public class WesternCowboyComponent {
         GAMBLER_DEATH_PENDING.clear();
         PLAYER_WORLDS.clear();
         MATCHES.clear();
-        DuelExamTracker.clear();
     }
 
     public static boolean isDuelActive(UUID uuid) {
@@ -371,7 +371,6 @@ public class WesternCowboyComponent {
     /** New-round boundary: invalidate old gameplay before restoring assets. */
     public static void onMatchStarted(ServerLevel world) {
         endAllActiveDuels(world, true);
-        DuelExamTracker.clear();
         MATCHES.put(world.dimension(), UUID.randomUUID().toString());
     }
 
@@ -773,7 +772,8 @@ public class WesternCowboyComponent {
 
             // 全员做题：决斗时间暂停、双方停留原地；做题死亡由死亡事件走「另一方直接胜」。
             // 先做完的一方仍被定身，直到双方都交卷才恢复计时与移动。
-            if (DuelExamTracker.isActive(cowboyUuid, now) || DuelExamTracker.isActive(duelTargetUuid, now)) {
+            if (ServerPacketPreconditions.hasPendingForcedProblemSet(cowboyUuid, now)
+                    || ServerPacketPreconditions.hasPendingForcedProblemSet(duelTargetUuid, now)) {
                 if (!examPaused) {
                     examPaused = true;
                     examCowYaw = sp.getYRot();
@@ -839,6 +839,7 @@ public class WesternCowboyComponent {
                 || game.getRole(tsp) == null || !participation.isParticipating(tsp)) {
             return "error.target";
         }
+        if (MechanicIds.isImmune(tsp, game.getRole(tsp).identifier(), MechanicIds.DUEL)) return "error.target";
         double maxDist = maxTargetDistanceConfig();
         if (sp.distanceToSqr(tsp) > maxDist * maxDist) return "error.too_far";
         if (!WardenRuntime.isWarden(tsp) && isPsychoActive(tsp)) {
@@ -1048,7 +1049,6 @@ public class WesternCowboyComponent {
         UUID winner = victim.getUUID().equals(cowboyUuid) ? duelTargetUuid : cowboyUuid;
         duelResolved = true;
         markExternalDeathThisTick(victim.getUUID());
-        DuelExamTracker.consumed(victim.getUUID());
         MinecraftServer server = victim.getServer();
         if (server == null) return;
         UUID victimId = victim.getUUID();

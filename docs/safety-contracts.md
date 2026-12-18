@@ -1,6 +1,6 @@
 # 安全与持久化可执行契约
 
-本目标不是Trellis注册的Core包，维护契约保存在目标docs。适用固定SRE 5.0.0、Core 2.1.0、Lottery 1.2.0；同版本不同SHA-256不能混用。完整构建/运行验收结果另见临时目录修复复核报告，本文件不声明测试通过。
+本目标不是Trellis注册的Core包，维护契约保存在目标docs。适用固定SRE 5.1.0、Core 2.2.0、Lottery 1.3.0；同版本不同SHA-256不能混用。完整构建/运行验收结果另见临时目录修复复核报告，本文件不声明测试通过。
 
 ## 1. Scope / Trigger
 
@@ -17,7 +17,7 @@
 - `SettlementArguments.integer(JsonObject,String,int)`/`longInteger(JsonObject,String,long)`：只接受范围内JSON数值整数，仅真正缺字段才使用默认值；小数、字符串、null、溢出均`E_VALIDATION`。
 - `KcardOwnershipCache.issueQuery`/`encodeRid`、`setPending[Wear]`、`acceptHoldings`、`takePending`：展示快照和授权快照分离，完整opaque rid精确匹配，动作一次消费。
 - `DuelRecoveryStore.preparePair`、`recover`、`RecoveryActions`：双方日志/玩家ACTIVE收据确认后才允许清包；恢复按库存/位置/词条/玩家落盘/日志确认逐步推进。
-- `SkinProviderScope.run(provider,skins,ids,names,Runnable)`：整个提供者回调事务；`availableOnSuccess`延后发布；目标Mixin accessor只读取固定SRE三张进程内注册表。
+- `SkinProviderScope.run(provider,skins,ids,names,Runnable)`：整个提供者回调事务；`availableOnSuccess`延后发布；事务通过 SRE 公开接口管理皮肤注册表。
 - `MailService.publish(...,List<String> playerNames,String operationId)`、`NpcAiMod.sendCompensation(server,uuid,beCount,operationId)`：网站发布/补偿必须稳定operationId，无键兼容重载拒绝执行。operationId为非blank JSON string、1～256 Java UTF-16 code units，原样不trim；数值用精确int/long解析，cards缺失/null为零附件，否则恰好4项合法整数，不截断第五项。
 - `MailDeliveryStore.prepare(Payload)`、`process(operationId,recipient,gate,sender,rewards)`及`retry(...)`：持久意图驱动邮箱投递与独立K币补发；`MailBridge.retry(operationId,recipient)`复用原意图。
 - `LotteryMailSender`唯一实际邮箱发送适配`com.habitrain.lottery.mail.MailService.sendOnce(UUID,String,MailDraft)`；不降级普通send。`MailService.deliverRecord(record,uuid,name)`供网站、游戏、登录及定时恢复共用。
@@ -151,3 +151,11 @@ MailBridge.retry(operationId, recipient);
 ```
 
 回滚代码不等于回滚数据：不得删除去重键/未确认事件/恢复日志来恢复旧版服务。先停相关业务，保存审计证据再核对。
+
+## 8. Phase 2 事件与客户端验收
+
+- 决斗由 SRE 战斗事件判定。倒计时、不同决斗、局内外玩家之间的枪刀命中应拒绝。同一场决斗开始后，左轮 30 格内、刀 3 格内且视线无遮挡的有效命中只结算一次。目标的 DUEL 免疫在扣费和保存物品前检查。赌徒死亡前先冻结快照，裁决后按实际死亡或换身份结果收尾。塔罗会议、普通会议和避难者快照前恢复竞技场。
+- 背包使用 Core 的 PlayerAvatarGridSpec。测试超过一页、18 格边界、冷却遮罩和点击后关闭。监守者商品的冷却提示与服务端判定须一致，其他玩家触发熄灯后立即跟随实际冷却。
+- 联合皮肤包验收时检查 K 卡、玥饼、一一刃、一一圣刃、K 护手剑、KG 左轮的首人称和第三人称。开启 FirstPerson 后确认无双重手臂。手臂与外套袖口角度一致，玥饼松手后的动画播完，KG 左轮枪声和闪光各一次。
+- 客户端会话重置清除决斗与监守者的局内缓存，K 卡佩戴和展示柜按连接清理。断开本地房间并重连时检查旧回调被丢弃，服务端库存与结算日志保留。
+- 仅保留四处原版适配。WardenSpeedMixin 记录外来移速，WardenShriekerRenderMixin 控制尖啸体显示，WardenCameraMixin 驱动出场镜头，YuebingThrownItemMixin 绘制飞行中的玥饼。由牛仔仓维护者复核这四个场景。

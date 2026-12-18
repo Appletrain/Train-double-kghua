@@ -1,6 +1,9 @@
 package com.cowboymod;
 
+import com.cowboymod.knife.client.YiyiBladeWardrobe;
 import com.cowboymod.skin.SkinProviderScope;
+import com.habitrain.lottery.api.bridge.LotteryPublicQueryAndSkinApi;
+import com.habitrain.lottery.api.bridge.LotteryPublicQueryAndSkinApi.WardrobePreviewContext;
 import com.habitrain.lottery.api.skin.HabiSkinApi;
 import com.habitrain.lottery.api.skin.SkinAnimation;
 import com.habitrain.lottery.api.skin.SkinDefinition;
@@ -9,6 +12,7 @@ import com.habitrain.lottery.api.skin.SkinImpactHandler;
 import com.habitrain.lottery.api.skin.SkinQuality;
 import com.habitrain.lottery.api.skin.SkinRegistrationTransaction;
 import com.habitrain.lottery.api.skin.SkinSounds;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -37,8 +41,23 @@ public final class SkinProviderTransactionSelfTest {
             directScopeInvocationIsAtomic();
             nestedAndOutOfScopeCallsFailClosed();
             rollbackFailureKeepsOriginalAndRestoresOtherTables();
+            wardrobeActionOnlyForTheOriginalYiyiBlade();
         } finally {
             HabiSkinApi.clearForTest();
+        }
+    }
+
+    private static void wardrobeActionOnlyForTheOriginalYiyiBlade() {
+        var before = LotteryPublicQueryAndSkinApi.wardrobeWidgetFactories();
+        YiyiBladeWardrobe.register();
+        var registered = LotteryPublicQueryAndSkinApi.wardrobeWidgetFactories();
+        require(registered.size() == before.size() + 1, "Expected one new wardrobe action factory");
+        var factory = registered.getLast();
+        for (String path : new String[]{"knife/default", "hat/yiyi_blade", "knife/yiyi_holy_blade", "knife/yiyi_blade"}) {
+            var context = new WardrobePreviewContext(ResourceLocation.fromNamespaceAndPath("habitrain_lottery", path),
+                    500, 300);
+            require(factory.apply(context).isPresent() == path.equals("knife/yiyi_blade"),
+                    "Incorrect wardrobe action for " + path);
         }
     }
 

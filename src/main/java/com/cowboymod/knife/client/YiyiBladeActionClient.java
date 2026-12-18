@@ -1,8 +1,8 @@
 package com.cowboymod.knife.client;
 
+import com.cowboymod.client.CowboyClientEvents;
 import com.cowboymod.knife.net.YiyiBladeActionSyncS2C;
 import com.cowboymod.knife.net.YiyiBladeActionToggleC2S;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -33,11 +33,10 @@ public final class YiyiBladeActionClient {
 
     public static void register() {
         ClientPlayNetworking.registerGlobalReceiver(YiyiBladeActionSyncS2C.TYPE,
-                (payload, context) -> context.client().execute(() -> {
+                (payload, context) -> CowboyClientEvents.execute(context.client(), () -> {
                     STATES.clear();
                     STATES.putAll(payload.states());
                 }));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> STATES.clear());
     }
 
     /** 这个玩家的一一刃第三人称动作是否外放。 */
@@ -62,5 +61,9 @@ public final class YiyiBladeActionClient {
     /** 服务端全量快照的只读视图（调试用）。 */
     public static Map<UUID, Boolean> snapshot() {
         return new HashMap<>(STATES);
+    }
+
+    public static void clear() {
+        STATES.clear();
     }
 }

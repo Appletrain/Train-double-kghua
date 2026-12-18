@@ -81,7 +81,7 @@ public final class CrateFacade {
         return r;
     }
 
-    /** 单个箱子 → JSON（含配额与附加奖励）；反射不可用时省略配额字段而不是报错 */
+    /** 单个箱子 → JSON（含配额与附加奖励）；宿主接口不可用时返回空配额列表而不是报错 */
     private static JsonObject crateJson(MinecraftServer server, CrateCatalog.Entry entry,
             Map<String, Integer> keyCounts, Map<String, Integer> inv) {
         String id = entry.id();
@@ -94,7 +94,7 @@ public final class CrateFacade {
         c.addProperty("name", LangDict.crateName(server, str(pool, "name"), entry.nameKey(), id));
         c.addProperty("description",
             LangDict.crateDesc(server, str(pool, "description"), entry.nameKey(), id));
-        // enabled：池状态是运行时权威；反射拿不到就退回目录条目的值
+        // enabled：池状态是运行时权威；快照缺失就退回目录条目的值
         c.addProperty("enabled", pool.has("enabled") ? pool.get("enabled").getAsBoolean() : entry.enabled());
         c.addProperty("color", entry.color());
         SkinQuality primary = entry.primary();

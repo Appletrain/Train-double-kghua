@@ -135,7 +135,7 @@ public class KcardWearLayer extends RenderLayer<AbstractClientPlayer, PlayerMode
         // 3.4.88 用户需求 6：第一人称（FPM 画本地身体）时，手腕/肩膀卡会贴在上游手臂的
         // 静态位置上，而自定义视图模型的手臂是另一套骨架 → 看起来「不在手臂上」。
         // 直接在这个语境下隐藏手臂槽的卡；胸口卡挂躯干、不跟手臂，保留。
-        // 第三人称由 YiyiBladeArmMixin / YiyiHolyBladeArmMixin 摆好手臂后自然贴合，
+        // 第三人称由 CowboyPoses 摆好手臂后自然贴合，
         // 不进这条分支（hidesLocalBody 只对本地玩家 + FPM 画身体时为真）。
         if (!isGuiProjection()
                 && slot != KcardWearComponent.SLOT_CHEST

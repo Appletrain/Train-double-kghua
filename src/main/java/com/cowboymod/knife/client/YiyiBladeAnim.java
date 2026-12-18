@@ -115,7 +115,7 @@ public final class YiyiBladeAnim {
 
     // ────────────────────────── 渲染插值 ──────────────────────────
 
-    /** 渲染插值（{@code ageInTicks - tickCount}，由 {@code YiyiBladeArmMixin} 每帧写好）。 */
+    /** 渲染插值（{@code ageInTicks - tickCount}，由 {@code CowboyPoses} 每帧写好）。 */
     private static final Map<Integer, Float> PARTIAL = new ConcurrentHashMap<>();
 
     public static void setPartialTick(int entityId, float partialTick) {

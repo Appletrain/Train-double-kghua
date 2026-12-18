@@ -1,6 +1,7 @@
 package com.cowboymod;
 
 import com.cowboymod.client.CowboyDuelClientState;
+import com.cowboymod.modifier.FortuneWithdrawalTest;
 import com.cowboymod.modifier.ScapegoatHandler;
 import com.cowboymod.network.CowboyDuelSyncS2C;
 import com.google.gson.JsonElement;
@@ -83,8 +84,12 @@ public final class GameplayAndAssetsSelfTest {
             require(raw.contains("habitrain_lottery:skin_api"),
                 "fabric.mod.json missing habitrain_lottery:skin_api metadata");
         }
+        FortuneWithdrawalTest.verify();
         verifyMixinClasses(cl, "western_cowboy.mixins.json");
-        verifyMixinClasses(cl, "huarolemods.mixins.json");
+        require(cl.getResource("huarolemods.mixins.json") == null, "Retired Hua mixins packaged");
+        require(CowboyMechanics.vengeanceCooldown(6) == 600, "Six players give a 30-second vengeance cooldown");
+        require(CowboyMechanics.vengeanceCooldown(12) == 500, "Twelve players give a 25-second vengeance cooldown");
+        require(CowboyMechanics.vengeanceCooldown(40) == 200, "Vengeance cooldown must not fall below ten seconds");
 
         String[] requiredResources = {
             "assets/starrailexpress/models/item/skins/grenade/yuebing.json",
@@ -109,14 +114,26 @@ public final class GameplayAndAssetsSelfTest {
             require(is != null, "Missing mixin config: " + resource);
             JsonObject obj = JsonParser.parseString(new String(is.readAllBytes())).getAsJsonObject();
             String pkg = obj.get("package").getAsString();
+            require(obj.get("required").getAsBoolean() && obj.getAsJsonObject("injectors").get("defaultRequire").getAsInt() == 1,
+                    "Every vanilla adapter must fail on a missing target");
+            var expected = new java.util.HashSet<>(List.of("client.WardenShriekerRenderMixin",
+                    "client.WardenCameraMixin", "client.YuebingThrownItemMixin"));
             for (String section : new String[]{"mixins", "client"}) {
                 if (!obj.has(section)) continue;
                 for (JsonElement el : obj.getAsJsonArray(section)) {
                     String cls = pkg + "." + el.getAsString();
+                    require(expected.remove(el.getAsString()), "Unexpected or duplicate vanilla adapter: " + cls);
+                    require(!cls.equals("com.cowboymod.mixin.DuelExamTrackerMixin"),
+                            "Exam status must come from the server's pending problem set");
+                    require(!List.of("modifier.ThiefStorageMixin", "modifier.BanditStorageMixin",
+                            "modifier.PassbookStorageMixin", "client.HudStoreRendererMaskMixin",
+                            "client.StoreRendererMaskMixin", "client.VendingMachineMoneyMaskMixin").contains(el.getAsString()),
+                            "Coin rules must be registered through the SRE APIs: " + cls);
                     String classResource = cls.replace('.', '/') + ".class";
                     require(cl.getResource(classResource) != null, "Missing compiled mixin class: " + cls);
                 }
             }
+            require(expected.isEmpty(), "Missing vanilla adapters: " + expected);
         }
     }
 

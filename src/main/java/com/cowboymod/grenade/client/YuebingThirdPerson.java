@@ -22,7 +22,7 @@ import org.joml.Matrix4f;
  *
  * <h2>分工</h2>
  * <ul>
- *   <li><b>手臂</b>：{@code YuebingArmMixin} 在 {@code PlayerModel.setupAnim} 末尾把作者
+ *   <li><b>手臂</b>：{@code CowboyPoses} 在 {@code PlayerModel.setupAnim} 末尾把作者
  *       {@code 手持/蓄力开始/蓄力持续/扔出} 里 {@code Right Arm} 的旋转写进原版右臂；</li>
  *   <li><b>手雷</b>：本类只画 {@code 月饼} 子树，靠 {@code translateToHand} 挂到那条手臂上
  *       —— 手臂和手雷联动，同一段 clip、同一时刻。</li>
@@ -40,13 +40,13 @@ import org.joml.Matrix4f;
  * <p><b>为什么还要处理「空手」</b>：上游 {@code GrenadeItem.onStoppedUsing} 造完投掷物就
  * {@code ItemStack.shrink(...)}，扔出瞬间手上已经没东西了，原版
  * {@code ItemInHandLayer.renderArmWithItem} 根本不会被调用。而「扔出」动画有 0.5s，
- * 所以 {@link com.cowboymod.mixin.client.ItemInHandLayerMixin} 在 {@code render} 末尾
+ * 所以 {@link io.wifi.starrailexpress.contract.client.PlayerPoseRenderRegistry#AFTER_HELD_ITEMS} 在 {@code render} 末尾
  * 补一次空手分支，保证这 0.5s 里手雷还在手上飞出去。
  *
  * <p><b>只给本人看（3.4.94，用户口径）</b>：「玥饼的第三人称…别人视角的情况下不使用动画，
  * 只有自己才能看见动画。」所以本类所有接管（持雷 / 空手扔出）都只在
  * {@code player == Minecraft.getInstance().player} 时生效；手臂同理见
- * {@code YuebingArmMixin}。别的玩家在自己客户端看到的是<b>上游静态 {@code _in_hand} 物品
+ * {@code CowboyPoses}。别的玩家在自己客户端看到的是<b>上游静态 {@code _in_hand} 物品
  * 模型 + 原版持物手臂</b>（与一一刃「动作关」时的口径一致）。
  * 飞行 / 爆炸是投掷物与世界事件，不在此列，仍照常播放。
  */

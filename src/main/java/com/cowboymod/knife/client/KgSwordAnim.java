@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>与 {@link KgRevolverAnim} 同样的理由：用户要求第三人称也能看到动作，F5 自看和别人
  * 眼里的动作都靠这里按<b>实体 id</b>推进。第一人称（{@link KgSwordClient}）和第三人称
- * （{@link KgSwordThirdPerson} / {@code KgSwordArmMixin}）读的是同一份状态，不会对不上。
+ * （{@link KgSwordThirdPerson} / {@code CowboyPoses}）读的是同一份状态，不会对不上。
  *
  * <p>用户口径（2026-11-11）：「拿出时先播放拿出动画，然后停留在播放动作结尾，第一次挥棒
  * 播放挥动1，然后停留在挥动1动作结尾，下一次挥棒播放挥动2，然后也停留在结尾，第三次则为
@@ -123,7 +123,7 @@ public final class KgSwordAnim {
 
     // ────────────────────────── 渲染插值 ──────────────────────────
 
-    /** 渲染插值（{@code ageInTicks - tickCount}，由 {@code KgSwordArmMixin} 每帧写好）。 */
+    /** 渲染插值（{@code ageInTicks - tickCount}，由 {@code CowboyPoses} 每帧写好）。 */
     private static final Map<Integer, Float> PARTIAL = new ConcurrentHashMap<>();
 
     public static void setPartialTick(int entityId, float partialTick) {

@@ -21,9 +21,9 @@ import net.minecraft.world.item.ItemStack;
  *
  * <p><b>为什么不能直接退回上游手持</b>：FPM 的 {@code vanillaHandsMode = "OFF"} 会在
  * {@code ItemInHandRenderer.renderArmWithItem} 的 HEAD 把整个原版第一人称手部取消
- * （见 {@code YiyiKnifeHandsMixin} 的说明），原版那条「手臂 + 物品」根本不会执行；
+ * （见 {@code CowboyHandRenderer} 的说明），原版那条「手臂 + 物品」根本不会执行；
  * FPM 身体上的右臂和手上物品又被 {@code YiyiFirstPersonBodyMixin} /
- * {@code ItemInHandLayerMixin} 按本皮肤藏掉了。所以第一人称只能由我们这张视图模型来画。
+ * {@code CowboyHandRenderer} 按本皮肤藏掉了。所以第一人称只能由我们这张视图模型来画。
  *
  * <p>3.4.93 起在<b>第一人称</b>给「手持」段加一个<b>绕右肩的抬臂旋转</b>
  * （{@link #HOLD_RAISE_DEG}，只旋转、不平移）：肩枢轴 {@code (0.3125, 1.375, 0)} 仍与
@@ -39,9 +39,9 @@ import net.minecraft.world.item.ItemStack;
  *
  * <h2>与其它链路的分工</h2>
  * <ul>
- *   <li>第一人称：本皮肤 → {@code YiyiKnifeHandsMixin} 画整具模型（手臂用玩家自己的皮肤）；</li>
+ *   <li>第一人称：本皮肤 → {@code CowboyHandRenderer} 画整具模型（手臂用玩家自己的皮肤）；</li>
  *   <li>FPM 身体：`hidesRightArm` 默认 true → 藏掉身体右臂；手上那张物品模型由
- *       {@code ItemInHandLayerMixin} 的 {@code hideYiyiKnifeOnBody} 取消；</li>
+ *       {@code CowboyHandRenderer} 的 {@code hideYiyiKnifeOnBody} 取消；</li>
  *   <li>第三人称：{@link YuebingThirdPerson}（同一段 clip，作者骨架原位置，不偏移）；
  *       <b>3.4.94 起只给本人看</b>（F5 自看），别人视角是上游静态模型 + 原版手臂。</li>
  * </ul>

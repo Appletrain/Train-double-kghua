@@ -13,7 +13,7 @@ import net.minecraft.world.item.Items;
  * （用户 2026-10-21 口径：400 → 320 金币；随后本批把愤怒收益 300 → 600）。
  *
  * <p>购买冷却只写在组件里（{@code rageReadyAt}），没有占用原版物品冷却；
- * 商店图标的冷却罩/悬停剩余秒数由客户端 `WardenShopCooldownMixin` +
+ * 商店图标的冷却罩/悬停剩余秒数由客户端 `WardenShopOverlay` +
  * `WardenShopTooltips` 读组件显示。
  */
 public class RageShopEntry extends ShopEntry {

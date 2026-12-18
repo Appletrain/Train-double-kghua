@@ -2,11 +2,12 @@ package com.cowboymod.client;
 
 import com.cowboymod.CowboyMod;
 import com.cowboymod.entity.CowboyPuppetEntity;
+import com.cowboymod.modifier.StorageGuard;
 import com.cowboymod.network.CowboyDuelSyncS2C;
+import io.wifi.starrailexpress.api.CoinDisplayApi;
 import io.wifi.starrailexpress.index.TMMItems;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
@@ -24,10 +25,10 @@ public class CowboyModClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         CowboyMod.LOGGER.info("Western Cowboy client initializing...");
+        CoinDisplayApi.registerMask(StorageGuard::isStored);
         ClientPlayNetworking.registerGlobalReceiver(CowboyDuelSyncS2C.TYPE, (payload, context) ->
-                context.client().execute(() -> CowboyDuelClientState.apply(payload)));
+                CowboyClientEvents.execute(context.client(), () -> CowboyDuelClientState.apply(payload)));
         ClientTickEvents.END_CLIENT_TICK.register(mc -> CowboyDuelClientState.tickClient());
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> CowboyDuelClientState.clear());
         CowboyDuelHud.register();
         SkinIconExporter.init();
         // K卡闪卡渲染（核心着色器注册 + 客户端开关；动态不可用时自动走静态贴图）
@@ -56,6 +57,13 @@ public class CowboyModClient implements ClientModInitializer {
                 com.cowboymod.knife.client.YiyiHolyBladeClient::preload);
         // 3.4.88：一一刃「动作开/关」服务端快照接收（第三人称是否外放作者动作）
         com.cowboymod.knife.client.YiyiBladeActionClient.register();
+        if (FabricLoader.getInstance().isModLoaded("habitrain_lottery")) {
+            try {
+                com.cowboymod.knife.client.YiyiBladeWardrobe.register();
+            } catch (LinkageError missingWardrobeApi) {
+                CowboyMod.LOGGER.warn("Lottery lacks wardrobe actions, skipping the Yiyi action button", missingWardrobeApi);
+            }
+        }
         // 3.4.80：kg 左轮（3 段动画 + 常态手持 + 枪口烟雾/火光；音效开关 = 皮肤柜里的声音按钮，
         // 另外留了 /cowboy gunsound 方便命令党，两条路写的是同一份上游数据，不占按键）
         com.cowboymod.knife.client.ViewmodelRegistry.register(
@@ -87,6 +95,7 @@ public class CowboyModClient implements ClientModInitializer {
 
         // Initialize Vengeance Agent client (HuaRoleMods addon)
         new xiao.hua.HuarolemodsClient().onInitializeClient();
+        CowboyClientEvents.register();
     }
 
     /**

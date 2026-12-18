@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>与 {@link YiyiBladeAnim} 同样的理由：用户要求「一一刃跟一一圣刃的动作也跟刚刚制作球棒
  * 一样第三人称可见」。第一人称（{@link YiyiHolyBladeClient}）与第三人称
- * （{@link YiyiHolyBladeThirdPerson} / {@code YiyiHolyBladeArmMixin}）读同一份状态。
+ * （{@link YiyiHolyBladeThirdPerson} / {@code CowboyPoses}）读同一份状态。
  *
  * <p>用户口径（2026-11-04）：
  * <ul>

@@ -22,15 +22,11 @@ public class CooldownRenderer {
 
         if (!manager.isOnCooldown(heldItem)) return;
 
-        xiao.hua.mixin.ItemCooldownsAccessor accessor = (xiao.hua.mixin.ItemCooldownsAccessor) manager;
-        java.util.Map<Item, Object> cooldowns = accessor.hua$getCooldowns();
-        if (cooldowns == null) return;
-        Object entry = cooldowns.get(heldItem);
-        if (!(entry instanceof xiao.hua.mixin.CooldownInstanceAccessor inst)) return;
+        var entry = manager.cooldowns.get(heldItem);
+        if (entry == null) return;
+        int endTick = entry.endTime;
+        int tick = manager.tickCount;
 
-        int endTick = inst.hua$getEndTime();
-        int tick = accessor.hua$getTickCount();
-        
         float remainingTicks = endTick - (tick + 1.0F);
         if (remainingTicks <= 0f) return;
 
@@ -66,35 +62,5 @@ public class CooldownRenderer {
         context.pose().translate(0, 0, 200);
         context.drawString(renderer, timeText, textX, textY, 0xFFFFFFFF, false);
         context.pose().popPose();
-    }
-
-    private static Object getField(Object instance, String fieldName) {
-        try {
-            java.lang.reflect.Field field = instance.getClass().getDeclaredField(fieldName);
-            field.setAccessible(true);
-            return field.get(instance);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private static long getLongField(Object instance, String fieldName) {
-        try {
-            java.lang.reflect.Field field = instance.getClass().getDeclaredField(fieldName);
-            field.setAccessible(true);
-            return field.getLong(instance);
-        } catch (Exception e) {
-            return 0;
-        }
-    }
-
-    private static int getIntField(Object instance, String fieldName) {
-        try {
-            java.lang.reflect.Field field = instance.getClass().getDeclaredField(fieldName);
-            field.setAccessible(true);
-            return field.getInt(instance);
-        } catch (Exception e) {
-            return 0;
-        }
     }
 }

@@ -115,6 +115,14 @@ public final class WardenClient {
         map.values().removeIf(until -> until <= now);
     }
 
+    /** Connection and round boundaries also reset the veil on players outside the Warden role. */
+    public static void resetSession() {
+        wardenView = false;
+        veilActive = false;
+        WardenVoiceClientState.update(false, null);
+        clearAll();
+    }
+
     public static void clearAll() {
         RIPPLES.clear();
         rippleSnapshotDirty = true;
@@ -185,7 +193,7 @@ public final class WardenClient {
     /**
      * 技能显形后的自动发光（用户 2026-10-19）：身体正常渲染的同时再画一圈轮廓。
      *
-     * <p>由 {@code WardenGlowMixin} 让 {@code shouldEntityAppearGlowing} 返回 true；
+     * <p>由 {@code PlayerDimensionsAndRenderApi.GLOW_PLAYER} 让 {@code shouldEntityAppearGlowing} 返回 true；
      * 身体可见时原版用 {@code OutlineBufferSource} 渲染，玩家模型的
      * {@code entityTranslucent} 渲染类型自带 outline 变体，于是身体与轮廓同帧画出。
      */

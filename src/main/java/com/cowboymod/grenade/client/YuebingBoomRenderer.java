@@ -54,7 +54,7 @@ public final class YuebingBoomRenderer {
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level != lastLevel) {
-            ACTIVE.clear();
+            clear();
             lastLevel = mc.level;
         }
         if (mc.level == null || ACTIVE.isEmpty()) return;
@@ -90,5 +90,10 @@ public final class YuebingBoomRenderer {
                     LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
             poseStack.popPose();
         }
+    }
+
+    public static void clear() {
+        ACTIVE.clear();
+        lastLevel = null;
     }
 }

@@ -46,7 +46,9 @@ public final class WardenShopTooltips {
         long leftTicks;
         if (stack.is(Items.SCULK_CATALYST)) {
             // 深暗之域：熄灯共享冷却（个人 300s 与全局 80s 都是同一条 BLACKOUT 冷却）。
-            leftTicks = WardenShopCooldownTracker.remainingTicks(TMMItems.BLACKOUT);
+            var cooldowns = player.getCooldowns();
+            var entry = cooldowns.cooldowns.get(TMMItems.BLACKOUT);
+            leftTicks = entry == null ? 0L : (long) entry.endTime - cooldowns.tickCount;
         } else {
             WardenPlayerComponent comp = WardenPlayerComponent.getOrNull(player);
             if (comp == null) return;

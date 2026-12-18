@@ -1,4 +1,9 @@
 {
+  "cowboy.yiyi.action.on": "Action on",
+  "cowboy.yiyi.action.off": "Action off",
+  "message.western_cowboy.storage.theft": "The target's coins are stored and cannot be stolen.",
+  "message.western_cowboy.storage.deposit": "Stored coins cannot be deposited in a passbook.",
+  "message.western_cowboy.storage.exchange": "The target's coins are stored. You cannot force a trade.",
   "effect.western_cowboy.spellbreak_stance": "Spellbreak Stance",
   "death_reason.western_cowboy.duel_loss": "Lost in a duel!",
   "death_reason.western_cowboy.duel_desert": "Died defying the will of the duel",

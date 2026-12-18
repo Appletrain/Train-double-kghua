@@ -72,7 +72,7 @@ public final class YuebingAnimClient {
     private static final Map<UUID, Long> THROW_START = new HashMap<>();
     /**
      * 实体 id → 本帧插值。物品渲染层（{@code ItemInHandLayer}）拿不到 partialTick，
-     * 由手臂 mixin 每帧写一份（与 kg 左轮 / K剑 同一套做法）。
+     * 由手臂姿态回调 每帧写一份（与 kg 左轮 / K剑 同一套做法）。
      */
     private static final Map<Integer, Float> PARTIAL = new HashMap<>();
 
@@ -92,7 +92,7 @@ public final class YuebingAnimClient {
         }
     }
 
-    /** 手臂 mixin 每帧写入（渲染插值 = ageInTicks − tickCount）。 */
+    /** 手臂姿态回调 每帧写入（渲染插值 = ageInTicks − tickCount）。 */
     public static void setPartialTick(int entityId, float partialTick) {
         PARTIAL.put(entityId, partialTick);
     }
@@ -111,9 +111,7 @@ public final class YuebingAnimClient {
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level != lastLevel) {
-            USE_START.clear();
-            THROW_START.clear();
-            PARTIAL.clear();
+            clear();
             lastLevel = mc.level;
         }
         ClientLevel level = mc.level;
@@ -187,5 +185,12 @@ public final class YuebingAnimClient {
         if (!(player instanceof AbstractClientPlayer client)) return false;
         ModelPose pose = poseOf(client, 0.0F);
         return pose != null && !NpcModelData.get(pose.model()).isEmpty();
+    }
+
+    public static void clear() {
+        USE_START.clear();
+        THROW_START.clear();
+        PARTIAL.clear();
+        lastLevel = null;
     }
 }
