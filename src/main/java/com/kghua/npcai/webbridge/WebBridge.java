@@ -267,6 +267,7 @@ public final class WebBridge {
                         caps.add("player.resolve");
                         caps.add("player.diag");
                         caps.add("game.match");
+                        caps.add("match.sync");
                         caps.add("skin.gift");
                         caps.add("skin.grant");
                         caps.add("skin.purchase");

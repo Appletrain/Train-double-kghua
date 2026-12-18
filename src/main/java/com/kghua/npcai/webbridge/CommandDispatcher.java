@@ -153,6 +153,8 @@ public final class CommandDispatcher {
         register("game.state", new GameHandler());
         // 战绩上报确认（3.2.5 / W4）：网站 match_* 三表落库成功回执 → 磁盘队列才移除该局
         register("game.matchAck", new MatchHandler());
+        // 上游 Mike 局内对局记录同步（12-17，网站 v38）：只读 MatchRecordStore 缓存分页
+        register("match.sync", new com.kghua.npcai.webbridge.handlers.MatchSyncHandler());
         register("game.endAck", new GameEndAckHandler());
         register("mail.rewardAck", new MailRewardAckHandler());
         // 休息区（08-28）：economy.add 由网站游戏服务内部调用（玩家不可达）；chat.notify 面向邀请/招募/强关通知

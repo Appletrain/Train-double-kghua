@@ -18,6 +18,21 @@ import java.util.UUID;
 
 public final class GameplayAndAssetsSelfTest {
     public static void main(String[] args) throws Exception {
+        var legacy = new CowboyConfig.ConfigData();
+        legacy.configVersion = 1;
+        legacy.duelCostGold = 85;
+        legacy.duelCooldownSeconds = 100;
+        legacy.arenaCenterX = 7000;
+        legacy.structureSpawnAX = 36;
+        legacy.structureSpawnAY = 7;
+        legacy.structureSpawnAZ = 74;
+        legacy.structureSpawnBZ = 62;
+        CowboyConfig.migrateV1(legacy);
+        require(legacy.configVersion == 2 && legacy.structureSpawnAX == 34
+                && legacy.structureSpawnAY == 3 && legacy.structureSpawnAZ == 78, "v2 default spawn");
+        require(legacy.duelCostGold == 85 && legacy.duelCooldownSeconds == 100
+                && legacy.arenaCenterX == 7000 && legacy.structureSpawnBZ == 62, "custom settings lost");
+
         // 1) P2-01 Cost & Client HUD isolated state
         require(CowboyConfig.duelCostGold == 200, "Duel cost must remain 200 gold");
         CowboyDuelClientState.apply(new CowboyDuelSyncS2C(

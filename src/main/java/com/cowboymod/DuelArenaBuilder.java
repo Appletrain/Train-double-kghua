@@ -7,16 +7,20 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -40,6 +44,15 @@ public class DuelArenaBuilder {
 
     private static final int FLAGS = 3; // block update + send to clients
 
+    // v2 新场地（存档 36,-37,-24 ~ 102,-18,84）尺寸与映射原点（10000,200,10000）
+    private static final int V2_ARENA_WIDTH = 67;   // 36..102 inclusive
+    private static final int V2_ARENA_DEPTH = 109;  // -24..84 inclusive
+
+    // 旧版（v1）场地删除范围（含旧结构实际占用与边缘），仅每世界首次加载执行一次
+    private static final int LEGACY_MIN_X = 9998, LEGACY_MIN_Y = 199, LEGACY_MIN_Z = 9998;
+    private static final int LEGACY_MAX_X = 10076, LEGACY_MAX_Y = 229, LEGACY_MAX_Z = 10118;
+    private static final String V2_MIGRATION_MARKER_PREFIX = "western_cowboy_duel_arena_v2_";
+
     /** 已生成的当前场地边界与出生点 */
     public static class ArenaInfo {
         public final Vec3 spawnA;
@@ -62,6 +75,7 @@ public class DuelArenaBuilder {
      * 优先使用自定义结构模板；只要模板存在且能加载，就一定使用你的建筑。
      */
     public static ArenaInfo build(ServerLevel level) {
+        ensureV2FirstLoadSetup(level);
         Optional<ArenaInfo> structure = buildFromStructure(level);
         if (structure.isPresent()) return structure.get();
 
@@ -72,6 +86,47 @@ public class DuelArenaBuilder {
             CowboyMod.LOGGER.info("Structure template not found and useStructureTemplate=false, using generated arena");
         }
         return buildGenerated(level);
+    }
+
+    /**
+     * 每世界（每维度）首次加载新版本场地时执行一次：
+     * 1) 删除旧版范围（9998,199,9998 ~ 10076,229,10118）内的旧场地，防止与新场地重叠；
+     * 2) 在新场地范围正下方（y = cy - 1 = 199）铺一层常驻屏障，防止方块掉落形成坑洞；
+     *    该屏障只在首次铺设，之后每次决斗刷新只清理 y >= cy 的区域，不会清掉它。
+     * 用世界目录下的标记文件记录已执行，重启后不会重复删除/重铺。
+     */
+    private static void ensureV2FirstLoadSetup(ServerLevel level) {
+        MinecraftServer server = level.getServer();
+        if (server == null) return;
+        ResourceLocation dim = level.dimension().location();
+        String safeDim = dim.getNamespace() + "_" + dim.getPath().replace('/', '_');
+        Path marker = server.getWorldPath(LevelResource.ROOT)
+                .resolve(V2_MIGRATION_MARKER_PREFIX + safeDim + ".flag");
+        if (Files.exists(marker)) return;
+
+        try {
+            int cx = CowboyConfig.arenaCenterX;
+            int cy = CowboyConfig.arenaCenterY;
+            int cz = CowboyConfig.arenaCenterZ;
+            CowboyMod.LOGGER.info("Duel arena v2 first load on {}: clearing legacy arena {}..{}, placing permanent barrier base at y={}",
+                    dim, LEGACY_MIN_X + "," + LEGACY_MIN_Y + "," + LEGACY_MIN_Z,
+                    LEGACY_MAX_X + "," + LEGACY_MAX_Y + "," + LEGACY_MAX_Z, cy - 1);
+            clearVolume(level, LEGACY_MIN_X, LEGACY_MIN_Y, LEGACY_MIN_Z,
+                    LEGACY_MAX_X, LEGACY_MAX_Y, LEGACY_MAX_Z);
+            BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+            for (int x = cx; x < cx + V2_ARENA_WIDTH; x++) {
+                for (int z = cz; z < cz + V2_ARENA_DEPTH; z++) {
+                    pos.set(x, cy - 1, z);
+                    level.setBlock(pos, WALL, FLAGS);
+                }
+            }
+            if (marker.getParent() != null) Files.createDirectories(marker.getParent());
+            Files.writeString(marker, "migratedAt=" + System.currentTimeMillis() + "\n");
+            CowboyMod.LOGGER.info("Duel arena v2 first-load setup complete (barrier {}x{} at y={})",
+                    V2_ARENA_WIDTH, V2_ARENA_DEPTH, cy - 1);
+        } catch (Exception e) {
+            CowboyMod.LOGGER.error("Duel arena v2 first-load cleanup/barrier failed; will retry on next duel", e);
+        }
     }
 
     /**
@@ -122,7 +177,7 @@ public class DuelArenaBuilder {
         StructureTemplate template = templateOpt.get();
         Vec3i size = template.getSize();
 
-        clearVolume(level, cx - 5, cy - 5, cz - 5,
+        clearVolume(level, cx - 5, cy, cz - 5,
                 cx + size.getX() + 5, cy + size.getY() + 20, cz + size.getZ() + 5);
 
         StructurePlaceSettings settings = new StructurePlaceSettings();
@@ -170,8 +225,10 @@ public class DuelArenaBuilder {
             maxZ = Math.max(maxZ, part.z + size.getZ());
         }
 
-        // 清空整体区域（参考 TarotAssemblySceneBuilder.clear，留足边距防止残留列车方块）
-        clearVolume(level, cx + minX - 5, cy + minY - 5, cz + minZ - 5,
+        // 清空整体区域（参考 TarotAssemblySceneBuilder.clear，留足边距防止残留列车方块）；
+        // 从 cy 开始清、绝不下探到 cy - 1，保证首次铺设的常驻屏障底层不被每次刷新清掉。
+        int clearMinY = cy + Math.max(minY, 0);
+        clearVolume(level, cx + minX - 5, clearMinY, cz + minZ - 5,
                 cx + maxX + 5, cy + maxY + 20, cz + maxZ + 5);
 
         // 逐个放置
@@ -253,7 +310,7 @@ public class DuelArenaBuilder {
         // 1. 清空场地内部及上方空间
         for (int x = minX - 2; x <= maxX + 2; x++) {
             for (int z = minZ - 2; z <= maxZ + 2; z++) {
-                for (int y = floorY - 2; y <= clearTop; y++) {
+                for (int y = floorY; y <= clearTop; y++) {
                     pos.set(x, y, z);
                     level.setBlock(pos, AIR, FLAGS);
                 }
@@ -312,7 +369,10 @@ public class DuelArenaBuilder {
             for (int z = minZ; z <= maxZ; z++) {
                 for (int y = minY; y <= maxY; y++) {
                     pos.set(x, y, z);
-                    level.setBlock(pos, AIR, FLAGS);
+                    // 已是空气的格子无需再发一次 setBlock（首轮清旧场地/每次刷新都省大量无效方块更新）
+                    if (!level.getBlockState(pos).isAir()) {
+                        level.setBlock(pos, AIR, FLAGS);
+                    }
                 }
             }
         }
