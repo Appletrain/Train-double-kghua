@@ -20,7 +20,7 @@ import com.cowboymod.warden.client.WardenFistClient;
 import com.cowboymod.warden.client.WardenFistRenderer;
 import com.cowboymod.warden.client.WardenShopOverlay;
 import com.habitrain.core.api.client.session.ClientSessionLifecycle;
-import com.habitrain.core.api.role.v2.client.RoleInventoryPanelSpec;
+import com.habitrain.core.api.role.v3.client.RoleInventoryPanelSpec;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.client.gui.screen.ingame.LimitedInventoryScreen;
 import io.wifi.starrailexpress.contract.client.HudVisibilityGate;

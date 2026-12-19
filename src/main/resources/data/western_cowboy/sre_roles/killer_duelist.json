@@ -1,0 +1,11 @@
+{
+  "faction": "starrailexpress:killer",
+  "spawn": {
+    "max_count": 0
+  },
+  "components": {
+    "starrailexpress:shop_catalog": {
+      "entries": []
+    }
+  }
+}

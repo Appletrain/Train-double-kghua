@@ -1,6 +1,8 @@
 package com.cowboymod.warden.client;
 
 import com.cowboymod.warden.network.WardenAnimPayload;
+import com.cowboymod.warden.WardenConstants;
+import io.wifi.starrailexpress.contract.client.ClientCameraCutRegistry;
 import com.kghua.npcai.data.NpcModelData;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
@@ -38,6 +40,9 @@ import java.util.UUID;
  * 状态按 UUID 存（实体 id 在客户端可能尚未生成/跨维度）。
  */
 public final class WardenAnimClient {
+    public static final ResourceLocation RESONANCE = ResourceLocation.fromNamespaceAndPath(
+            WardenConstants.MOD_ID, "warden_resonance_cut");
+
     private WardenAnimClient() {}
 
     /**
@@ -92,7 +97,9 @@ public final class WardenAnimClient {
         if (localEmergeEnd > 0L) {
             if (now >= localEmergeEnd || mc.player == null || !mc.player.isAlive()) {
                 endLocal();
-            } else if (mc.options.getCameraType() != CameraType.THIRD_PERSON_BACK) {
+            } else if (!ClientCameraCutRegistry.enabled(WardenConstants.ROLE_ID, RESONANCE)) {
+                restoreCamera();
+            } else if (cameraForced && mc.options.getCameraType() != CameraType.THIRD_PERSON_BACK) {
                 // 过场期间玩家按 F5 也拉回第三人称（固定镜头挂在第三人称相机上）
                 mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
             }
@@ -167,7 +174,9 @@ public final class WardenAnimClient {
         localEmergeEnd = now + EMERGE_TICKS;
         localAnchor = new Vec3(payload.anchorX(), payload.anchorY(), payload.anchorZ());
         localBodyYaw = payload.bodyYaw();
-        forceCamera(CameraType.THIRD_PERSON_BACK);
+        if (ClientCameraCutRegistry.enabled(WardenConstants.ROLE_ID, RESONANCE)) {
+            forceCamera(CameraType.THIRD_PERSON_BACK);
+        }
         // 硬控观看：关掉当前界面（背包/商店/聊天等），否则过场画面会被界面盖住。
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen != null) mc.setScreen(null);
@@ -273,10 +282,11 @@ public final class WardenAnimClient {
      * <p><b>慢速推轨</b>：起点 = 落点正前方 <b>3 格</b>、脚底 <b>+1.0 格</b>；
      * 终点 = 正前方 <b>5 格</b>、脚底 <b>+1.5 格</b>；全程 <b>平视</b>（pitch=0）。
      * 水平朝向 = 出场 bodyYaw + 180°（正对模型），不跟玩家视线——模型与镜头都用
-     * 服务端下发并锁定的 bodyYaw。{@code keepRotation=false} 让 Camera mixin
+     * 服务端下发并锁定的 bodyYaw。{@code keepRotation=false} 让镜头控制器
      * 同时覆盖位置与朝向。
      */
-    public static CameraShot cameraShot(float partialTick) {
+    public static ClientCameraCutRegistry.Shot cameraShot(float partialTick) {
+        if (!cameraForced) return null;
         if (localEmergeId == null || localEmergeEnd <= 0L) return null;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || !mc.player.isAlive()) return null;
@@ -299,15 +309,8 @@ public final class WardenAnimClient {
                 localAnchor.y + height,
                 localAnchor.z + Math.cos(rad) * dist);
         float camYaw = Mth.wrapDegrees(localBodyYaw + 180.0F);
-        return new CameraShot(camPos, camYaw, 0.0F, false);
+        return new ClientCameraCutRegistry.Shot(camPos, camYaw, 0.0F, false);
     }
-
-    /**
-     * 镜头位置/朝向（Camera mixin 用）。
-     *
-     * @param keepRotation true = 只覆盖位置，朝向保留原版（当前两档均 false）
-     */
-    public record CameraShot(Vec3 pos, float yaw, float pitch, boolean keepRotation) {}
 
     private static void forceCamera(CameraType type) {
         if (cameraForced) return;

@@ -9,7 +9,6 @@ group = project.maven_group
 base { archivesName = project.archives_base_name }
 
 loom {
-    accessWidenerPath = file("src/main/resources/western_cowboy.accesswidener")
     mixin { useLegacyMixinAp = false }
 }
 
@@ -160,3 +159,7 @@ publishing {
     }
     repositories { mavenLocal() }
 }
+
+// Shared V3 role tests are available in the Appletrain workspace.
+def roleV3Boundary = file('../../verification/role-v3/production-boundary.gradle')
+if (roleV3Boundary.isFile()) apply from: roleV3Boundary

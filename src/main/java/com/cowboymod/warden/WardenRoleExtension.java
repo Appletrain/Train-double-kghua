@@ -1,16 +1,16 @@
 package com.cowboymod.warden;
 
-import com.habitrain.core.api.role.v2.RoleExtensionEntrypoint;
-import com.habitrain.core.api.role.v2.RoleExtensionRegistrar;
-import com.habitrain.core.api.role.v2.RoleKey;
-import com.habitrain.core.api.role.v2.definition.RoleCompatibilityProfile;
-import com.habitrain.core.api.role.v2.definition.RoleDefinition;
-import com.habitrain.core.api.role.v2.definition.RoleEconomyProfile;
-import com.habitrain.core.api.role.v2.definition.RoleFactionProfile;
-import com.habitrain.core.api.role.v2.definition.RolePresentation;
-import com.habitrain.core.api.role.v2.definition.RoleSpawnProfile;
-import com.habitrain.core.api.role.v2.definition.RoleVisibilityProfile;
-import com.habitrain.core.api.role.v2.skill.RoleSkillSpec;
+import com.habitrain.core.api.role.v3.RoleBehaviorBootstrap;
+import com.habitrain.core.api.role.v3.RoleBindings;
+import com.habitrain.core.api.role.v3.RoleKey;
+import com.habitrain.core.api.role.v3.definition.RoleCompatibilityProfile;
+import com.habitrain.core.api.role.v3.definition.RoleDefinition;
+import com.habitrain.core.api.role.v3.definition.RoleEconomyProfile;
+import com.habitrain.core.api.role.v3.definition.RoleFactionProfile;
+import com.habitrain.core.api.role.v3.definition.RolePresentation;
+import com.habitrain.core.api.role.v3.definition.RoleSpawnProfile;
+import com.habitrain.core.api.role.v3.definition.RoleVisibilityProfile;
+import com.habitrain.core.api.role.v3.skill.RoleSkillSpec;
 import com.cowboymod.warden.shop.WardenShop;
 import io.wifi.starrailexpress.api.SRERole;
 import net.fabricmc.loader.api.FabricLoader;
@@ -22,19 +22,30 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * 监守者 v2 注册入口（{@code habitrain:role_extensions}）。
+ * 西部牛仔角色包的 v3 行为入口（{@code sre:role_bootstrap}）。
  *
- * 不调用 TMMRoles.registerRole / addRoleComponents：
- * core 的 RoleExtensionRegistry 会完成注册并把 componentKey 加入 COMPONENT_KEYS。
+ * 服务端数据包声明角色 ID，启动回调绑定原生角色和监守者的受管行为。
+ * SRE 在接受行为描述后收集角色组件键。
  *
  * 技能顺序 = 客户端切换顺序：0 深暗回响、1 音波尖啸、2 尖啸共鸣；
  * 第 4 个是隐藏的切换定义（shifted + modeSwitch），不进入可选列表/HUD。
  */
-public class WardenRoleExtension implements RoleExtensionEntrypoint {
+public class WardenRoleExtension implements RoleBehaviorBootstrap {
     private static final Logger LOGGER = LoggerFactory.getLogger("western_cowboy/warden");
 
     @Override
-    public void register(RoleExtensionRegistrar registrar) {
+    public void register(io.wifi.starrailexpress.api.registry.RoleBootstrap.Context context) {
+        com.cowboymod.CowboyMod.prepareRoleBehaviors();
+        xiao.hua.init.HuaRoles.register();
+        context.bindBehavior(com.cowboymod.CowboyMod.WESTERN_COWBOY);
+        context.bindBehavior(com.cowboymod.CowboyMod.KILLER_DUELIST);
+        context.bindBehavior(com.cowboymod.CowboyMod.NEUTRAL_DUELIST);
+        context.bindBehavior(xiao.hua.init.HuaRoles.VENGEANCE_AGENT);
+        RoleBehaviorBootstrap.super.register(context);
+    }
+
+    @Override
+    public void register(RoleBindings registrar) {
         RoleDefinition definition = RoleDefinition.builder(RoleKey.of(WardenConstants.MOD_ID, "warden"))
                 .presentation(RolePresentation.builder()
                         .color(0xFF0E3B36)
@@ -83,7 +94,7 @@ public class WardenRoleExtension implements RoleExtensionEntrypoint {
                         RoleSkillSpec.of(WardenSkills.SONIC_SCREECH),
                         RoleSkillSpec.of(WardenSkills.SHRIEK_RESONANCE),
                         RoleSkillSpec.of(WardenSkills.SWITCH_SKILL))
-                // 3.4.44：不要设置 book —— v2 的 RoleBookContent.of(...) 是 replaceAll 语义，
+                // 3.4.44：不要设置 book —— v3 的 RoleBookContent.of(...) 是 replaceAll 语义，
                 // 会把列车原版介绍界面（简介/详细介绍/物品商店/初始物品/故事）整组清掉，
                 // 换成我们自绘的纯文本页。角色介绍必须走原版标签页：
                 //   简介   = 名字 + announcement.star.goals.warden + simple description
@@ -94,7 +105,7 @@ public class WardenRoleExtension implements RoleExtensionEntrypoint {
                 .canSeeTime(true)
                 .build();
 
-        SRERole role = registrar.add(definition);
+        SRERole role = registrar.bind(definition);
         if (role != null) {
             // 2026-12-10：允许 xiaoyu 的「角色概率生成修改终端」直接修改监守者的
             // 概率/每局上限/最低人数/最高人数（终端只接受 canSetSpawnInfoInConfig=true 的角色）。

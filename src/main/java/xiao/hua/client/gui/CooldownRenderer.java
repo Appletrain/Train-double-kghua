@@ -18,16 +18,8 @@ public class CooldownRenderer {
         if (heldStack.isEmpty()) return;
 
         Item heldItem = heldStack.getItem();
-        var manager = player.getCooldowns();
-
-        if (!manager.isOnCooldown(heldItem)) return;
-
-        var entry = manager.cooldowns.get(heldItem);
-        if (entry == null) return;
-        int endTick = entry.endTime;
-        int tick = manager.tickCount;
-
-        float remainingTicks = endTick - (tick + 1.0F);
+        float remainingTicks = io.wifi.starrailexpress.contract.combat.ItemCooldownModifierApi
+                .remainingTicks(player, heldItem) - 1.0F;
         if (remainingTicks <= 0f) return;
 
         float remainingSeconds = remainingTicks / 20f;

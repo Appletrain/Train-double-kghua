@@ -70,5 +70,8 @@
   "hud.huarolemods.vengeance_agent.no_target": "§7暫無查看目標",
 
   "key.huarolemods.lens_switch": "切換晶狀體目標",
-  "category.huarolemods": "HuaRoleMods"
+  "category.huarolemods": "HuaRoleMods",
+  "announcement.sre.role.huarolemods.vengeance_agent": "連環殺手",
+  "role.huarolemods.vengeance_agent.intro": "殺手陣營角色。購買委託標記目標，擊殺獲得雙倍報酬，購買晶狀體後可透視目標背包。",
+  "role.huarolemods.vengeance_agent.name": "連環殺手"
 }

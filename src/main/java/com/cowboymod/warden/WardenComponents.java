@@ -12,8 +12,7 @@ import org.ladysnake.cca.api.v3.entity.RespawnCopyStrategy;
 /**
  * 监守者 CCA 注册：{@code western_cowboy:warden}，每个玩家一份，仅同步给本人。
  *
- * 注意：{@code TMMRoles.registerRole} 会自动把角色 componentKey 加入 COMPONENT_KEYS，
- * 因此 CowboyMod 里**不要**再调用 {@code TMMRoles.addRoleComponents(key())}（会重复 init/clear）。
+ * SRE 在绑定角色行为时登记组件键。此处仅提供 CCA 工厂，避免重复初始化与清理。
  */
 public final class WardenComponents implements EntityComponentInitializer {
     public static final ResourceLocation ID =
@@ -22,7 +21,7 @@ public final class WardenComponents implements EntityComponentInitializer {
     private static ComponentKey<WardenPlayerComponent> KEY;
 
     /**
-     * 允许在 CCA entrypoint 之前（例如 v2 角色扩展 entrypoint）安全取键：
+     * 允许在 CCA entrypoint 之前（例如 v3 角色扩展 entrypoint）安全取键：
      * ComponentRegistry#getOrCreate 幂等，先拿到同一个 key，entrypoint 执行时再注册工厂。
      */
     public static ComponentKey<WardenPlayerComponent> key() {

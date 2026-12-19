@@ -1,0 +1,10 @@
+{
+  "theme": {
+    "primary_color": "#8B0000"
+  },
+  "localization": {
+    "name_key": "role.huarolemods.vengeance_agent.name",
+    "intro_key": "role.huarolemods.vengeance_agent.intro",
+    "announcement_key": "announcement.sre.role.huarolemods.vengeance_agent"
+  }
+}

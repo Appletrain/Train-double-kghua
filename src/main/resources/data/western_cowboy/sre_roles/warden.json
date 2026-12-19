@@ -1,0 +1,75 @@
+{
+  "faction": "starrailexpress:killer",
+  "spawn": {
+    "min_players": 24,
+    "max_count": 1
+  },
+  "skills": [
+    {
+      "slot": "primary_g",
+      "handler": "western_cowboy:warden_deep_dark_echo",
+      "cooldown_ticks": 100,
+      "initial_charges": -1,
+      "show_on_hud": false
+    },
+    {
+      "slot": "primary_g",
+      "handler": "western_cowboy:warden_sonic_screech",
+      "cooldown_ticks": 2400,
+      "initial_charges": -1,
+      "show_on_hud": false
+    },
+    {
+      "slot": "primary_g",
+      "handler": "western_cowboy:warden_shriek_resonance",
+      "cooldown_ticks": 1800,
+      "initial_charges": -1,
+      "show_on_hud": false
+    },
+    {
+      "slot": "secondary_shift_g",
+      "handler": "western_cowboy:warden_switch_skill",
+      "cooldown_ticks": 0,
+      "initial_charges": -1,
+      "show_on_hud": false
+    }
+  ],
+  "components": {
+    "starrailexpress:shop_catalog": {
+      "entries": [
+        {
+          "item": "western_cowboy:warden_arm",
+          "cost": 80
+        },
+        {
+          "item": "minecraft:sculk_sensor",
+          "cost": 50
+        },
+        {
+          "item": "minecraft:sculk_catalyst",
+          "cost": 150
+        },
+        {
+          "item": "trainmurdermystery:lockpick",
+          "cost": 90
+        },
+        {
+          "item": "western_cowboy:warden_sonic_bomb",
+          "cost": 320
+        },
+        {
+          "item": "minecraft:echo_shard",
+          "cost": 320
+        },
+        {
+          "item": "minecraft:sculk_shrieker",
+          "cost": 0
+        }
+      ]
+    },
+    "starrailexpress:client_perception": {
+      "profile_id": "western_cowboy:warden_resonance_cut",
+      "owner_only_display_tag": "western_cowboy:warden_shrieker"
+    }
+  }
+}

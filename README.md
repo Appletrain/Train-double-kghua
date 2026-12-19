@@ -16,7 +16,7 @@
 配套网站：**[https://www.kgpaly.cloud/train/](https://www.kgpaly.cloud/train/)**（列车小网站，HABITRAIN v3 视觉）
 
 > 抽奖 / 开箱系统属于第三方作者模组 **`habitrain_lottery`（哈比列车抽奖补齐）**，不是本模组的作品。
-> 本模组通过 `habitrain_lottery` 的官方玩家 API 与 `habitrain_lottery_skins` 皮肤提供者入口集成，通过 `habitrain_core` 的 `habitrain:role_extensions` 与 `MatchRestStateApi` 集成。
+> 本模组通过 `habitrain_lottery` 的官方玩家 API 与 `habitrain_lottery_skins` 皮肤提供者入口集成，通过 `habitrain_core` 的 `sre:role_bootstrap` 与 `MatchRestStateApi` 集成。
 
 ---
 
@@ -56,7 +56,7 @@
 
 ### 监守者（`western_cowboy:warden`）
 
-- **阵营**：杀手（通过 `habitrain:role_extensions` 注册）
+- **阵营**：杀手（通过 `sre:role_bootstrap` 注册）
 - **出场**：**24 人及以上**对局刷新（jar 独占刷新规则）；局内看不见普通玩家（队友发光可见）；
 - **听距与技能**：20 格听距 / 10 格轮廓显形；含深暗回响、音波尖啸、尖啸共鸣、愤怒值与幽匿声爆。
 

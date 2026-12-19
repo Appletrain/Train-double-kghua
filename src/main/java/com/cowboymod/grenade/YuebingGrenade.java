@@ -25,7 +25,7 @@ import net.minecraft.world.item.ItemStack;
  *   <tr><td>手持/蓄力（手部外观）</td><td>物品模型 yuebing[_in_hand].json</td><td>真 3D elements，纯原版渲染，无 mixin</td></tr>
  *   <tr><td>右键蓄力开始</td><td>yuebing_grenade_charge_start</td><td>同上</td></tr>
  *   <tr><td>持续蓄力</td><td>yuebing_grenade_charge_loop</td><td>同上</td></tr>
- *   <tr><td>飞行中</td><td>yuebing_grenade_fly</td><td>YuebingThrownItemMixin</td></tr>
+ *   <tr><td>飞行中</td><td>yuebing_grenade_fly</td><td>ProjectileSkinRendererRegistry</td></tr>
  *   <tr><td>爆炸</td><td>yuebing_grenade_boom</td><td>YuebingGrenadeImpact → S2C → YuebingBoomRenderer</td></tr>
  * </table>
  *
@@ -136,28 +136,5 @@ public final class YuebingGrenade {
         int slash = name.indexOf('/');
         if (slash >= 0) name = name.substring(slash + 1);
         return SKIN_ID.equalsIgnoreCase(name);
-    }
-
-    /**
-     * 飞行中的玥饼手雷判定（渲染层用）。
-     *
-     * <p>手雷实体不走物品栈的 SRE 皮肤组件：上游 {@code GrenadeItem.releaseUsing} 造实体时
-     * 没有 {@code setItem(stack)}，实体栈是默认的裸 {@code ItemStack(TMMItems.GRENADE)}；
-     * 皮肤标记由 habitrain 在 {@code ServerEntityEvents.ENTITY_LOAD} 里写进
-     * {@code SkinComponents.SKIN}（值 = {@code grenade/yuebing}），再随 {@code DATA_ITEM_STACK}
-     * 同步到客户端。所以这里读的是 habitrain 的条目字符串，不是 SRE 的组件。
-     *
-     * <p>{@code instanceof GrenadeEntity} 是精确判定：黏性雷/定时雷是
-     * {@code NoHeavyWaterInfluencedThrowableItemProjectile} 的**兄弟类**，不是它的子类。
-     */
-    public static boolean isYuebingProjectile(net.minecraft.world.entity.Entity entity) {
-        if (!isAvailable() || !(entity instanceof io.wifi.starrailexpress.content.entity.GrenadeEntity grenade)) {
-            return false;
-        }
-        try {
-            return ENTRY.equals(com.habitrain.lottery.api.skin.SkinItems.entryOf(grenade.getItem()));
-        } catch (Throwable t) {
-            return false;
-        }
     }
 }

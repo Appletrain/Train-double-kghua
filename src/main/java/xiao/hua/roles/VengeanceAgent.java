@@ -1,5 +1,6 @@
 package xiao.hua.roles;
 
+import net.minecraft.server.level.ServerPlayer;
 import io.wifi.starrailexpress.contract.economy.EconomyEvents.LedgerCategory;
 
 
@@ -92,7 +93,9 @@ public class VengeanceAgent extends NormalRole {
 
         // 不允许翻尸体（canGetBodyItems 默认 false，删除开启调用）
 
-        RoleSkill.register(this, this::onAbilityUse);
+        // The lens tracks its own wall-clock cooldown. Switching targets remains available while it cools down.
+        RoleSkill.register(this, RoleSkill.skill(ResourceLocation.fromNamespaceAndPath("huarolemods", "vengeance_lens"),
+                "skill.huarolemods.vengeance_lens", this::onAbilityUse).noAnnouncement().build());
 
     }
 
@@ -240,105 +243,44 @@ public class VengeanceAgent extends NormalRole {
 
 
 
-    private void onAbilityUse(RoleSkill.RoleSkillContext context) {
-
-        Player player = context.player();
-
-        VengeanceAgentComponent component = VengeanceAgentComponent.getKey().get(player);
-
-        if (component == null || !component.isLensEnabled()) return;
-
-
-
-        if (player.isCrouching()) {
-
-            switchLensTarget(component);
-
-            return;
-
-        }
-
-
-
-        if (component.isLensOnCooldown()) return;
-
-
+    private boolean onAbilityUse(RoleSkill.RoleSkillContext context) {
+        ServerPlayer player = context.player();
+        VengeanceAgentComponent component = VengeanceAgentComponent.getKey().getNullable(player);
+        if (component == null || !component.isLensEnabled()) return false;
+        if (player.isCrouching()) return switchLensTarget(component);
+        if (component.isLensOnCooldown()) return false;
 
         UUID target = component.getCurrentLensTarget();
-
         if (target == null) {
-
-            List<UUID> targets = component.getContractTargets();
-
-            if (targets.isEmpty()) return;
-
-            // 复制后再洗：getContractTargets() 返回内部 List，就地 shuffle 会打乱契约顺序却不 sync()，存档与内存会分叉
-
-            List<UUID> shuffled = new ArrayList<>(targets);
-
-            Collections.shuffle(shuffled);
-
-            target = shuffled.get(0);
-
-            component.setCurrentLensTarget(target);
-
+            // Keep the persisted contract order unchanged.
+            List<UUID> candidates = new ArrayList<>(component.getContractTargets());
+            Collections.shuffle(candidates);
+            if (candidates.isEmpty()) return false;
+            target = candidates.getFirst();
         }
-
-
-
+        if (!openLensViewScreen(player, target)) return false;
+        if (!target.equals(component.getCurrentLensTarget())) component.setCurrentLensTarget(target);
         component.setLensCooldown();
-
         component.setProtectedUntil(System.currentTimeMillis() + 2500L);
-
         component.startInspecting();
-
-        openLensViewScreen(player, target);
-
+        return true;
     }
 
-
-
-    private void switchLensTarget(VengeanceAgentComponent component) {
-
+    private boolean switchLensTarget(VengeanceAgentComponent component) {
         List<UUID> targets = component.getContractTargets();
-
-        if (targets.size() <= 1) return;
-
-        UUID current = component.getCurrentLensTarget();
-
-        List<UUID> available = new ArrayList<>();
-
-        for (UUID uuid : targets) {
-
-            if (!uuid.equals(current)) available.add(uuid);
-
-        }
-
-        if (available.isEmpty()) return;
-
+        if (targets.size() <= 1) return false;
+        List<UUID> available = new ArrayList<>(targets);
+        available.removeIf(uuid -> uuid.equals(component.getCurrentLensTarget()));
+        if (available.isEmpty()) return false;
         Collections.shuffle(available);
-
-        component.setCurrentLensTarget(available.get(0));
-
+        component.setCurrentLensTarget(available.getFirst());
+        return true;
     }
 
-
-
-    private void openLensViewScreen(Player player, UUID targetUuid) {
-
-        if (!(player instanceof net.minecraft.server.level.ServerPlayer serverPlayer)) {
-
-            return;
-
-        }
-
-        net.minecraft.server.level.ServerPlayer targetPlayer = serverPlayer.server.getPlayerList().getPlayer(targetUuid);
-
-        if (targetPlayer == null) return;
-
-
-
-        serverPlayer.openMenu(new net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerFactory<UUID>() {
+    private boolean openLensViewScreen(ServerPlayer serverPlayer, UUID targetUuid) {
+        ServerPlayer targetPlayer = serverPlayer.server.getPlayerList().getPlayer(targetUuid);
+        if (targetPlayer == null) return false;
+        return serverPlayer.openMenu(new net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerFactory<UUID>() {
 
             @Override
 
@@ -368,7 +310,7 @@ public class VengeanceAgent extends NormalRole {
 
             }
 
-        });
+        }).isPresent();
 
     }
 

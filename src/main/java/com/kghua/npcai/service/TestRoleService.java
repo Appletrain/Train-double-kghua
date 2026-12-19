@@ -1,8 +1,8 @@
 package com.kghua.npcai.service;
 
 import com.habitrain.lottery.api.bridge.LotteryOperations;
-import com.habitrain.core.api.role.v2.RoleForceApi;
-import com.habitrain.core.api.role.v2.RoleKey;
+import com.habitrain.core.api.role.v3.RoleForceApi;
+import com.habitrain.core.api.role.v3.RoleKey;
 import com.kghua.npcai.NpcAiLog;
 import com.kghua.npcai.data.NpcAdminStorage;
 import com.kghua.npcai.data.TestRoleEntry;

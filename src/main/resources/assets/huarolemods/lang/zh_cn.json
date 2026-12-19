@@ -52,6 +52,7 @@
 
   "item.huarolemods.vengeance_knife": "连环之刃",
   "item.huarolemods.vengeance_knife.desc": "专为杀手设计的利刃，冷却时间随游玩人数增加而减少",
+  "skill.huarolemods.vengeance_lens": "晶状体",
   "item.huarolemods.vengeance_lens": "晶状体",
   "item.huarolemods.vengeance_lens.desc": "支付$125启用后解锁技能：可持续查看委托目标背包；蹲下按技能键切换目标，站立按技能键打开界面",
   "item.huarolemods.vengeance_lens.effect": "§c启用后可透视委托目标的背包内容",
@@ -67,5 +68,8 @@
   "hud.huarolemods.vengeance_agent.hint": "蹲下+技能键切换目标，技能键使用技能",
   "hud.huarolemods.vengeance_agent.cooldown": "§c冷却时间: %d秒",
   "hud.huarolemods.vengeance_agent.ready": "§a就绪",
-  "hud.huarolemods.vengeance_agent.no_target": "§7暂无查看目标"
+  "hud.huarolemods.vengeance_agent.no_target": "§7暂无查看目标",
+  "announcement.sre.role.huarolemods.vengeance_agent": "连环杀手",
+  "role.huarolemods.vengeance_agent.intro": "杀手阵营角色。购买委托标记目标，击杀获得双倍报酬，购买晶状体后可透视目标背包。",
+  "role.huarolemods.vengeance_agent.name": "连环杀手"
 }

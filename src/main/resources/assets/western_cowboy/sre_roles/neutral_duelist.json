@@ -1,0 +1,10 @@
+{
+  "theme": {
+    "primary_color": "#888888"
+  },
+  "localization": {
+    "name_key": "role.western_cowboy.neutral_duelist.name",
+    "intro_key": "role.western_cowboy.neutral_duelist.intro",
+    "announcement_key": "announcement.sre.role.western_cowboy.neutral_duelist"
+  }
+}

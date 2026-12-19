@@ -1,0 +1,10 @@
+{
+  "theme": {
+    "primary_color": "#0E3B36"
+  },
+  "localization": {
+    "name_key": "role.western_cowboy.warden.name",
+    "intro_key": "role.western_cowboy.warden.intro",
+    "announcement_key": "announcement.sre.role.western_cowboy.warden"
+  }
+}

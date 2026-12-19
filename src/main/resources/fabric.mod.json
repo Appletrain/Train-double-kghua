@@ -13,18 +13,17 @@
   },
   "environment": "*",
   "entrypoints": {
+    "sre:role_client_bootstrap": ["com.cowboymod.client.CowboyRoleClientBootstrap"],
     "main": ["com.cowboymod.CowboyMod", "com.kghua.npcai.NpcAiMod"],
     "client": ["com.cowboymod.client.CowboyModClient", "com.kghua.npcai.client.NpcAiClient"],
     "cardinal-components": ["xiao.hua.cca.HuaRoleComponents", "com.cowboymod.kcard.KcardWearComponents", "com.cowboymod.warden.WardenComponents"],
-    "habitrain:role_extensions": ["com.cowboymod.warden.WardenRoleExtension"],
+    "sre:role_bootstrap": ["com.cowboymod.warden.WardenRoleExtension"],
     "habitrain_lottery_skins": ["com.cowboymod.CowboySkinsRegistrar"],
     "voicechat": ["com.cowboymod.warden.voice.WardenVoicePlugin", "com.cowboymod.modifier.voice.VoiceFilterPlugin"]
   },
-  "accessWidener": "western_cowboy.accesswidener",
-  "mixins": ["western_cowboy.mixins.json"],
   "custom": {
     "cardinal-components": ["western_cowboy:vengeance_agent", "western_cowboy:kcard_wear", "western_cowboy:warden"],
-    "habitrain_core:role_api": "2.0",
+    "habitrain_core:role_api": "3.0",
     "habitrain_lottery:skin_api": {
       "version": 3,
       "entrypoint": "habitrain_lottery_skins"

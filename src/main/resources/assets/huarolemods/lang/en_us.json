@@ -52,6 +52,7 @@
 
   "item.huarolemods.vengeance_knife": "Serial Knife",
   "item.huarolemods.vengeance_knife.desc": "A blade designed for killers; cooldown decreases as player count increases",
+  "skill.huarolemods.vengeance_lens": "Vengeance Lens",
   "item.huarolemods.vengeance_lens": "Vengeance Lens",
   "item.huarolemods.vengeance_lens.desc": "Pay $125 to unlock the ability: continuously view a contract target's inventory. Crouch + ability switches target; ability opens the view",
   "item.huarolemods.vengeance_lens.effect": "§cEnable to view contract targets' inventory",
@@ -70,5 +71,8 @@
   "hud.huarolemods.vengeance_agent.no_target": "§7No target",
 
   "key.huarolemods.lens_switch": "Switch Lens Target",
-  "category.huarolemods": "HuaRoleMods"
+  "category.huarolemods": "HuaRoleMods",
+  "announcement.sre.role.huarolemods.vengeance_agent": "Serial Killer",
+  "role.huarolemods.vengeance_agent.intro": "Killer team role. Purchase contracts to mark targets, killing them grants double rewards. Buy the Lens to inspect target inventories.",
+  "role.huarolemods.vengeance_agent.name": "Serial Killer"
 }

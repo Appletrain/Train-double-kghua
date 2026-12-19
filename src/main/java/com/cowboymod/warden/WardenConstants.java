@@ -231,7 +231,8 @@ public final class WardenConstants {
     }
 
     /** 尖啸体方块标记前缀（customName） */
-    public static final String SHRIEKER_MARKER_PREFIX = "western_cowboy:warden_shrieker:";
+    public static final ResourceLocation SHRIEKER_MARKER = ResourceLocation.fromNamespaceAndPath(MOD_ID, "warden_shrieker");
+    public static final String SHRIEKER_MARKER_PREFIX = SHRIEKER_MARKER + ":";
 
     public static String shriekerMarker(java.util.UUID owner) {
         return SHRIEKER_MARKER_PREFIX + owner;

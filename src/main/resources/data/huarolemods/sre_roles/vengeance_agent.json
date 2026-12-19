@@ -1,0 +1,61 @@
+{
+  "faction": "starrailexpress:killer",
+  "spawn": {
+    "max_count": 1
+  },
+  "skills": [
+    {
+      "slot": "primary_g",
+      "handler": "huarolemods:vengeance_lens",
+      "cooldown_ticks": 0,
+      "initial_charges": -1,
+      "show_on_hud": false
+    }
+  ],
+  "components": {
+    "starrailexpress:shop_catalog": {
+      "entries": [
+        {
+          "item": "huarolemods:vengeance_knife",
+          "cost": 100
+        },
+        {
+          "item": "trainmurdermystery:revolver",
+          "cost": 290
+        },
+        {
+          "item": "trainmurdermystery:psycho_mode",
+          "cost": 400
+        },
+        {
+          "item": "trainmurdermystery:lockpick",
+          "cost": 90
+        },
+        {
+          "item": "trainmurdermystery:crowbar",
+          "cost": 35
+        },
+        {
+          "item": "trainmurdermystery:body_bag",
+          "cost": 90
+        },
+        {
+          "item": "trainmurdermystery:poison_vial",
+          "cost": 150
+        },
+        {
+          "item": "trainmurdermystery:grenade",
+          "cost": 390
+        },
+        {
+          "item": "huarolemods:vengeance_lens",
+          "cost": 125
+        },
+        {
+          "item": "minecraft:paper",
+          "cost": 30
+        }
+      ]
+    }
+  }
+}

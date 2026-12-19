@@ -1,0 +1,10 @@
+{
+  "theme": {
+    "primary_color": "#C4A46C"
+  },
+  "localization": {
+    "name_key": "role.western_cowboy.cowboy.name",
+    "intro_key": "role.western_cowboy.cowboy.intro",
+    "announcement_key": "announcement.sre.role.western_cowboy.cowboy"
+  }
+}

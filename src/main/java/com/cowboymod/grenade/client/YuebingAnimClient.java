@@ -23,7 +23,7 @@ import java.util.UUID;
  *   <li>右键起手 = {@code 蓄力开始}（0.66667s 一次性）；</li>
  *   <li>蓄力中 = {@code 蓄力持续}（1s 循环）；</li>
  *   <li>松手 = <b>立刻</b>{@code 扔出}（0.5s 一次性）；</li>
- *   <li>飞行 = {@code 空中飞行}（{@link com.cowboymod.mixin.client.YuebingThrownItemMixin}）；</li>
+ *   <li>飞行 = {@code 空中飞行}（{@link com.cowboymod.client.CowboyRoleClientBootstrap}）；</li>
  *   <li>爆炸 = {@code 爆炸}（{@link YuebingBoomRenderer}）。</li>
  * </ul>
  *

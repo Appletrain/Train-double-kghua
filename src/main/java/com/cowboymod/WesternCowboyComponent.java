@@ -1,11 +1,17 @@
 package com.cowboymod;
 
-import com.habitrain.core.api.role.v2.MechanicIds;
+import com.habitrain.core.api.role.v3.MechanicIds;
 import com.cowboymod.DuelRecoveryStore.RecoveryEntry;
 import com.cowboymod.entity.CowboyPuppetEntity;
 import com.cowboymod.network.CowboyDuelSyncS2C;
 import com.cowboymod.warden.WardenDarknessService;
 import com.cowboymod.warden.WardenRuntime;
+import io.wifi.starrailexpress.api.role.RoleRuntime;
+import io.wifi.starrailexpress.cca.SREPlayerPsychoComponent;
+import io.wifi.starrailexpress.cca.SREPlayerShopComponent;
+import io.wifi.starrailexpress.contract.economy.EconomyEvents.LedgerCategory;
+import io.wifi.starrailexpress.game.GameUtils;
+import org.agmas.noellesroles.init.ModEffects;
 import io.wifi.starrailexpress.cca.ParticipationComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.content.entity.PlayerBodyEntity;
@@ -175,17 +181,8 @@ public class WesternCowboyComponent {
     }
 
     /** 检查玩家是否处于安全时间（安全时间内不能购买物品，也不能开启决斗） */
-    @SuppressWarnings("unchecked")
     public static boolean isSafeTime(ServerPlayer sp) {
-        if (sp == null) return false;
-        try {
-            Class<?> modEffects = Class.forName("org.agmas.noellesroles.init.ModEffects");
-            Object safeTime = modEffects.getField("SAFE_TIME").get(null);
-            if (safeTime == null) return false;
-            return sp.hasEffect((net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>) safeTime);
-        } catch (Exception e) {
-            return false;
-        }
+        return sp != null && sp.hasEffect(ModEffects.SAFE_TIME);
     }
 
     /**
@@ -629,6 +626,7 @@ public class WesternCowboyComponent {
     private DuelState snapshotState;
     private int snapshotCountdown, snapshotTimer;
     private boolean refugeeCanceled = false;
+    private static final ResourceLocation DUEL_COST = ResourceLocation.fromNamespaceAndPath(CowboyMod.MOD_ID, "duel");
     private boolean goldCharged;
     private boolean goldRefunded;
     private String duelId;
@@ -796,7 +794,7 @@ public class WesternCowboyComponent {
             applyDuelEffects(sp);
             applyDuelEffects(tsp);
 
-            if (isOtherworldActive(tsp)) {
+            if (RoleRuntime.inOtherworld(tsp)) {
                 CowboyLog.LOGGER.info("Duel cancelled: target {} entered otherworld during duel",
                         tsp.getName().getString());
                 cancelDuelLeave(server, sp, tsp);
@@ -831,8 +829,8 @@ public class WesternCowboyComponent {
         }
         if (duelCooldownTicks > 0) return "error.cooldown";
         if (isSafeTime(sp)) return "error.safe_time";
-        if (isFoolMeetingActive()) return "error.cooldown";
-        if (isRefugeeMomentActive(sp)) return "error.cooldown";
+        if (RoleRuntime.inTarotMeeting()) return "error.cooldown";
+        if (RoleRuntime.inRevivalTransition(sp.serverLevel())) return "error.cooldown";
 
         ServerPlayer tsp = w.getServer().getPlayerList().getPlayer(targetUuid);
         if (tsp == null || tsp.serverLevel() != w || !tsp.isAlive() || tsp.isSpectator() || tsp.isCreative()
@@ -847,7 +845,7 @@ public class WesternCowboyComponent {
                     tsp.getName().getString(), psychoTicks(tsp));
             return "error.madness";
         }
-        if (isOtherworldActive(tsp)) return "error.otherworld";
+        if (RoleRuntime.inOtherworld(tsp)) return "error.otherworld";
         try {
             if (DuelRecoveryStore.get(cowboyUuid) != null || DuelRecoveryStore.get(targetUuid) != null) {
                 return "error.target";
@@ -889,7 +887,7 @@ public class WesternCowboyComponent {
             DuelRecoveryStore.preparePair(cow, new PlayerRecoveryActions(sp), target, new PlayerRecoveryActions(tsp));
 
             if (!deductGold(sp)) {
-                // addToBalance can change balance before its sync throws; refund only a verified debit.
+                // A ledger update can succeed before its sync throws. Refund only a verified debit.
                 forceEndDuel(w.getServer(), false, true);
                 return "error.not_enough_gold";
             }
@@ -978,12 +976,8 @@ public class WesternCowboyComponent {
             return;
         }
         try {
-            Class<?> shopComp = Class.forName("io.wifi.starrailexpress.cca.SREPlayerShopComponent");
-            var key = shopComp.getField("KEY").get(null);
-            Class<?> ccaKey = Class.forName("org.ladysnake.cca.api.v3.component.ComponentKey");
-            var comp = ccaKey.getMethod("get", Object.class).invoke(key, sp);
-            if (comp == null) throw new IllegalStateException("Shop component unavailable for duel refund");
-            comp.getClass().getMethod("addToBalance", int.class).invoke(comp, CowboyConfig.duelCostGold);
+            SREPlayerShopComponent.KEY.get(sp).mutateBalance(CowboyConfig.duelCostGold,
+                    LedgerCategory.ADMIN_OR_REFUND, DUEL_COST, null);
             goldRefunded = true;
         } catch (Exception ex) {
             CowboyLog.LOGGER.error("Duel refund unconfirmed for player={}, duel={}; manual check required",
@@ -1245,12 +1239,7 @@ public class WesternCowboyComponent {
             ResourceLocation reason = deathReason != null
                     ? deathReason
                     : ResourceLocation.fromNamespaceAndPath("noellesroles", "voodoo");
-            Class<?> gu = Class.forName("io.wifi.starrailexpress.game.GameUtils");
-            gu.getMethod("forceKillPlayer",
-                    Player.class, boolean.class,
-                    Player.class,
-                    ResourceLocation.class)
-                    .invoke(null, v, true, null, reason);
+            GameUtils.forceKillPlayer(v, true, null, reason);
         } catch (Exception e) {
             CowboyLog.LOGGER.warn("killByVoodoo failed", e);
         }
@@ -1258,19 +1247,14 @@ public class WesternCowboyComponent {
 
     private boolean deductGold(ServerPlayer sp) {
         try {
-            Class<?> shopComp = Class.forName("io.wifi.starrailexpress.cca.SREPlayerShopComponent");
-            var key = shopComp.getField("KEY").get(null);
-            Class<?> ccaKey = Class.forName("org.ladysnake.cca.api.v3.component.ComponentKey");
-            var comp = ccaKey.getMethod("get", Object.class).invoke(key, sp);
-            if (comp == null) return false;
-            int balance = shopComp.getField("balance").getInt(comp);
-            if (balance < CowboyConfig.duelCostGold) return false;
-            int expected = balance - CowboyConfig.duelCostGold;
+            var wallet = SREPlayerShopComponent.KEY.get(sp);
+            int cost = CowboyConfig.duelCostGold;
+            if (cost < 0 || wallet.balance < cost) return false;
+            int expected = wallet.balance - cost;
             try {
-                comp.getClass().getMethod("addToBalance", int.class).invoke(comp, -CowboyConfig.duelCostGold);
+                wallet.mutateBalance(-cost, LedgerCategory.ROLE_SKILL_COST, DUEL_COST, null);
             } finally {
-                // SRE sets balance before syncing. InvocationTargetException is not proof of no debit.
-                goldCharged = shopComp.getField("balance").getInt(comp) == expected;
+                goldCharged = wallet.balance == expected;
             }
             return goldCharged;
         } catch (Exception e) {
@@ -1281,72 +1265,20 @@ public class WesternCowboyComponent {
 
     private void expandPlayArea(ServerLevel w) {
         try {
-            Class<?> areasCls = Class.forName("io.wifi.starrailexpress.cca.AreasWorldComponent");
-            var key = areasCls.getField("KEY").get(null);
-            Class<?> ccaKey = Class.forName("org.ladysnake.cca.api.v3.component.ComponentKey");
-            var comp = ccaKey.getMethod("get", Object.class).invoke(key, w);
-            if (comp == null) return;
-            var orig = comp.getClass().getMethod("getPlayArea").invoke(comp);
-            if (orig == null) return;
-            AABB box = (AABB) orig;
-            double nx = Math.min(box.minX, CowboyConfig.arenaMinX);
-            double ny = Math.min(box.minY, CowboyConfig.arenaMinY);
-            double nz = Math.min(box.minZ, CowboyConfig.arenaMinZ);
-            double mx = Math.max(box.maxX, CowboyConfig.arenaMaxX);
-            double my = Math.max(box.maxY, CowboyConfig.arenaMaxY);
-            double mz = Math.max(box.maxZ, CowboyConfig.arenaMaxZ);
-            var nb = new AABB(nx, ny, nz, mx, my, mz);
-            comp.getClass().getMethod("setPlayArea", AABB.class).invoke(comp, nb);
+            RoleRuntime.extendPlayArea(w, new AABB(CowboyConfig.arenaMinX, CowboyConfig.arenaMinY,
+                    CowboyConfig.arenaMinZ, CowboyConfig.arenaMaxX, CowboyConfig.arenaMaxY, CowboyConfig.arenaMaxZ));
         } catch (Exception e) {
             CowboyLog.LOGGER.warn("expandPlayArea failed", e);
         }
     }
 
     private static int psychoTicks(ServerPlayer sp) {
-        try {
-            Class<?> compCls = Class.forName("io.wifi.starrailexpress.cca.SREPlayerPsychoComponent");
-            var key = compCls.getField("KEY").get(null);
-            Class<?> ccaKey = Class.forName("org.ladysnake.cca.api.v3.component.ComponentKey");
-            var comp = ccaKey.getMethod("get", Object.class).invoke(key, sp);
-            if (comp == null) return -1;
-            return (int) comp.getClass().getMethod("getPsychoTicks").invoke(comp);
-        } catch (Exception e) { return -1; }
+        var psycho = SREPlayerPsychoComponent.KEY.getNullable(sp);
+        return psycho == null ? -1 : psycho.getPsychoTicks();
     }
 
     private static boolean isPsychoActive(ServerPlayer sp) {
         return psychoTicks(sp) > 0;
-    }
-
-    private static boolean isOtherworldActive(ServerPlayer sp) {
-        try {
-            Class<?> compCls = Class.forName("org.agmas.noellesroles.game.roles.killer.ma_chen_xu.MaChenXuPlayerComponent");
-            var key = compCls.getField("KEY").get(null);
-            Class<?> ccaKey = Class.forName("org.ladysnake.cca.api.v3.component.ComponentKey");
-            var comp = ccaKey.getMethod("get", Object.class).invoke(key, sp);
-            if (comp == null) return false;
-            return (boolean) compCls.getField("otherworldActive").get(comp);
-        } catch (Exception e) { return false; }
-    }
-
-    private static boolean isFoolMeetingActive() {
-        try {
-            Class<?> tam = Class.forName(
-                    "org.agmas.noellesroles.game.roles.innocence.fool.TarotAssemblyManager");
-            return tam.getField("havingMeeting").getBoolean(null);
-        } catch (Exception e) { return false; }
-    }
-
-    private static boolean isRefugeeMomentActive(ServerPlayer sp) {
-        try {
-            Class<?> rc = Class.forName(
-                    "pro.fazeclan.river.stupid_express.modifier.refugee.cca.RefugeeComponent");
-            var key = rc.getField("KEY").get(null);
-            Class<?> ccaKey = Class.forName("org.ladysnake.cca.api.v3.component.ComponentKey");
-            var comp = ccaKey.getMethod("get", Object.class).invoke(key, sp.serverLevel());
-            if (comp == null) return false;
-            return (boolean) comp.getClass().getField("isAnyRevivals").get(comp)
-                    || (boolean) comp.getClass().getField("isPendingRestore").get(comp);
-        } catch (Exception e) { return false; }
     }
 
     public boolean isDuelParticipant(UUID uuid) {

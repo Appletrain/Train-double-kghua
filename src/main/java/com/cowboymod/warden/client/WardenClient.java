@@ -220,7 +220,8 @@ public final class WardenClient {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return false;
         String name = entity.getCustomName() == null ? "" : entity.getCustomName().getString();
-        return name.endsWith(mc.player.getUUID().toString());
+        return io.wifi.starrailexpress.contract.client.RoleViewEvents.ownsDisplay(
+                WardenConstants.SHRIEKER_MARKER, name, mc.player.getStringUUID());
     }
 
     // ---- 深暗之幕 ----
