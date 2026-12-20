@@ -118,6 +118,7 @@ tasks.withType(Test).configureEach {
     configMigrationSelfTest: 'com.kghua.npcai.server.config.ConfigMigrationSelfTest',
     shopQuoteSelfTest: 'com.kghua.npcai.webbridge.handlers.ShopQuoteSelfTest',
     skinIconSelfTest: 'com.cowboymod.network.SkinIconSelfTest',
+    skinIconExportSelfTest: 'com.cowboymod.client.SkinIconExportSelfTest',
     worldStorageAndSettlementSelfTest: 'com.kghua.npcai.service.WorldStorageAndSettlementSelfTest',
     securityAndProtocolSelfTest: 'com.kghua.npcai.webbridge.SecurityAndProtocolSelfTest',
     gameplayAndAssetsSelfTest: 'com.cowboymod.GameplayAndAssetsSelfTest',

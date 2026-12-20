@@ -26,7 +26,6 @@ import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Locale;
-import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -94,8 +93,21 @@ public final class SkinIconExporter {
     private record Tex(ResourceLocation rl, byte[] png) {}
 
     private static final Deque<Entry> QUEUE = new ArrayDeque<>();
-    private static final AtomicInteger EPOCH = new AtomicInteger();
-    private static final AtomicInteger PENDING = new AtomicInteger();
+    // Worker threads only read the identity. Only client callbacks advance the batch.
+    private static volatile ExportBatch batch;
+
+    static final class ExportBatch {
+        private int remaining;
+
+        ExportBatch(int total) {
+            remaining = total;
+        }
+
+        boolean finishOne() {
+            // The queue normally still has entries when the first PNGs finish encoding.
+            return remaining > 0 && --remaining == 0;
+        }
+    }
     private static String srvKey = "";
     private static String catHash = "";
     private static boolean queued = false;
@@ -123,7 +135,8 @@ public final class SkinIconExporter {
             imagesRemainingThisTick = PER_TICK;
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            EPOCH.incrementAndGet(); PENDING.set(0); srvKey = ""; catHash = ""; QUEUE.clear();
+            batch = null;
+            srvKey = ""; catHash = ""; QUEUE.clear();
             queued = false;
             done = false;
             imagesRemainingThisTick = 0;
@@ -215,6 +228,7 @@ public final class SkinIconExporter {
             CowboyMod.LOGGER.info("[skin-icon] 皮肤目录指纹未变（{} 条），跳过重复导出", total);
             return;
         }
+        batch = new ExportBatch(total);
         CowboyMod.LOGGER.info("[skin-icon] 排队 {} 张图标（共 {} 条注册）", total, all.size());
     }
 
@@ -225,21 +239,21 @@ public final class SkinIconExporter {
     // ---------- 出图 ----------
 
     private static void pump(Minecraft mc) {
-        int ep = EPOCH.get();
+        ExportBatch current = batch;
+        if (current == null) return;
         String k = srvKey, h = catHash;
         while (imagesRemainingThisTick > 0 && !QUEUE.isEmpty()) {
             imagesRemainingThisTick--;
             Entry e = QUEUE.poll();
             if (e == null) break;
             byte[] raw = renderIcon(mc, e);
-            PENDING.incrementAndGet();
             Util.ioPool().execute(() -> {
-                if (ep != EPOCH.get()) return;
+                if (current != batch) return;
                 byte[] png = raw != null ? encodeRgba(raw) : null;
                 if (png == null) png = flatTexture(mc, e);
                 byte[] outPng = png;
                 mc.execute(() -> {
-                    if (ep != EPOCH.get()) return;
+                    if (current != batch) return;
                     if (outPng != null && ClientPlayNetworking.canSend(SkinIconUploadPacket.ID)) {
                         ClientPlayNetworking.send(new SkinIconUploadPacket(
                             e.file(), outPng, e.type(), e.id(), e.wireType(), e.color(), e.quality()));
@@ -247,7 +261,8 @@ public final class SkinIconExporter {
                     } else {
                         skipped++;
                     }
-                    if (QUEUE.isEmpty() && PENDING.decrementAndGet() <= 0 && !done) {
+                    if (current.finishOne()) {
+                        batch = null;
                         done = true; releaseTarget();
                         if (ok > 0) saveCache(k, h);
                         CowboyMod.LOGGER.info("[skin-icon] 导出完成：成功 {}，跳过 {}（共 {}）", ok, skipped, total);
