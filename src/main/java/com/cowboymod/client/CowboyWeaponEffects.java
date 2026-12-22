@@ -2,7 +2,10 @@ package com.cowboymod.client;
 
 import com.cowboymod.knife.KgRevolver;
 import com.cowboymod.knife.KgRevolverSounds;
+import com.cowboymod.knife.NewYearRevolver;
+import com.cowboymod.knife.NewYearRevolverSounds;
 import com.cowboymod.knife.client.KgRevolverAnim;
+import com.cowboymod.knife.client.NewYearRevolverAnim;
 import io.wifi.starrailexpress.contract.client.ClientWeaponEffectEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -18,10 +21,8 @@ final class CowboyWeaponEffects {
     private static final double RANGE_SQR = 16.0;
 
     static void register() {
-        ClientWeaponEffectEvents.SHOT.register(shooter -> {
-            if (KgRevolver.isKgRevolver(shooter.getMainHandItem())) KgRevolverAnim.triggerFire(shooter.getId());
-        });
-        ClientWeaponEffectEvents.FLASH.register(shooter -> KgRevolver.isKgRevolver(shooter.getMainHandItem()));
+        ClientWeaponEffectEvents.SHOT.register(shooter -> triggerFire(shooter.getMainHandItem(), shooter.getId()));
+        ClientWeaponEffectEvents.FLASH.register(shooter -> isCustomRevolver(shooter.getMainHandItem()));
         ClientWeaponEffectEvents.SOUND.register(CowboyWeaponEffects::replaceShot);
     }
 
@@ -35,9 +36,9 @@ final class CowboyWeaponEffects {
 
         AbstractClientPlayer shooter = nearestHolder(mc, sound.getX(), sound.getY(), sound.getZ());
         if (shooter == null) return sound;
-        KgRevolverAnim.triggerFire(shooter.getId());
 
         ItemStack stack = shooter.getMainHandItem();
+        triggerFire(stack, shooter.getId());
         if (!KgRevolverSounds.enabled(stack)) {
             return sound;   // 关：原版照播
         }
@@ -53,8 +54,11 @@ final class CowboyWeaponEffects {
         //   衰减方式、相对坐标、声源位置<b>全部照抄原实例</b>，只换贴图/音频文件那一层
         //   location。声音能传多远完全由 (音量, 衰减方式) 决定，照抄 = 范围一致，
         //   不会更远也不会更近。
+        ResourceLocation shotLocation = NewYearRevolver.isNewYear(stack)
+                ? NewYearRevolverSounds.SHOT.getLocation()
+                : KgRevolverSounds.SHOT.getLocation();
         SoundInstance replacement = new SimpleSoundInstance(
-                KgRevolverSounds.SHOT.getLocation(), sound.getSource(),
+                shotLocation, sound.getSource(),
                 sound.getVolume(), sound.getPitch(), RandomSource.create(),
                 sound.isLooping(), sound.getDelay(), sound.getAttenuation(),
                 sound.getX(), sound.getY(), sound.getZ(), sound.isRelative());
@@ -76,7 +80,7 @@ final class CowboyWeaponEffects {
         AbstractClientPlayer best = null;
         double bestDist = RANGE_SQR;
         for (AbstractClientPlayer player : mc.level.players()) {
-            if (!KgRevolver.isKgRevolver(player.getMainHandItem())) continue;
+            if (!isCustomRevolver(player.getMainHandItem())) continue;
             double d = player.distanceToSqr(x, y, z);
             if (d <= bestDist) {
                 bestDist = d;
@@ -84,5 +88,17 @@ final class CowboyWeaponEffects {
             }
         }
         return best;
+    }
+
+    private static boolean isCustomRevolver(ItemStack stack) {
+        return KgRevolver.isKgRevolver(stack) || NewYearRevolver.isNewYear(stack);
+    }
+
+    private static void triggerFire(ItemStack stack, int entityId) {
+        if (KgRevolver.isKgRevolver(stack)) {
+            KgRevolverAnim.triggerFire(entityId);
+        } else if (NewYearRevolver.isNewYear(stack)) {
+            NewYearRevolverAnim.triggerFire(entityId);
+        }
     }
 }

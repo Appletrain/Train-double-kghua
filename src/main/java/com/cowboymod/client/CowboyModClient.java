@@ -71,6 +71,14 @@ public class CowboyModClient implements ClientModInitializer {
         com.cowboymod.knife.client.KgRevolverClient.register();
         java.util.concurrent.CompletableFuture.runAsync(
                 com.cowboymod.knife.client.KgRevolverClient::preload);
+        // 3.5.3：元旦限定左轮三套（赤焰跨年 / 瑞雪红灯 / 零点星河）—— 与 K左轮G 同一套状态机/渲染/音效
+        for (com.cowboymod.knife.client.NewYearRevolverClient client
+                : com.cowboymod.knife.client.NewYearRevolverClient.ALL) {
+            com.cowboymod.knife.client.ViewmodelRegistry.register(client);
+        }
+        com.cowboymod.knife.client.NewYearRevolverClient.register();
+        java.util.concurrent.CompletableFuture.runAsync(
+                com.cowboymod.knife.client.NewYearRevolverClient::preload);
         // 3.4.90：玥饼手雷的第一人称也走作者模型（手持 / 蓄力开始 / 蓄力持续 / 扔出四段原样，
         // 整具模型恒定平移到画面右下；扔出当帧手上已空，靠 ownsLocal 的粘滞窗口补完 0.5s）
         com.cowboymod.knife.client.ViewmodelRegistry.register(

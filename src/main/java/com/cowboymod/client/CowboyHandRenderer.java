@@ -7,6 +7,7 @@ import com.cowboymod.kcard.client.KcardItemRenderHook;
 import com.cowboymod.knife.client.Clip;
 import com.cowboymod.knife.client.KgRevolverThirdPerson;
 import com.cowboymod.knife.client.KgSwordThirdPerson;
+import com.cowboymod.knife.client.NewYearRevolverThirdPerson;
 import com.cowboymod.knife.client.ViewmodelRegistry;
 import com.cowboymod.knife.client.ViewmodelSkin;
 import com.cowboymod.knife.client.YiyiBladeThirdPerson;
@@ -59,6 +60,7 @@ final class CowboyHandRenderer {
             if (hidden && ViewmodelRegistry.owns(stack) && arm == player.getMainArm()) return true;
             if (context != ItemDisplayContext.THIRD_PERSON_RIGHT_HAND || arm != HumanoidArm.RIGHT) return false;
             if (!hidden && (KgRevolverThirdPerson.renderGun(model, player, stack, poses, buffers, light)
+                    || NewYearRevolverThirdPerson.renderGun(model, player, stack, poses, buffers, light)
                     || KgSwordThirdPerson.renderSword(model, player, stack, poses, buffers, light)
                     || YiyiBladeThirdPerson.renderBlade(model, player, stack, poses, buffers, light)
                     || YiyiHolyBladeThirdPerson.renderBlade(model, player, stack, poses, buffers, light))) return true;

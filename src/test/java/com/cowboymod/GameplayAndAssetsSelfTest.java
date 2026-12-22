@@ -116,9 +116,18 @@ public final class GameplayAndAssetsSelfTest {
             "assets/starrailexpress/models/item/skins/knife/yiyi_blade.json",
             "assets/starrailexpress/models/item/skins/bat/yiyi_holy_blade.json",
             "assets/starrailexpress/models/item/skins/revolver/kg_revolver.json",
+            "assets/starrailexpress/models/item/skins/revolver/newyear_crimson.json",
+            "assets/starrailexpress/models/item/skins/revolver/newyear_lantern.json",
+            "assets/starrailexpress/models/item/skins/revolver/newyear_midnight.json",
             "assets/starrailexpress/models/item/skins/bat/kg_sword.json",
             "assets/western_cowboy/sounds.json",
             "assets/western_cowboy/sounds/kg_revolver/shot.ogg",
+            "assets/western_cowboy/sounds/newyear_revolver/shot.ogg",
+            "assets/western_cowboy/sounds/newyear_revolver/draw.ogg",
+            "assets/western_cowboy/sounds/newyear_revolver/action.ogg",
+            "assets/western_cowboy/newyear_crimson_draw.txt",
+            "assets/western_cowboy/newyear_lantern_draw.txt",
+            "assets/western_cowboy/newyear_midnight_draw.txt",
             "data/western_cowboy/structures/duel_arena_1.nbt",
             "npcai-server.template.json"
         };

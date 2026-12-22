@@ -3,6 +3,7 @@ package com.cowboymod.client;
 import com.cowboymod.grenade.client.YuebingAnimClient;
 import com.cowboymod.grenade.client.YuebingBoomRenderer;
 import com.cowboymod.knife.client.KgRevolverAnim;
+import com.cowboymod.knife.client.NewYearRevolverAnim;
 import com.cowboymod.knife.client.KgSwordAnim;
 import com.cowboymod.knife.client.YiyiBladeAnim;
 import com.cowboymod.knife.client.YiyiHolyBladeAnim;
@@ -87,6 +88,7 @@ public final class CowboyClientEvents {
             WardenAnimClient.clearAll();
             WardenFistClient.clearAll();
             KgRevolverAnim.clear();
+            NewYearRevolverAnim.clear();
             KgSwordAnim.clear();
             YiyiBladeAnim.clear();
             YiyiHolyBladeAnim.clear();

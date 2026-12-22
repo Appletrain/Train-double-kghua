@@ -3,6 +3,7 @@ package com.cowboymod;
 import com.cowboymod.grenade.YuebingGrenade;
 import com.cowboymod.knife.KgRevolver;
 import com.cowboymod.knife.KgSword;
+import com.cowboymod.knife.NewYearRevolver;
 import com.cowboymod.knife.YiyiBlade;
 import com.cowboymod.knife.YiyiHolyBlade;
 import com.cowboymod.skin.SkinProviderScope;
@@ -24,6 +25,7 @@ public final class CowboySkinsRegistrar implements SkinRegistrar {
             YiyiBlade.registerSkins();
             YiyiHolyBlade.registerSkins();
             KgRevolver.registerSkins();
+            NewYearRevolver.registerSkins();
             KgSword.registerSkins();
 
             CowboyMod.LOGGER.info(

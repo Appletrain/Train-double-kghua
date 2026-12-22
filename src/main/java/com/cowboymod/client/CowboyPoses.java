@@ -3,11 +3,14 @@ package com.cowboymod.client;
 import com.cowboymod.grenade.client.YuebingAnimClient;
 import com.cowboymod.knife.KgRevolver;
 import com.cowboymod.knife.KgSword;
+import com.cowboymod.knife.NewYearRevolver;
 import com.cowboymod.knife.YiyiBlade;
 import com.cowboymod.knife.YiyiHolyBlade;
 import com.cowboymod.knife.client.Clip;
 import com.cowboymod.knife.client.KgRevolverAnim;
 import com.cowboymod.knife.client.KgRevolverThirdPerson;
+import com.cowboymod.knife.client.NewYearRevolverAnim;
+import com.cowboymod.knife.client.NewYearRevolverThirdPerson;
 import com.cowboymod.knife.client.KgSwordAnim;
 import com.cowboymod.knife.client.KgSwordThirdPerson;
 import com.cowboymod.knife.client.ViewmodelSkin;
@@ -43,6 +46,7 @@ final class CowboyPoses {
             warden(model, player, age);
             yuebing(model, player, age);
             revolver(model, player, age);
+            newYearRevolver(model, player, age);
             sword(model, player, age);
             blade(model, player, age);
             holyBlade(model, player, age);
@@ -80,6 +84,21 @@ final class CowboyPoses {
         NpcModelData.Model model = NpcModelData.get(KgRevolverAnim.model(player));
         if (model.isEmpty()) return;
         float t = KgRevolverAnim.time(player, partialTick);
+
+        apply(self.rightArm, self.rightSleeve, model, "Right Arm", t);
+        apply(self.leftArm, self.leftSleeve, model, "Left Arm", t);
+    }
+
+    private static void newYearRevolver(PlayerModel<?> self, AbstractClientPlayer player, float age) {
+        if (!NewYearRevolverThirdPerson.enabled) return;
+        if (!NewYearRevolver.isNewYear(player.getMainHandItem())) return;
+
+        float partialTick = age - player.tickCount;
+        NewYearRevolverAnim.setPartialTick(player.getId(), partialTick);
+
+        NpcModelData.Model model = NpcModelData.get(NewYearRevolverAnim.model(player));
+        if (model.isEmpty()) return;
+        float t = NewYearRevolverAnim.time(player, partialTick);
 
         apply(self.rightArm, self.rightSleeve, model, "Right Arm", t);
         apply(self.leftArm, self.leftSleeve, model, "Left Arm", t);

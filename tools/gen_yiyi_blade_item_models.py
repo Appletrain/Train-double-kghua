@@ -282,6 +282,24 @@ SKINS = {
         # 只影响 display.gui，第三人称/第一人称的 hand 变换不受影响。
         gui_rot=(0.0, 90.0, 0.0),
     ),
+    # ── 元旦限定左轮三套（3.5.3）：同一骨架/动作/姿势，只有枪身贴图不同 ──
+    **{
+        key: dict(
+            bkey=key,
+            bb=B.SKINS[key]['bb'],
+            type='revolver', skin_id=key, bone='枪',
+            arm='Right Arm',
+            pose_anim='待机',
+            axis=(0.0, 0.0, -1.0),
+            tex={1: key + '_gun', 2: 'kg_revolver_gun'},
+            frames={1: 1, 2: 1},
+            skip_tex_export={2},
+            third=dict(translation=[0.0, 0.0, 0.0], scale=1.0),
+            cull=False,
+            gui_rot=(0.0, 90.0, 0.0),
+        )
+        for key in ('newyear_crimson', 'newyear_lantern', 'newyear_midnight')
+    },
     # ── K护手剑（球棒皮，3.4.85）────────────────────────────────────────
     # 作者没有单独的「第三人称参考姿势」动画；`剑` 是 `Right Arm` 的子骨，且它在
     # 手臂局部空间里的位姿是纯静态（srot [-80,0,180]，动画里 `剑` 的旋转是**叠加值**），
@@ -799,6 +817,8 @@ def export_item_textures(skin, texs):
     from PIL import Image
     os.makedirs(ITEM_TEX_DIR, exist_ok=True)
     for idx, name in sorted(skin['tex'].items()):
+        if idx in skin.get('skip_tex_export', ()):
+            continue
         t = texs[idx]
         nf = skin['frames'][idx]
         im = Image.open(io.BytesIO(t['raw'])).convert('RGBA')

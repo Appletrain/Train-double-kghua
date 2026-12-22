@@ -47,7 +47,8 @@ import bake_yiyi_knife as bk         # noqa: E402  复用 cube_quads / write_txt
 
 UNIT = 1.0 / 16.0
 FACE_ORDER = bn.FACE_ORDER
-MODELS = os.path.join(os.path.dirname(ROOT), '模型动画', '一一圣刃', '最终模型')
+ANIM_ROOT = os.environ.get('TRAIN_ANIM_ROOT') or os.path.join(os.path.dirname(ROOT), '模型动画')
+MODELS = os.path.join(ANIM_ROOT, '一一圣刃', '最终模型')
 OUT = os.path.join(ROOT, 'src', 'main', 'resources', 'assets', 'western_cowboy')
 
 # 手臂四类 × 左右 = 8 个占位 RL（jar 内没有这些贴图，运行时换成玩家皮肤）。
@@ -116,7 +117,7 @@ SKINS = {
     # 「效果」轨道上已经按秒摆好 8 个音效节点（见 KG_CLIP_SOUNDS 注释），
     # 这里只烘骨架；音效由 KgRevolverClient 按同一张秒表播。
     'kg_revolver': dict(
-        bb=os.path.join(os.path.dirname(os.path.dirname(MODELS)), 'k左轮g', 'k左轮g.bbmodel'),
+        bb=os.path.join(ANIM_ROOT, 'k左轮g', 'k左轮g.bbmodel'),
         title='kg 左轮（枪皮）',
         # 枪 + 双手；头/身/腿是作者的参考骨架，一个顶点都不烘
         keep=('Right Arm', 'Left Arm',
@@ -132,6 +133,33 @@ SKINS = {
         drop=('Head', 'Left Leg'),
         export=[(13, 'kg_revolver_gun.png')],
     ),
+    # ── 元旦限定左轮三套（赤焰跨年 / 瑞雪红灯 / 零点星河，3.5.3）──────────
+    # 模型 = 用户 2026-12-23 完成的 `元旦枪/成稿/<名字>（元旦限定）.bbmodel`：
+    # 沿用 `k左轮g.bbmodel` 的人物骨架与动作挂点（Right Arm → 枪），枪身换成本枪并缩到
+    # 与原 K左轮G 同尺寸；三段动画：拿出 3.54167s / 开枪 4.70833s / 待机 4s。
+    # 三套只有 1 号贴图（枪身）不同，动作与音效同表；音效由 NewYearRevolverAnim 按秒表播。
+    **{
+        key: dict(
+            bb=os.path.join(ANIM_ROOT, '元旦枪', '成稿', name + '.bbmodel'),
+            title=name + '（枪皮）',
+            keep=('Right Arm', 'Left Arm',
+                  '枪', 'group', 'octagon', 'octagon4', 'group3', 'group2', 'octagon3',
+                  'octagon2', '子弹', 'muzzle',
+                  'group4', 'group5', 'group6', 'group7'),
+            weapon='枪',
+            clips=[(key + '_draw', '拿出'),
+                   (key + '_fire', '开枪'),
+                   (key + '_idle', '待机')],
+            frames={}, scale={1: 2, 2: 2}, glow=(),
+            # 2 号贴图（子弹用）与 K左轮G 枪身贴图字节相同，复用同一个 jar 内文件。
+            export=[(1, key + '_gun.png'), (2, 'kg_revolver_gun.png')],
+        )
+        for key, name in (
+            ('newyear_crimson', '赤焰跨年（元旦限定）'),
+            ('newyear_lantern', '瑞雪红灯（元旦限定）'),
+            ('newyear_midnight', '零点星河（元旦限定）'),
+        )
+    },
     # ── K护手剑（球棒皮，3.4.85）────────────────────────────────────────
     # 用户 2026-11-11 的 `K剑.bbmodel`：17 元素（10 cube + 7 mesh）/ 13 组，
     # 剑 = 前一版 kg 配色的刺剑缩到 1/3（`swept-rapier-kg.bbmodel` 换骨架导入），

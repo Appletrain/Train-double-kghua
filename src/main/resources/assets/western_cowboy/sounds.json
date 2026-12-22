@@ -51,5 +51,18 @@
   "kg_revolver.trigger": {
     "subtitle": "subtitles.western_cowboy.kg_revolver",
     "sounds": [ { "name": "western_cowboy:kg_revolver/trigger", "volume": 1.0 } ]
+  },
+
+  "newyear_revolver.shot": {
+    "subtitle": "subtitles.western_cowboy.kg_revolver",
+    "sounds": [ { "name": "western_cowboy:newyear_revolver/shot", "volume": 1.0 } ]
+  },
+  "newyear_revolver.draw": {
+    "subtitle": "subtitles.western_cowboy.kg_revolver",
+    "sounds": [ { "name": "western_cowboy:newyear_revolver/draw", "volume": 1.0 } ]
+  },
+  "newyear_revolver.action": {
+    "subtitle": "subtitles.western_cowboy.kg_revolver",
+    "sounds": [ { "name": "western_cowboy:newyear_revolver/action", "volume": 1.0 } ]
   }
 }

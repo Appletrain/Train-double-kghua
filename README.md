@@ -87,7 +87,7 @@
 
 - **K 卡**：四代卡池实体化收藏卡与展示柜；每次新召唤/佩戴以独立 opaque `rid`、非负整数 `version` 和完整持有快照授权，数字 `reqId` 仅为兼容展示辅助。断线、切世界与皮肤交易/赠送/回收/发放/购买时失效持有缓存；客户端断线同步清空佩戴与展示柜缓存。已有实体纪念卡的赠送玩法保留。
 - **自研皮肤（`CowboySkinsRegistrar` → `habitrain_lottery_skins` v3）**：
-  - `grenade/yuebing`（玥饼手雷）、`knife/yiyi_blade`（一一刃）、`bat/yiyi_holy_blade`（一一圣刃）、`revolver/kg_revolver`（K 左轮 G）、`bat/kg_sword`（K 护手剑）。
+  - `grenade/yuebing`（玥饼手雷）、`knife/yiyi_blade`（一一刃）、`bat/yiyi_holy_blade`（一一圣刃）、`revolver/kg_revolver`（K 左轮 G）、`revolver/newyear_crimson`（赤焰跨年（元旦限定））、`revolver/newyear_lantern`（瑞雪红灯（元旦限定））、`revolver/newyear_midnight`（零点星河（元旦限定））、`bat/kg_sword`（K 护手剑）。
   - 网络载荷与开箱池钩子保留在 `CowboyMod`，皮肤定义/音效/特效通过 `SkinRegistrar` 统一声明，支持 `/hlt skins reregister`。
 
 ---
@@ -160,7 +160,7 @@
 ./gradlew build publishToMavenLocal --no-daemon
 ```
 
-`build` 包含 `check`，会运行全部 17 项 JavaExec 自测，覆盖商店报价、皮肤注册回滚、取回本金与同刻奖励的结算等场景。只需自测时运行 `./gradlew check --no-daemon`。发布坐标为 `com.kghua.doubletrain:western_cowboy:3.5.2`，工作区成品为 `dist/western_cowboy-3.5.2.jar`。没有工作区 `dist/` 时归集到 `build/release/`。
+`build` 包含 `check`，会运行全部 17 项 JavaExec 自测，覆盖商店报价、皮肤注册回滚、取回本金与同刻奖励的结算等场景。只需自测时运行 `./gradlew check --no-daemon`。发布坐标为 `com.kghua.doubletrain:western_cowboy:3.5.3`，工作区成品为 `dist/western_cowboy-3.5.3.jar`。没有工作区 `dist/` 时归集到 `build/release/`。
 
 ### 工作区金币联调
 
