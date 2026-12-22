@@ -96,8 +96,16 @@ public final class KcardTextures {
         return ResourceLocation.fromNamespaceAndPath(CowboyMod.MOD_ID, "textures/" + path);
     }
 
+    private static final Map<ResourceLocation, Boolean> PRESENT = new ConcurrentHashMap<>();
+
+    static void reset() {
+        PRESENT.clear();
+        BADGES.clear();
+        WARNED.clear();
+    }
+
     private static boolean present(ResourceLocation rl) {
-        return Minecraft.getInstance().getResourceManager().getResource(rl).isPresent();
+        return PRESENT.computeIfAbsent(rl, id -> Minecraft.getInstance().getResourceManager().getResource(id).isPresent());
     }
 
     private static ResourceLocation existing(ResourceLocation rl) {

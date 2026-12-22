@@ -56,6 +56,13 @@ public final class KcardClient {
     private static final float[] NUDGE_SHOULDER_CFG = WEAR_NUDGE_SHOULDER.clone();
 
     public static void init() {
+        net.fabricmc.fabric.api.resource.ResourceManagerHelper.get(net.minecraft.server.packs.PackType.CLIENT_RESOURCES)
+                .registerReloadListener(new net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener() {
+                    @Override public ResourceLocation getFabricId() { return SHADER_ID.withPath("kcard_textures"); }
+                    @Override public void onResourceManagerReload(net.minecraft.server.packs.resources.ResourceManager manager) {
+                        KcardTextures.reset();
+                    }
+                });
         loadConfig();
         CoreShaderRegistrationCallback.EVENT.register(ctx ->
             ctx.register(SHADER_ID, DefaultVertexFormat.NEW_ENTITY, s -> shader = s));

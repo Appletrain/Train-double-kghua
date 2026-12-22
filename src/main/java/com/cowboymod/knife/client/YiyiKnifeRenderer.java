@@ -72,7 +72,8 @@ public final class YiyiKnifeRenderer {
 
     private static final Map<ResourceLocation, RenderType> CUTOUT_TYPES = new ConcurrentHashMap<>();
     private static final Map<ResourceLocation, RenderType> TRANSLUCENT_TYPES = new ConcurrentHashMap<>();
-    private static final Map<ResourceLocation, RenderType> SKIN_TYPES = new ConcurrentHashMap<>();
+    private static final Map<ResourceLocation, RenderType> SKIN_TYPES = com.google.common.cache.CacheBuilder.newBuilder()
+            .maximumSize(256).<ResourceLocation, RenderType>build().asMap();
 
     /** 渲染热路径复用（渲染线程独占；与 NpcModelRenderer 同一套做法）。 */
     private static final float[] POS = new float[3];

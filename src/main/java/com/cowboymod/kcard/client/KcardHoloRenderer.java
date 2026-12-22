@@ -155,6 +155,7 @@ public final class KcardHoloRenderer {
             else RenderSystem.disableDepthTest();
             if (cullWas) RenderSystem.enableCull();
             if (blendWas) RenderSystem.enableBlend();
+            else RenderSystem.disableBlend();
             if (prev != null) RenderSystem.setShader(() -> prev);
         }
     }
