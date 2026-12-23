@@ -56,6 +56,16 @@ public final class YiyiBladeActionStore {
 
     private YiyiBladeActionStore() {}
 
+    public static synchronized void syncEnabled(UUID id, boolean enabled) throws java.io.IOException {
+        ensureLoaded();
+        Set<UUID> next = new HashSet<>(DISABLED);
+        if (enabled) next.remove(id);
+        else next.add(id);
+        AtomicFiles.writeString(file(), GSON.toJson(Map.of("disabled", next)));
+        DISABLED.clear();
+        DISABLED.addAll(next);
+    }
+
     public static synchronized boolean isEnabled(UUID id) {
         if (id == null) return true;
         ensureLoaded();

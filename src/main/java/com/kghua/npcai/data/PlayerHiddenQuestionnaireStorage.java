@@ -79,6 +79,14 @@ public class PlayerHiddenQuestionnaireStorage {
         }
     }
 
+    static synchronized void syncHidden(UUID id, Set<String> hidden) throws java.io.IOException {
+        ensureLoaded();
+        var copy = new HashMap<>(data);
+        copy.put(id.toString(), new HashSet<>(hidden));
+        AtomicFiles.writeString(file(), GSON.toJson(copy));
+        data = copy;
+    }
+
     public static synchronized Set<UUID> getHidden(UUID playerId) {
         ensureLoaded();
         Set<String> set = data.getOrDefault(playerId.toString(), Collections.emptySet());

@@ -32,6 +32,7 @@ public final class KcardWearSync {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer joined = handler.player;
             if (joined == null) return;
+            if (com.habitrain.core.api.CoreApi.supports("player.sync")) KcardWearSyncProvider.onJoin(joined);
 
             // ① 全量快照 → 新玩家（含他自己：进服前戴着的卡也要立刻可见）
             List<KcardWearSyncS2C.Entry> all = new ArrayList<>();

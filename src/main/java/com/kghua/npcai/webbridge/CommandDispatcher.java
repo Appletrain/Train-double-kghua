@@ -57,6 +57,7 @@ public final class CommandDispatcher {
         register("admin.check", admin);
         register("admin.playerList", admin);
         register("server.info", new ServerInfoHandler());
+        register(PlayerSyncView.COMMAND, (server, cmd, args) -> PlayerSyncView.read(server));
         StatsHandler stats = new StatsHandler();
         register("stats.get", stats);
         register("stats.mine", stats);

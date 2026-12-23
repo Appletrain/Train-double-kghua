@@ -202,6 +202,28 @@ public class CerebellumStorage {
     }
 
     public static synchronized void save() {
+        AtomicFiles.writeStringAsync(file(), new GsonBuilder().setPrettyPrinting().create().toJson(snapshot()), "cerebellum");
+    }
+
+    static synchronized void syncPlayer(UUID id, JsonObject record) throws java.io.IOException {
+        ensureLoaded();
+        JsonObject root = snapshot();
+        for (String name : NpcPlayerSync.Penalties.FIELDS) {
+            JsonObject entries = root.getAsJsonObject(name);
+            if (record.has(name)) entries.addProperty(id.toString(), record.get(name).getAsInt());
+            else entries.remove(id.toString());
+        }
+        try {
+            AtomicFiles.submitIo(() -> {
+                try { AtomicFiles.writeString(file(), root.toString()); }
+                catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+            }).join();
+        } catch (java.util.concurrent.CompletionException e) { throw new java.io.IOException(e); }
+        resetCache();
+        ensureLoaded();
+    }
+
+    private static JsonObject snapshot() {
         JsonObject root = new JsonObject();
         root.add("settings", settings.toJson());
         JsonObject counts = new JsonObject();
@@ -240,7 +262,7 @@ public class CerebellumStorage {
         }
         root.add("cleanRounds", cleanRounds);
         root.addProperty("lastBeResetDate", lastBeResetDate);
-        AtomicFiles.writeStringAsync(file(), new GsonBuilder().setPrettyPrinting().create().toJson(root), "cerebellum");
+        return root;
     }
 
     private static synchronized void ensureLoaded() {

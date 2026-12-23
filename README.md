@@ -101,6 +101,10 @@
 | `config/western_cowboy.json` | 决斗成本（`duelCostGold: 200`）、决斗场中心与结构模板配置 |
 | `config/western_cowboy-cratepool-*.json` | 开箱池跟随规则 |
 
+### 双服同步状态
+
+[网站接入说明与展示组件](docs/player-sync/README.md) 支持按服查看 Core 2.7 的同步状态。WebBridge 提供 `playerSync.status` 查询、`server.info` 附加字段和协商后的心跳推送。
+
 ### 关键安全与可靠性口径
 
 1. **WebBridge 传输策略（安全优先；网站需同步升级）**：`web_bridge.enabled` 仅在显式为布尔 `true` 时启用（缺失或非布尔值一律默认关闭）。默认允许 `wss://` 以及回环地址（`127.0.0.1` / `localhost` / `[::1]`）的 `ws://`；非回环明文 `ws://` 默认拒绝连接，除非在 `web_bridge.allow_insecure_ws` 显式设为 `true`（默认 `false`）。`config.set` 写入前校验字符串字段类型及 `url`/`allow_insecure_ws` 端点合法性。`WebSocketClient` 串行化发送队列并检查异步 Future，且强制要求 `hello_ok` 后才分发 `req`。回调绑定原服务器、客户端、会话及连接代次，在排队和执行时都复查。

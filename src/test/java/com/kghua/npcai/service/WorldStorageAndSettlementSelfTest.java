@@ -107,6 +107,21 @@ public final class WorldStorageAndSettlementSelfTest {
                 blockedReplay = "E_CONFLICT".equals(expected.code);
             }
             require(blockedReplay, "NEEDS_RECONCILIATION must reject blind replay");
+
+            Path shared = world2.resolve("npctalltome");
+            NpcAiPaths.setTestRoot(shared);
+            var titles = com.kghua.npcai.data.NpcPlayerSync.TITLES;
+            UUID other = UUID.randomUUID();
+            TitleStorage.put(other, ts);
+            titles.write(world2, alice, """
+                {"simpleTitle":"Crew","appliedTeamName":"foreign"}
+                """);
+            require(TitleStorage.get(alice).appliedTeamName == null, "Imported foreign team ownership");
+            require(titles.discover(world2).size() == 2, "Lost another player's title");
+            require(titles.read(world2, alice).json().contains("Crew"), "Title cache not refreshed");
+            titles.write(world2, alice, "{}");
+            require(TitleStorage.get(alice) == null && TitleStorage.get(other) != null, "Title reset leaked");
+            require(titles.reset(world2, alice) != null, "Missing reset marker");
         } finally {
             AtomicFiles.flushAsync();
             NpcAiPaths.setTestRoot(null);

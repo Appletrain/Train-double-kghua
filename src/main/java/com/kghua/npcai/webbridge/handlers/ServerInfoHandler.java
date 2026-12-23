@@ -3,6 +3,7 @@ package com.kghua.npcai.webbridge.handlers;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.kghua.npcai.webbridge.CommandDispatcher;
+import com.kghua.npcai.webbridge.PlayerSyncView;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -19,6 +20,7 @@ public class ServerInfoHandler implements CommandDispatcher.Handler {
             players.add(p.getGameProfile().getName());
         }
         r.add("players", players);
+        r.add("playerSync", PlayerSyncView.read(server));
         return r;
     }
 }

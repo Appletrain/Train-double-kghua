@@ -13,6 +13,13 @@
   },
   "environment": "*",
   "entrypoints": {
+    "habitrain_core:player_sync": [
+      "com.kghua.npcai.data.NpcPlayerSync::TITLES",
+      "com.kghua.npcai.data.NpcPlayerSync::HIDDEN",
+      "com.kghua.npcai.data.NpcPlayerSync::BLADE",
+      "com.kghua.npcai.data.NpcPlayerSync::PENALTIES",
+      "com.cowboymod.kcard.KcardWearSyncProvider"
+    ],
     "sre:role_client_bootstrap": ["com.cowboymod.client.CowboyRoleClientBootstrap"],
     "main": ["com.cowboymod.CowboyMod", "com.kghua.npcai.NpcAiMod"],
     "client": ["com.cowboymod.client.CowboyModClient", "com.kghua.npcai.client.NpcAiClient"],

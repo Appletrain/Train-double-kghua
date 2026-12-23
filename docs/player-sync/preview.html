@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>哈比列车 多服同步</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef4f6;color:#173548;font:15px/1.6 system-ui,'Microsoft YaHei',sans-serif}
+main{max-width:1060px;padding:clamp(20px,5vw,50px) 18px;margin:auto}
+.brand{display:flex;align-items:center;gap:12px;font-size:13px;font-weight:700;letter-spacing:1.5px;color:#0e6662}
+svg{padding:7px;background:#096c65;color:white;border-radius:10px}.demo{margin-left:auto;border:1px solid #bacdd4;border-radius:7px;padding:4px 10px;font-size:12px;color:#4e6573;letter-spacing:0}
+h1{font-size:clamp(25px,4vw,34px);margin:30px 0 4px;letter-spacing:.02em}p{margin:0;color:#526b7b}nav{display:flex;flex-wrap:wrap;gap:7px;margin:25px 0 18px}
+button{background:white;color:#39576b;font:inherit;font-size:14px;font-weight:550;border:1px solid #cfdee4;padding:7px 15px;border-radius:9px;cursor:pointer}
+button:hover{border-color:#127069}button[aria-pressed=true]{background:#125956;border-color:#125956;color:white}button:focus-visible{outline:3px solid #d78b2a;outline-offset:3px}
+#note{font-size:14px;padding:18px 2px}small{display:block;border-top:1px solid #d0dee3;color:#5b7180;padding-top:16px}
+</style></head><body><main>
+<div class="brand"><svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="2" width="14" height="16" rx="4"/><path d="M5 11h14M12 3v8M8 15h.5m7 0h.5M9 18l-3 4m9-4 3 4M7 21h10"/></svg>HABITRAIN<span class="demo">交互演示 · 模拟数据</span></div>
+<h1>多服同步状态</h1><p>查看各服当前状态和上一次完成的同步记录。</p>
+<nav aria-label="选择演示场景"></nav>
+<player-sync-panel></player-sync-panel><p id="note" aria-live="polite"></p>
+<small>计数单位为记录。直连时由各服拉取更新，上传数只统计写入中转的记录。各服完成一次同步后，仍可能有玩家记录暂缓处理。</small>
+</main><script src="sync-panel.js"></script><script>
+const panel = document.querySelector('player-sync-panel')
+const now = Date.now()
+function row(id, status, age, uploaded, applied, deferred = 0, errors = 0) {
+  const state = status === 'stale' ? 'stale' : status === 'offline' ? 'offline' : 'live'
+  const playerSync = {available: true, mode: status === 'OFF' ? 'OFF' : 'AUTO', status, intervalSeconds: 30,
+    groups: {vanilla: true, sre: true, lottery: true, matches: true, extras: true}}
+  if (age) playerSync.lastExchange = {route: status === 'PEER' ? 'PEER' : 'RELAY', completedAtEpochMs: now - age * 1000, uploaded, applied, deferred, errors}
+  return {id: 'server-' + id, name: id === 'a' ? '一号服' : '二号服', state, playerSync}
+}
+const scenarios = [
+  ['中转同步', row('a','RELAY',19,24,6), row('b','RELAY',7,6,24,2), '两服均通过中转完成同步。二号服有 2 条记录暂缓，后续轮次会再尝试。'],
+  ['直连回退', row('a','PEER',27,0,7), row('b','PEER',11,0,4), '本例中转暂时不可用，两服自动改用直连。下一轮会优先尝试中转。'],
+  ['同步中', row('a','BUSY',32,3,8), row('b','BUSY'), '一号服保留上次结果，二号服尚未完成首次同步。'],
+  ['异常与重试', row('a','ERROR',131,8,4), row('b','RELAY',12,3,5,1,2), '一号服本轮失败，数字来自上次完成的同步。二号服完成了传输，其中 2 条记录出现异常。'],
+  ['关闭与配置', row('a','OFF'), row('b','SETUP'), '一号服已关闭同步。二号服需要检查本机配置或证书。'],
+  ['连接中断', row('a','stale'), row('b','offline'), '一号服的状态已过期，二号服与网站断开了连接。两服的同步结果暂时无法确认。']
+]
+for (const [label, left, right, note] of scenarios) {
+  const button = document.createElement('button')
+  button.textContent = label
+  button.onclick = () => {
+    document.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === button)))
+    panel.rows = [left, right]
+    document.querySelector('#note').textContent = note
+  }
+  document.querySelector('nav').append(button)
+}
+document.querySelector('button').click()
+</script></body></html>

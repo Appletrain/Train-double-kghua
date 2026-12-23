@@ -121,6 +121,7 @@ tasks.withType(Test).configureEach {
     skinIconExportSelfTest: 'com.cowboymod.client.SkinIconExportSelfTest',
     worldStorageAndSettlementSelfTest: 'com.kghua.npcai.service.WorldStorageAndSettlementSelfTest',
     securityAndProtocolSelfTest: 'com.kghua.npcai.webbridge.SecurityAndProtocolSelfTest',
+    playerSyncViewSelfTest: 'com.kghua.npcai.webbridge.PlayerSyncViewSelfTest',
     gameplayAndAssetsSelfTest: 'com.cowboymod.GameplayAndAssetsSelfTest',
     connectionScopeSelfTest: 'com.kghua.npcai.webbridge.ConnectionScopeSelfTest',
     durableOutboxSelfTest: 'com.kghua.npcai.webbridge.DurableOutboxSelfTest',

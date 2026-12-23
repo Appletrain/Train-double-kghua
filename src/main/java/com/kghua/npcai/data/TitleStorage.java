@@ -97,6 +97,18 @@ public class TitleStorage {
         }
     }
 
+    static synchronized void syncTitle(UUID id, TitleSetting next) throws IOException {
+        ensureLoaded();
+        TitleSetting previous = titles.get(id);
+        if (next != null) next.appliedTeamName = previous == null ? null : previous.appliedTeamName;
+        var copy = new HashMap<>(titles);
+        if (next == null) copy.remove(id);
+        else copy.put(id, next);
+        AtomicFiles.writeString(file(), GSON.toJson(copy));
+        titles = copy;
+        dirty = false;
+    }
+
     public static synchronized TitleSetting get(UUID playerId) {
         ensureLoaded();
         return titles.get(playerId);

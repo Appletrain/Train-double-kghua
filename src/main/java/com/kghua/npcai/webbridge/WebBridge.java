@@ -268,6 +268,7 @@ public final class WebBridge {
                         caps.add("player.diag");
                         caps.add("game.match");
                         caps.add("match.sync");
+                        caps.add(PlayerSyncView.COMMAND);
                         caps.add("skin.gift");
                         caps.add("skin.grant");
                         caps.add("skin.purchase");
@@ -432,6 +433,7 @@ public final class WebBridge {
             players.add(p.getGameProfile().getName());
         }
         hb.add("players", players);
+        if (peerAckCaps.contains(PlayerSyncView.COMMAND)) hb.add("playerSync", PlayerSyncView.read(srv));
         send(hb);
     }
 
