@@ -43,8 +43,11 @@ public class ArmShopEntry extends ShopEntry {
         }
         WardenPlayerComponent comp = WardenPlayerComponent.get(player);
         comp.setArmBuyReadyAt(player.level().getGameTime() + SREConfig.instance().knifeCooldown * 20L);
-        // 商店格子的统一冷却罩按格子物品读取；与攻击冷却共用同一物品，取更长的结束时刻。
-        player.getCooldowns().addCooldown(WardenItems.WARDEN_ARM, SREConfig.instance().knifeCooldown * 20);
         return true;
+    }
+
+    @Override
+    public int getPurchaseCooldownTicks() {
+        return Math.max(0, SREConfig.instance().knifeCooldown) * 20;
     }
 }

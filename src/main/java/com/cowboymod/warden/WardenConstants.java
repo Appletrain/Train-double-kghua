@@ -1,6 +1,9 @@
 package com.cowboymod.warden;
 
+import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.api.SRERole;
+import io.wifi.starrailexpress.game.GameConstants;
+import io.wifi.starrailexpress.index.TMMItems;
 import net.minecraft.resources.ResourceLocation;
 
 /**
@@ -168,11 +171,29 @@ public final class WardenConstants {
     public static final int DEEP_DARK_COOLDOWN_TICKS = 300 * 20;
 
     /**
-     * 幽匿声爆购买冷却 300s（用户 2026-10-21 口径：手雷 CD 应该是五分钟）。
-     * 3.4.45 起幽匿声爆不再是 SRE 手雷，而是本模组的蓄力音波武器，
-     * 冷却完全由组件 {@code sonicBombReadyAt} 管理，不再需要绕过 SRE 的 30s 手雷冷却。
+     * 幽匿声爆购买冷却：与杀手手雷的实际物品冷却保持一致（SRE 默认 grenadeCooldown=300s）。
+     * 3.4.45 起幽匿声爆不再是 SRE 手雷，而是本模组的蓄力音波武器。
      */
     public static final int SONIC_BOMB_BUY_COOLDOWN_TICKS = 300 * 20;
+
+    /** 杀手疯魔（PSYCHO_MODE）当前实际冷却（tick）：优先取 SRE 已加载的冷却表，退回配置值。 */
+    public static int psychoCooldownTicks() {
+        Integer table = GameConstants.ITEM_COOLDOWNS.get(TMMItems.PSYCHO_MODE);
+        if (table != null && table > 0) return table;
+        return Math.max(0, SREConfig.instance().psychoModeCooldown) * 20;
+    }
+
+    /** 杀手手雷当前实际冷却（tick）：与杀手手雷（GRENADE）使用同一张冷却表。 */
+    public static int grenadeCooldownTicks() {
+        Integer table = GameConstants.ITEM_COOLDOWNS.get(TMMItems.GRENADE);
+        if (table != null && table > 0) return table;
+        return 300 * 20;
+    }
+
+    /** 幽匿声爆购买冷却（tick）：与杀手手雷实际物品冷却一致。 */
+    public static int sonicBombBuyCooldownTicks() {
+        return grenadeCooldownTicks();
+    }
 
     // ---- 幽匿声爆（3.4.45：蓄力音波武器） ----
     /**

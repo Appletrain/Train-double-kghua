@@ -9,13 +9,18 @@ import net.minecraft.world.entity.player.Player;
 /**
  * 幽匿声爆（3.4.45）：320 金币，购买后把蓄力音波武器放进背包。
  *
- * <p>购买冷却固定 300s，写在监守者组件 {@code sonicBombReadyAt}，由
- * {@link #canBuy} 自己拦截；不再是 SRE 手雷，因此不再需要绕过
- * {@code SREPlayerShopComponent.tryBuy} 的 30s 手雷购买冷却。
+ * <p>购买冷却与杀手手雷（GRENADE）实际物品冷却一致，写在监守者组件
+ * {@code sonicBombReadyAt} 并声明给 SRE 商店系统；不再占用原版物品冷却，
+ * 买到的武器可立即使用。
  */
 public class SonicBombShopEntry extends SimpleItemShopEntry {
     public SonicBombShopEntry() {
         super(WardenItems.WARDEN_SONIC_BOMB, 320, "shop.western_cowboy.warden.sonic_bomb");
+    }
+
+    @Override
+    public int getPurchaseCooldownTicks() {
+        return WardenConstants.sonicBombBuyCooldownTicks();
     }
 
     @Override
@@ -37,11 +42,8 @@ public class SonicBombShopEntry extends SimpleItemShopEntry {
         WardenPlayerComponent comp = WardenPlayerComponent.getOrNull(player);
         if (comp != null) {
             comp.setSonicBombReadyAt(player.level().getGameTime()
-                    + WardenConstants.SONIC_BOMB_BUY_COOLDOWN_TICKS);
+                    + WardenConstants.sonicBombBuyCooldownTicks());
         }
-        // 商店格子的统一冷却罩按格子物品读取。
-        player.getCooldowns().addCooldown(WardenItems.WARDEN_SONIC_BOMB,
-                WardenConstants.SONIC_BOMB_BUY_COOLDOWN_TICKS);
         return true;
     }
 }

@@ -1,6 +1,5 @@
 package com.cowboymod.warden.client;
 
-import com.cowboymod.warden.WardenConstants;
 import com.cowboymod.warden.WardenItems;
 import com.cowboymod.warden.WardenPlayerComponent;
 import com.cowboymod.warden.shop.ArmShopEntry;
@@ -8,7 +7,6 @@ import com.cowboymod.warden.shop.DarknessShopEntry;
 import com.cowboymod.warden.shop.RageShopEntry;
 import com.cowboymod.warden.shop.ShriekerShopEntry;
 import com.cowboymod.warden.shop.SonicBombShopEntry;
-import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.client.gui.screen.ingame.LimitedInventoryScreen;
 import io.wifi.starrailexpress.index.TMMItems;
 import io.wifi.starrailexpress.util.ShopEntry;
@@ -47,29 +45,15 @@ public final class WardenShopOverlay implements LimitedInventoryScreen.PanelAdap
         }
         long now = mc.level.getGameTime();
         if (live instanceof ArmShopEntry) {
-            float buy = fraction(comp.getArmBuyReadyAt() - now,
-                    SREConfig.instance().knifeCooldown * 20);
-            float attack = player.getCooldowns().getCooldownPercent(WardenItems.WARDEN_ARM, delta);
-            return Math.max(buy, attack);
+            // 购买冷却由 getPurchaseCooldownTicks 交给 SRE 统一罩层绘制；这里只补画手臂攻击冷却。
+            return player.getCooldowns().getCooldownPercent(WardenItems.WARDEN_ARM, delta);
         }
-        if (live instanceof RageShopEntry) {
-            return fraction(comp.getRageReadyAt() - now,
-                    SREConfig.instance().psychoModeCooldown * 20);
-        }
-        if (live instanceof ShriekerShopEntry) {
-            return fraction(comp.getShriekerReadyAt() - now,
-                    WardenConstants.SHRIEKER_BUY_COOLDOWN_TICKS);
-        }
-        if (live instanceof SonicBombShopEntry) {
-            return fraction(comp.getSonicBombReadyAt() - now,
-                    WardenConstants.SONIC_BOMB_BUY_COOLDOWN_TICKS);
+        if (live instanceof RageShopEntry || live instanceof ShriekerShopEntry
+                || live instanceof SonicBombShopEntry) {
+            // 购买冷却已通过 getPurchaseCooldownTicks 声明给 SRE，由 SRE 统一罩层绘制。
+            return 0.0F;
         }
         // 连环杀手的连环之刃/连环之枪、以及其它 SRE 商品：按格子物品自身冷却。
         return player.getCooldowns().getCooldownPercent(stack.getItem(), delta);
-    }
-
-    private static float fraction(long leftTicks, int totalTicks) {
-        if (leftTicks <= 0L || totalTicks <= 0) return 0.0F;
-        return Mth.clamp((float) leftTicks / (float) totalTicks, 0.0F, 1.0F);
     }
 }
