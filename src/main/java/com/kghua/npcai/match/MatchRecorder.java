@@ -72,6 +72,14 @@ public final class MatchRecorder {
         ServerTickEvents.END_SERVER_TICK.register(MatchRecorder::onEndServerTick);
         // 上游 Mike 局内记录桥缓存刷新（12-17，只读 MatchRecordStore；与本站上报互不干扰）
         ServerTickEvents.END_SERVER_TICK.register(MatchRecordBridge::tick);
+        // 双服对局来源标记（3.5.4，12-24）：SRE 公开扩展点 BEFORE_STORE，把 ac01/ac02 写进 matchId
+        // 高 16 位（仍是合法 UUID）；两服同步后仍保留原服来源，网站据此展示红苹果/青苹果。
+        try {
+            io.wifi.starrailexpress.contract.record.MatchRecordStorageSpi.BEFORE_STORE.register(
+                (world, fallback) -> MatchOrigin.tagMatchId(fallback));
+        } catch (Throwable t) {
+            NpcAiLog.LOGGER.warn("[战绩] 无法注册对局来源标记（上游缺少 MatchRecordStorageSpi）：{}", t.toString());
+        }
 
         // 游戏初始化（早于游戏状态 ACTIVE）：按世界清上一局泄漏草稿
         io.wifi.starrailexpress.event.OnGameInitialized.EVENT.register(world -> {
