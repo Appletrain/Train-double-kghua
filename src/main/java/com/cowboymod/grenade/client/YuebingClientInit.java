@@ -28,15 +28,5 @@ public final class YuebingClientInit {
         // AFTER_ENTITIES：此时 PoseStack 已在相机空间，方块实体/粒子都已画完，
         // 爆炸演出盖在实体之上、名字牌之下（与原版爆炸粒子的层次一致）
         WorldRenderEvents.AFTER_ENTITIES.register(YuebingBoomRenderer::render);
-
-        Thread preloadThread = new Thread(() -> {
-            try {
-                YuebingAnimClient.preload();
-            } catch (Throwable t) {
-                CowboyMod.LOGGER.warn("[yuebing] 模型后台预载失败（首次使用时前台重试）", t);
-            }
-        }, "yuebing-model-preload");
-        preloadThread.setDaemon(true);
-        preloadThread.start();
     }
 }

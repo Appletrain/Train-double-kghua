@@ -136,6 +136,35 @@ public final class GameplayAndAssetsSelfTest {
                 require(is != null, "Missing packaged resource: " + res);
             }
         }
+
+        // 5) 64x64 2D flat skin icon coverage gate (all 8 weapon skins)
+        String[] requiredSkinIcons = {
+            "assets/starrailexpress/textures/gui/skin_icons/bat/kg_sword.png",
+            "assets/starrailexpress/textures/gui/skin_icons/bat/yiyi_holy_blade.png",
+            "assets/starrailexpress/textures/gui/skin_icons/grenade/yuebing.png",
+            "assets/starrailexpress/textures/gui/skin_icons/knife/yiyi_blade.png",
+            "assets/starrailexpress/textures/gui/skin_icons/revolver/kg_revolver.png",
+            "assets/starrailexpress/textures/gui/skin_icons/revolver/newyear_crimson.png",
+            "assets/starrailexpress/textures/gui/skin_icons/revolver/newyear_lantern.png",
+            "assets/starrailexpress/textures/gui/skin_icons/revolver/newyear_midnight.png"
+        };
+        for (String iconRes : requiredSkinIcons) {
+            try (var is = cl.getResourceAsStream(iconRes)) {
+                require(is != null, "Missing 64x64 skin icon: " + iconRes);
+                byte[] header = is.readNBytes(24);
+                require(header.length == 24
+                        && header[0] == (byte) 0x89 && header[1] == (byte) 0x50
+                        && header[2] == (byte) 0x4E && header[3] == (byte) 0x47
+                        && header[12] == 'I' && header[13] == 'H'
+                        && header[14] == 'D' && header[15] == 'R',
+                        "Invalid PNG header for skin icon: " + iconRes);
+                var bb = java.nio.ByteBuffer.wrap(header, 16, 8);
+                int w = bb.getInt();
+                int h = bb.getInt();
+                require(w == 64 && h == 64,
+                        "Expected 64x64 skin icon for " + iconRes + ", got " + w + "x" + h);
+            }
+        }
     }
 
     private static void require(boolean cond, String msg) {

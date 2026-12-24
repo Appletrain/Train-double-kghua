@@ -35,26 +35,15 @@ public class CowboyModClient implements ClientModInitializer {
         com.cowboymod.kcard.client.KcardClient.init();
         // 监守者（3.3.0）：payload 接收 / HUD / 直觉 / 手臂渲染层 / 视野 mixin 状态
         com.cowboymod.warden.client.WardenClientInit.register();
-        // 3.4.17：后台预载监守者娘出场模型（1.6MB txt / ~25k 轨道键），避免首次共鸣卡一帧
-        java.util.concurrent.CompletableFuture.runAsync(
-                com.cowboymod.warden.client.WardenAnimRenderer::preload);
-        // 3.4.29：手臂特殊形态的三条动画（起始/循环/上勾拳，共约 1MB txt）
-        java.util.concurrent.CompletableFuture.runAsync(
-                com.cowboymod.warden.client.WardenFistClient::preload);
-        // 3.4.54：玥饼手雷（爆炸包接收 / 两套状态机 tick / 世界渲染 / 后台预载 5 个模型）
+        // 3.4.54：玥饼手雷（爆炸包接收 / 两套状态机 tick / 世界渲染；模型改为首次使用按需懒加载）
         com.cowboymod.grenade.client.YuebingClientInit.register();
         // 3.4.72：一一刃 / 一一圣刃接进「自定义手持」渲染链（皮肤判定 / 时段 / 逐帧贴图）
         com.cowboymod.knife.client.ViewmodelRegistry.register(
                 com.cowboymod.knife.client.YiyiBladeClient.INSTANCE);
         com.cowboymod.knife.client.ViewmodelRegistry.register(
                 com.cowboymod.knife.client.YiyiHolyBladeClient.INSTANCE);
-        // 一一刃 6 段 / 一一圣刃 3 段，共约 1.5MB txt，同样后台预载
         com.cowboymod.knife.client.YiyiBladeClient.register();
-        java.util.concurrent.CompletableFuture.runAsync(
-                com.cowboymod.knife.client.YiyiBladeClient::preload);
         com.cowboymod.knife.client.YiyiHolyBladeClient.register();
-        java.util.concurrent.CompletableFuture.runAsync(
-                com.cowboymod.knife.client.YiyiHolyBladeClient::preload);
         // 3.4.88：一一刃「动作开/关」服务端快照接收（第三人称是否外放作者动作）
         com.cowboymod.knife.client.YiyiBladeActionClient.register();
         if (FabricLoader.getInstance().isModLoaded("habitrain_lottery")) {
@@ -63,22 +52,23 @@ public class CowboyModClient implements ClientModInitializer {
             } catch (LinkageError missingWardrobeApi) {
                 CowboyMod.LOGGER.warn("Lottery lacks wardrobe actions, skipping the Yiyi action button", missingWardrobeApi);
             }
+            try {
+                CowboySkinAssetLoaders.register();
+            } catch (LinkageError missingAssetApi) {
+                CowboyMod.LOGGER.warn("Lottery lacks SkinAssetApi, keeping direct lazy NpcModelData fallback", missingAssetApi);
+            }
         }
         // 3.4.80：kg 左轮（3 段动画 + 常态手持 + 枪口烟雾/火光；音效开关 = 皮肤柜里的声音按钮，
         // 另外留了 /cowboy gunsound 方便命令党，两条路写的是同一份上游数据，不占按键）
         com.cowboymod.knife.client.ViewmodelRegistry.register(
                 com.cowboymod.knife.client.KgRevolverClient.INSTANCE);
         com.cowboymod.knife.client.KgRevolverClient.register();
-        java.util.concurrent.CompletableFuture.runAsync(
-                com.cowboymod.knife.client.KgRevolverClient::preload);
         // 3.5.3：元旦限定左轮三套（赤焰跨年 / 瑞雪红灯 / 零点星河）—— 与 K左轮G 同一套状态机/渲染/音效
         for (com.cowboymod.knife.client.NewYearRevolverClient client
                 : com.cowboymod.knife.client.NewYearRevolverClient.ALL) {
             com.cowboymod.knife.client.ViewmodelRegistry.register(client);
         }
         com.cowboymod.knife.client.NewYearRevolverClient.register();
-        java.util.concurrent.CompletableFuture.runAsync(
-                com.cowboymod.knife.client.NewYearRevolverClient::preload);
         // 3.4.90：玥饼手雷的第一人称也走作者模型（手持 / 蓄力开始 / 蓄力持续 / 扔出四段原样，
         // 整具模型恒定平移到画面右下；扔出当帧手上已空，靠 ownsLocal 的粘滞窗口补完 0.5s）
         com.cowboymod.knife.client.ViewmodelRegistry.register(
@@ -87,8 +77,6 @@ public class CowboyModClient implements ClientModInitializer {
         com.cowboymod.knife.client.ViewmodelRegistry.register(
                 com.cowboymod.knife.client.KgSwordClient.INSTANCE);
         com.cowboymod.knife.client.KgSwordClient.register();
-        java.util.concurrent.CompletableFuture.runAsync(
-                com.cowboymod.knife.client.KgSwordClient::preload);
         EntityRendererRegistry.register(CowboyMod.COWBOY_PUPPET, ctx ->
                 new EntityRenderer<CowboyPuppetEntity>(ctx) {
                     @Override public ResourceLocation getTextureLocation(CowboyPuppetEntity e) { return null; }

@@ -242,15 +242,28 @@ public final class SkinIconExporter {
         ExportBatch current = batch;
         if (current == null) return;
         String k = srvKey, h = catHash;
+        String exportDirProp = System.getProperty("western_cowboy.exportIconsDir", "").trim();
+        Path exportDir = exportDirProp.isEmpty() ? null : Path.of(exportDirProp);
         while (imagesRemainingThisTick > 0 && !QUEUE.isEmpty()) {
             imagesRemainingThisTick--;
             Entry e = QUEUE.poll();
             if (e == null) break;
-            byte[] raw = renderIcon(mc, e);
+            byte[] prebaked = exportDir == null ? readPrebakedFlatIcon(mc, e) : null;
+            byte[] raw = prebaked != null ? null : renderIcon(mc, e);
             Util.ioPool().execute(() -> {
                 if (current != batch) return;
-                byte[] png = raw != null ? encodeRgba(raw) : null;
+                byte[] png = prebaked;
+                if (png == null && raw != null) png = encodeRgba(raw);
                 if (png == null) png = flatTexture(mc, e);
+                if (png != null && exportDir != null) {
+                    try {
+                        Path dest = exportDir.resolve(e.type()).resolve(e.id() + ".png");
+                        Files.createDirectories(dest.getParent());
+                        Files.write(dest, png);
+                    } catch (Exception ex) {
+                        CowboyMod.LOGGER.warn("[skin-icon] 写盘导出失败 {}/{}: {}", e.type(), e.id(), ex.toString());
+                    }
+                }
                 byte[] outPng = png;
                 mc.execute(() -> {
                     if (current != batch) return;
@@ -271,6 +284,22 @@ public final class SkinIconExporter {
             });
         }
         if (QUEUE.isEmpty() && target != null) releaseTarget();
+    }
+
+    /** 优先直接读取离线烘焙的 64×64 平面皮肤图标，避免 OP 进服时把 650+ 3D 皮肤一次性拉入显存。 */
+    private static byte[] readPrebakedFlatIcon(Minecraft mc, Entry e) {
+        try {
+            ResourceLocation flat = com.habitrain.lottery.api.skin.client.asset.SkinAssetApi.resolveFlatIcon(
+                    e.type(), e.id());
+            if (flat == null) return null;
+            var res = mc.getResourceManager().getResource(flat);
+            if (res.isEmpty()) return null;
+            try (InputStream in = res.get().open()) {
+                return in.readAllBytes();
+            }
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     /**

@@ -99,6 +99,7 @@ public final class CowboyClientEvents {
                     YiyiBladeActionClient.clear();
                     KcardWearClientCache.clear();
                     KcardCabinetClientCache.clear();
+                    com.kghua.npcai.data.NpcModelData.clearAllCaches();
                 }
                 default -> { /* Wear and cabinet snapshots last for the connection. */ }
             }

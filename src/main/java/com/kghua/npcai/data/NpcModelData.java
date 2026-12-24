@@ -367,6 +367,37 @@ public final class NpcModelData {
             key -> load("/assets/" + key.getNamespace() + "/" + key.getPath()));
     }
 
+    /** 直接解析指定路径的烘焙模型（不写入全局静态缓存，供按需资产加载器托管生命周期）。 */
+    public static Model loadUncached(ResourceLocation id) {
+        if (id == null) return empty();
+        return load("/assets/" + id.getNamespace() + "/" + id.getPath());
+    }
+
+    /** 查询已缓存的额外模型（不触发同步解析）。 */
+    public static Model getCached(ResourceLocation id) {
+        return id == null ? null : EXTRA_CACHE.get(id);
+    }
+
+    /** 将外部按需加载的模型写入缓存或替换旧条目。 */
+    public static void putCached(ResourceLocation id, Model model) {
+        if (id != null && model != null) {
+            EXTRA_CACHE.put(id, model);
+        }
+    }
+
+    /** 驱逐单个额外模型缓存条目。 */
+    public static void evict(ResourceLocation id) {
+        if (id != null) {
+            EXTRA_CACHE.remove(id);
+        }
+    }
+
+    /** 释放全部烘焙模型静态缓存（断线/切换会话时调用）。 */
+    public static void clearAllCaches() {
+        cache = null;
+        EXTRA_CACHE.clear();
+    }
+
     private static Model load(String resPath) {
         try (InputStream in = NpcModelData.class.getResourceAsStream(resPath)) {
             if (in == null) {
