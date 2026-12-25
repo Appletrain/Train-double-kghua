@@ -126,6 +126,7 @@
   "message.western_cowboy.warden.sonic_bomb.hits": "Sonic wave hit %s player(s)",
   "hud.western_cowboy.warden.current_skill": "Current skill: %s",
   "hud.western_cowboy.warden.anger": "Anger: %s",
+  "hud.western_cowboy.warden.shield_layers": "Shriek Ward: %s",
   "hud.western_cowboy.warden.stored_anger": "Stored anger: %s",
   "hud.western_cowboy.warden.no_shrieker": "No shrieker placed",
   "hud.western_cowboy.warden.ready": "Ready",

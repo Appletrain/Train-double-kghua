@@ -123,6 +123,7 @@ tasks.withType(Test).configureEach {
     securityAndProtocolSelfTest: 'com.kghua.npcai.webbridge.SecurityAndProtocolSelfTest',
     playerSyncViewSelfTest: 'com.kghua.npcai.webbridge.PlayerSyncViewSelfTest',
     mapAuthorsSelfTest: 'com.kghua.npcai.webbridge.handlers.MapAuthorsHandlerSelfTest',
+    wardenShieldSelfTest: 'com.cowboymod.warden.WardenShieldSelfTest',
     gameplayAndAssetsSelfTest: 'com.cowboymod.GameplayAndAssetsSelfTest',
     connectionScopeSelfTest: 'com.kghua.npcai.webbridge.ConnectionScopeSelfTest',
     durableOutboxSelfTest: 'com.kghua.npcai.webbridge.DurableOutboxSelfTest',

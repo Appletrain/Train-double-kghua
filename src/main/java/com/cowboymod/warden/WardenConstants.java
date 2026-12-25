@@ -112,6 +112,11 @@ public final class WardenConstants {
     /** 愤怒 ≥600 时全场播放专属音乐（原版监守者 5 种 roar 轮播），掉下 600 立即停止 */
     public static final double MUSIC_ANGER_THRESHOLD = 600.0D;
     /**
+     * 愤怒 ≥600 的持续吼叫/专属音乐音量（3.5.6 用户口径：降到原来的 25%）。
+     * 原值 0.75 → 0.75 × 0.25 = 0.1875。
+     */
+    public static final float MUSIC_VOLUME = 0.75F * 0.25F;
+    /**
      * 尖啸体储存愤怒上限（用户 2026-10-21 口径：最多攒到 300）。
      * 达到 300（攒满）时共鸣才会触发全场硬控动画；不足 300 只有本人视角演出。
      */
@@ -232,6 +237,23 @@ public final class WardenConstants {
         if (anger >= 200.0D) return 140; // 200/300 档均为 -8s
         if (anger >= 100.0D) return 200; // -5s
         return 300;                      // 15s
+    }
+
+    /**
+     * 愤怒值当前能抵挡的枪击/即死攻击层数（与 {@link WardenInvincibilityHandler} 扣怒规则一致）：
+     * 愤怒 &lt;600 → 0 层（不显示 HUD）；
+     * 600~899 → 1 层（第一击按 600~899 档扣 450，跌破 600）；
+     * ≥900 → 先在 ≥900 档每击扣 300，降到 600~899 后再吃 1 层 -450。
+     * 例：600~899=1 层，900~1199=2 层，1200~1499=3 层，1500~1799=4 层。
+     * 实时读取当前愤怒计算；脱离 600 立即返回 0（HUD 立即隐藏）。
+     */
+    public static int shieldLayers(double anger) {
+        if (!(anger >= INVINCIBLE_ANGER)) return 0;
+        if (anger < ANGER_HIT_TIER) return 1;
+        double highHits = Math.floor((anger - ANGER_HIT_TIER) / ANGER_HIT_LOSS_HIGH) + 1.0D;
+        if (highHits >= Integer.MAX_VALUE - 1.0D) return Integer.MAX_VALUE;
+        // ≥900 的每击 -300 后必落在 [600,900)，再命中最后 1 层（-450，该击仍免死）。
+        return (int) highHits + 1;
     }
 
     /** 愤怒档位：0 / 100 / 200 / 300 / 600 */

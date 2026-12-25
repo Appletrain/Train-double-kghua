@@ -141,6 +141,14 @@ public final class WardenClientHud {
             drawRight(context, font, Component.translatable("hud.western_cowboy.warden.anger",
                     Component.literal(angerText(0, comp.getAnger()))), right, y, 0xFFFFAA00);
             y += 12;
+            // 尖啸护体层数（3.5.6 用户口径）：≥600 无敌期间实时显示可抵挡攻击次数；
+            // 愤怒跌破 600 时 shieldLayers 立即返回 0 → 本行立刻消失（不再绘制）。
+            int shieldLayers = WardenConstants.shieldLayers(comp.getAnger());
+            if (shieldLayers > 0) {
+                drawRight(context, font, Component.translatable("hud.western_cowboy.warden.shield_layers",
+                        Component.literal(Integer.toString(shieldLayers))), right, y, 0xFF55FFFF);
+                y += 12;
+            }
         }
 
         // 技能 3 多一行「储存愤怒值」，技能 1/2 只有冷却（用户设定原文）

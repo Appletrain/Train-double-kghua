@@ -83,8 +83,8 @@ public final class WardenMusicClient {
             super(event, SoundSource.MASTER, SoundInstance.createUnseededRandom());
             this.looping = false; // 单次播放；轮播由 WardenMusicClient.tick() 驱动
             this.delay = 0;
-            // 12-14：1/6 在多数主音量下几乎听不见；恢复到可听但不刺耳的音量。
-            this.volume = 0.75F;
+            // 12-14：0.75；3.5.6 用户口径：600 怒以上持续音效降到原来的 25%（0.1875）。
+            this.volume = com.cowboymod.warden.WardenConstants.MUSIC_VOLUME;
             this.pitch = 1.0F;
             this.relative = true;
             this.attenuation = SoundInstance.Attenuation.NONE;

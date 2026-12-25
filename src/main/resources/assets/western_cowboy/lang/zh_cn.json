@@ -131,6 +131,7 @@
   "message.western_cowboy.warden.sonic_bomb.hits": "音波命中 %s 名玩家",
   "hud.western_cowboy.warden.current_skill": "当前技能：%s",
   "hud.western_cowboy.warden.anger": "愤怒值：%s",
+  "hud.western_cowboy.warden.shield_layers": "尖啸护体：%s层",
   "hud.western_cowboy.warden.stored_anger": "储存愤怒值：%s",
   "hud.western_cowboy.warden.no_shrieker": "未放置尖啸体",
   "hud.western_cowboy.warden.ready": "已就绪",
