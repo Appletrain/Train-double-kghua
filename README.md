@@ -105,6 +105,10 @@
 
 [网站接入说明与展示组件](docs/player-sync/README.md) 支持按服查看 Core 2.7 的同步状态。WebBridge 提供 `playerSync.status` 查询、`server.info` 附加字段和协商后的心跳推送。
 
+### 地图作者写入（Core 配置提交协议 v1）
+
+WebBridge 提供 `map.authors.get` / `map.authors.set`（均要求 `gameId` 为 NPC 管理员，与 `config.get`/`config.set` 一致），用于写 `habitrain_core.json` 的 `modeMapVote.maps.<mapId>.author`（即游戏内地图设置「介绍设置」的地图作者字段，显示在开局登车票上）。写入严格经 Core 2.2.0 的 `ConfigManager.submitPatch` + `ConfigPatch` v1：只提交 `modeMapVote.maps.<id>.author` 的最小 delta，scope 为 `BACKPACK_MAP_VOTE`，支持可选 `baseRevision` 乐观锁（冲突返回 `E_CONFLICT`），作者文本由核心 `MapVoteEntry.normalizeAuthor` 归一化（单行、≤64 字符），由核心完成 schema 校验、原子写盘、`.bak` 轮换与 revision 刷新；不直接改写 `config/habitrain_core.json` 文件，也不修改上游源码。保存成功后按核心 `ConfigSubmissionService` 同序使地图介绍缓存失效、广播 `MapVoteProfilePayload` 与 `FullConfigSyncPayload`，客户端登车票作者即时生效。空字符串表示清除作者（`patch.remove`）；未知地图 ID 整批拒绝、不新建条目；核心版本不含作者字段时返回 `E_UNSUPPORTED`。hello caps 声明 `map.authors`。
+
 ### 关键安全与可靠性口径
 
 1. **WebBridge 传输策略（安全优先；网站需同步升级）**：`web_bridge.enabled` 仅在显式为布尔 `true` 时启用（缺失或非布尔值一律默认关闭）。默认允许 `wss://` 以及回环地址（`127.0.0.1` / `localhost` / `[::1]`）的 `ws://`；非回环明文 `ws://` 默认拒绝连接，除非在 `web_bridge.allow_insecure_ws` 显式设为 `true`（默认 `false`）。`config.set` 写入前校验字符串字段类型及 `url`/`allow_insecure_ws` 端点合法性。`WebSocketClient` 串行化发送队列并检查异步 Future，且强制要求 `hello_ok` 后才分发 `req`。回调绑定原服务器、客户端、会话及连接代次，在排队和执行时都复查。

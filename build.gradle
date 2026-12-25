@@ -122,6 +122,7 @@ tasks.withType(Test).configureEach {
     worldStorageAndSettlementSelfTest: 'com.kghua.npcai.service.WorldStorageAndSettlementSelfTest',
     securityAndProtocolSelfTest: 'com.kghua.npcai.webbridge.SecurityAndProtocolSelfTest',
     playerSyncViewSelfTest: 'com.kghua.npcai.webbridge.PlayerSyncViewSelfTest',
+    mapAuthorsSelfTest: 'com.kghua.npcai.webbridge.handlers.MapAuthorsHandlerSelfTest',
     gameplayAndAssetsSelfTest: 'com.cowboymod.GameplayAndAssetsSelfTest',
     connectionScopeSelfTest: 'com.kghua.npcai.webbridge.ConnectionScopeSelfTest',
     durableOutboxSelfTest: 'com.kghua.npcai.webbridge.DurableOutboxSelfTest',

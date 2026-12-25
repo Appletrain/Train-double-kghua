@@ -21,6 +21,7 @@ import com.kghua.npcai.webbridge.handlers.GameHandler;
 import com.kghua.npcai.webbridge.handlers.LotteryHandler;
 import com.kghua.npcai.webbridge.handlers.MailHandler;
 import com.kghua.npcai.webbridge.handlers.MailRewardAckHandler;
+import com.kghua.npcai.webbridge.handlers.MapAuthorsHandler;
 import com.kghua.npcai.webbridge.handlers.MatchHandler;
 import com.kghua.npcai.webbridge.handlers.PlayerHandler;
 import com.kghua.npcai.webbridge.handlers.PredictHandler;
@@ -53,6 +54,10 @@ public final class CommandDispatcher {
         ConfigHandler config = new ConfigHandler();
         register("config.get", config);
         register("config.set", config);
+        // 3.5.5：地图作者（habitrain_core.json → modeMapVote.maps.<id>.author），走 Core 配置提交协议 v1
+        MapAuthorsHandler mapAuthors = new MapAuthorsHandler();
+        register(MapAuthorsHandler.CMD_GET, mapAuthors);
+        register(MapAuthorsHandler.CMD_SET, mapAuthors);
         AdminHandler admin = new AdminHandler();
         register("admin.check", admin);
         register("admin.playerList", admin);

@@ -278,6 +278,7 @@ public final class WebBridge {
                         caps.add("game.endAck");
                         caps.add("mail.rewardAck");
                         caps.add("kcard.reqId");
+                        caps.add("map.authors");
                         hello.add("caps", caps);
                         hello.addProperty("version", modVersion());
                         JsonObject s = new JsonObject();
