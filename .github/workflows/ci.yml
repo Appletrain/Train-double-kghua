@@ -1,0 +1,27 @@
+name: Workspace Trigger
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  trigger-workspace-build:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Request a full Appletrain release for this commit
+        env:
+          GH_TOKEN: ${{ secrets.APPLETRAIN_CI_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Configure APPLETRAIN_CI_TOKEN with Contents write access to Appletrain/appletrain-workspace."
+            exit 1
+          fi
+          gh api --method POST repos/Appletrain/appletrain-workspace/dispatches \
+            -f event_type=mod-updated -f 'client_payload[mod_id]=train-double-kghua' \
+            -f "client_payload[repo]=$GITHUB_REPOSITORY" -f "client_payload[sha]=$GITHUB_SHA" \
+            -f "client_payload[ref]=$GITHUB_REF"
