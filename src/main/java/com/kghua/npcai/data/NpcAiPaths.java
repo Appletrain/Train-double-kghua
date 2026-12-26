@@ -6,9 +6,12 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -94,6 +97,10 @@ public final class NpcAiPaths {
 
     private static void migrateLegacyIfNeeded(Path targetWorldRoot) {
         Path legacyRoot = FabricLoader.getInstance().getGameDir().resolve(DIR_NAME).toAbsolutePath().normalize();
+        migrateLegacyIfNeeded(legacyRoot, targetWorldRoot);
+    }
+
+    static void migrateLegacyIfNeeded(Path legacyRoot, Path targetWorldRoot) {
         if (legacyRoot.equals(targetWorldRoot) || !Files.isDirectory(legacyRoot)) {
             return;
         }
@@ -101,7 +108,21 @@ public final class NpcAiPaths {
         if (Files.exists(marker)) {
             return;
         }
+        // Reserve outside the old directory so a read-only source can still be associated
+        // with its first world. Never overwrite an existing (even incomplete) reservation.
+        Path pending = legacyRoot.resolveSibling("." + DIR_NAME + ".migration_pending");
+        String owner = "migrating_to=" + targetWorldRoot + "\n";
         try {
+            try {
+                Files.writeString(pending, owner, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE,
+                        StandardOpenOption.SYNC);
+            } catch (FileAlreadyExistsException exists) {
+                if (!owner.equals(Files.readString(pending))) {
+                    NpcAiLog.LOGGER.warn("Legacy npctalltome migration reserved elsewhere or incomplete: {}", pending);
+                    return;
+                }
+            }
+            if (Files.exists(marker)) return;
             Files.createDirectories(targetWorldRoot);
             try (var stream = Files.walk(legacyRoot)) {
                 for (Path src : stream.toList()) {
@@ -114,17 +135,21 @@ public final class NpcAiPaths {
                     if (Files.isDirectory(src)) {
                         Files.createDirectories(dst);
                     } else if (!Files.exists(dst)) {
-                        Path parent = dst.getParent();
-                        if (parent != null) {
-                            Files.createDirectories(parent);
+                        // A restart skips published files, so never publish a partial copy.
+                        Path tmp = Files.createTempFile(dst.getParent(), ".npc-migration-", ".tmp");
+                        try {
+                            Files.copy(src, tmp, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+                            Files.move(tmp, dst);
+                        } finally {
+                            Files.deleteIfExists(tmp);
                         }
-                        Files.copy(src, dst, StandardCopyOption.COPY_ATTRIBUTES);
                     }
                 }
             }
             AtomicFiles.writeString(marker, "migrated_to=" + targetWorldRoot + "\n");
+            Files.deleteIfExists(pending);
             NpcAiLog.LOGGER.info("Migrated legacy npctalltome data from {} to {}", legacyRoot, targetWorldRoot);
-        } catch (IOException e) {
+        } catch (IOException | UncheckedIOException e) {
             NpcAiLog.LOGGER.error("Failed migrating legacy npctalltome data from {} to {}", legacyRoot, targetWorldRoot, e);
         }
     }

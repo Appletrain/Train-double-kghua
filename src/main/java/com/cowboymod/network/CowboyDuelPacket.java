@@ -45,13 +45,17 @@ public record CowboyDuelPacket(UUID targetUuid) implements CustomPacketPayload {
     private static void handle(ServerPlayer player, UUID targetUuid) {
         String errorKey = WesternCowboyComponent.tryStartDuelFor(player, targetUuid);
         if (errorKey != null) {
+            if ("error.not_enough_gold".equals(errorKey) || "error.too_far".equals(errorKey)) {
+                var rules = CowboyDuelRulesS2C.configured();
+                player.sendSystemMessage("error.not_enough_gold".equals(errorKey)
+                        ? rules.costError() : rules.rangeError(), true);
+                return;
+            }
             String msg = switch (errorKey) {
                 case "error.ineligible" -> "§c只有对局中存活的牛仔可以发起决斗";
                 case "error.arena_busy" -> "§c决斗场正在使用";
                 case "error.cooldown" -> "§c决斗冷却中";
                 case "error.safe_time" -> "§c安全时间内无法发起决斗";
-                case "error.not_enough_gold" -> "§c金币不足（需要200）";
-                case "error.too_far" -> "§c目标太远（18格内）";
                 case "error.not_on_ground" -> "§c目标不在地面上";
                 case "error.madness" -> "§c对方已经疯魔了，我打不过他。";
                 case "error.otherworld" -> "§c对方正身处里世界，无法拉入决斗。";

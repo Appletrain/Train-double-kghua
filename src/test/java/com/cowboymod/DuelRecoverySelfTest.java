@@ -4,8 +4,11 @@ import com.cowboymod.DuelRecoveryStore.Phase;
 import com.cowboymod.DuelRecoveryStore.RecoveryEntry;
 import com.cowboymod.DuelRecoveryStore.RecoveryResult;
 import com.cowboymod.DuelRecoveryStore.Receipt;
+import com.cowboymod.network.CowboyDuelRulesS2C;
 import com.kghua.npcai.data.NpcAiPaths;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.level.Level;
 
 import java.lang.reflect.Field;
@@ -22,7 +25,9 @@ public final class DuelRecoverySelfTest {
     public static void main(String[] args) throws Exception {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
+        rulesRoundTrip();
         isolated(DuelRecoverySelfTest::preparationFailure);
+        isolated(DuelRecoverySelfTest::effectRollback);
         isolated(DuelRecoverySelfTest::pairMustCommitBeforeEffects);
         isolated(DuelRecoverySelfTest::inactiveRestartRestoresAssetsOnly);
         isolated(DuelRecoverySelfTest::modifierFailureRetriesWithoutInventoryOverwrite);
@@ -41,6 +46,39 @@ public final class DuelRecoverySelfTest {
         isolated(DuelRecoverySelfTest::postReplaceFailureFreezesStaleMemory);
         isolated(DuelRecoverySelfTest::resolutionCleanupAndAwardFailuresStillRecoverBoth);
         isolated(DuelRecoverySelfTest::sameCoordinatesInOtherDimensionAreOutsideArena);
+    }
+
+    private static void rulesRoundTrip() {
+        var rules = new CowboyDuelRulesS2C(250, 24);
+        var buf = new net.minecraft.network.RegistryFriendlyByteBuf(
+                io.netty.buffer.Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
+        try {
+            CowboyDuelRulesS2C.CODEC.encode(buf, rules);
+            var decoded = CowboyDuelRulesS2C.CODEC.decode(buf);
+            require(rules.equals(decoded) && !buf.isReadable() && decoded.withinRange(20 * 20),
+                    "Configured duel rules must survive a packet round trip");
+            require(decoded.costError().getString().contains("250") && decoded.rangeError().getString().contains("24"),
+                    "Fee and range error messages must match the server rules");
+        } finally {
+            buf.release();
+        }
+    }
+
+    private static void effectRollback(Path root) {
+        require(!WesternCowboyComponent.canAffordDuel(199) && WesternCowboyComponent.canAffordDuel(200),
+                "Default fee must be checked before starting a session");
+        var speed = new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 600, 0);
+        speed.update(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 200, 1, true, false, false));
+        var original = speed.save();
+        var snapshot = WesternCowboyComponent.EffectSnapshot.capture(List.of(speed));
+        var active = new java.util.HashMap<>(Map.of(MobEffects.MOVEMENT_SPEED, speed));
+        snapshot.restore(active, key -> { throw new AssertionError("Removed unchanged effect"); },
+                effect -> { throw new AssertionError("Reapplied unchanged effect"); });
+        active.clear();
+        active.put(MobEffects.MOVEMENT_SLOWDOWN, new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 5));
+        snapshot.restore(active, active::remove, effect -> active.put(effect.getEffect(), effect));
+        require(active.size() == 1 && original.equals(active.get(MobEffects.MOVEMENT_SPEED).save()),
+                "Failed start lost original effect duration, amplifier, flags or hidden effect");
     }
 
     private static void preparationFailure(Path root) throws Exception {

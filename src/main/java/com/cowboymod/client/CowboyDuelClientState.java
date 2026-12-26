@@ -1,11 +1,12 @@
 package com.cowboymod.client;
 
 import com.cowboymod.WesternCowboyComponent.DuelState;
+import com.cowboymod.network.CowboyDuelRulesS2C;
 import com.cowboymod.network.CowboyDuelSyncS2C;
 
 /**
  * Client-only cache for duel HUD countdown, timer, cooldown, and shield layers.
- * Populated exclusively via {@link CowboyDuelSyncS2C} and cleared on disconnect.
+ * HUD state resets per match. Server rules persist until the connection ends.
  */
 public final class CowboyDuelClientState {
     private static DuelState duelState = DuelState.IDLE;
@@ -14,7 +15,17 @@ public final class CowboyDuelClientState {
     private static int cooldownTicks = 0;
     private static int shieldLayers = 0;
 
+    private static CowboyDuelRulesS2C rules = CowboyDuelRulesS2C.DEFAULTS;
+
     private CowboyDuelClientState() {}
+
+    public static CowboyDuelRulesS2C rules() {
+        return rules;
+    }
+
+    public static void setRules(CowboyDuelRulesS2C payload) {
+        rules = payload;
+    }
 
     public static void apply(CowboyDuelSyncS2C payload) {
         DuelState[] values = DuelState.values();

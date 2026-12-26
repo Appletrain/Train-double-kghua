@@ -2,6 +2,7 @@ package com.cowboymod;
 
 import com.cowboymod.entity.CowboyPuppetEntity;
 import com.cowboymod.network.CowboyDuelPacket;
+import com.cowboymod.network.CowboyDuelRulesS2C;
 import com.cowboymod.network.CowboyDuelSyncS2C;
 import com.cowboymod.network.SkinIconUploadPacket;
 import com.kghua.npcai.data.NpcAiPaths;
@@ -58,6 +59,7 @@ public class CowboyMod implements ModInitializer {
         CowboyMechanics.register();
         CowboyDuelPacket.register();
         CowboyDuelSyncS2C.registerType();
+        CowboyDuelRulesS2C.register();
         SkinIconUploadPacket.register();
 
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {

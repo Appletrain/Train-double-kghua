@@ -129,7 +129,6 @@ public final class CrateTradeService {
         if (items.size() == 0 || items.size() > MAX_ITEMS) {
             throw new WebException("E_VALIDATION", BAD_ITEM_MSG);
         }
-        HabiAssets.requireReady();
 
         // 解析参数并计算摘要（不修改库存）
         List<Entry> parsed = new ArrayList<>(items.size());
@@ -158,10 +157,6 @@ public final class CrateTradeService {
                 || (!KIND_CRATE.equals(kind) && !KIND_KEY.equals(kind))) {
                 throw new WebException("E_VALIDATION", BAD_ITEM_MSG);
             }
-            LotteryOperations.Crate entry = findCrate(crateId);
-            if (entry == null || entry.archived()) {
-                throw new WebException("E_UNKNOWN_CRATE", UNKNOWN_CRATE_MSG);
-            }
             parsed.add(new Entry(gameId, kind, crateId, delta));
             digestRaw.append('|').append(gameId).append(':').append(kind).append(':').append(crateId).append(':').append(delta);
         }
@@ -175,6 +170,14 @@ public final class CrateTradeService {
             return r;
         }
         return tx.execute(() -> {
+            // Only new orders depend on current availability. Committed retries use the original digest.
+            HabiAssets.requireReady();
+            for (Entry e : parsed) {
+                LotteryOperations.Crate entry = findCrate(e.crateId);
+                if (entry == null || entry.archived()) {
+                    throw new WebException("E_UNKNOWN_CRATE", UNKNOWN_CRATE_MSG);
+                }
+            }
             Map<String, UUID> identities = new LinkedHashMap<>();
             List<Mutation> mutations = new ArrayList<>();
             for (Entry e : parsed) {

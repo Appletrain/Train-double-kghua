@@ -22,6 +22,8 @@ public final class WorldStorageAndSettlementSelfTest {
         Path world1 = Files.createTempDirectory("npcai-world1-");
         Path world2 = Files.createTempDirectory("npcai-world2-");
         try {
+            com.kghua.npcai.data.LegacyMigrationSelfTest.run(world1.resolve("migration"));
+
             // 1) World save isolation across two singleplayer worlds
             NpcAiPaths.setTestRoot(world1);
             UUID alice = UUID.randomUUID();
@@ -80,6 +82,24 @@ public final class WorldStorageAndSettlementSelfTest {
                 digestRejected = "E_VALIDATION".equals(expected.code);
             }
             require(digestRejected, "Mismatched request digest must be rejected");
+
+            // Replay a committed transfer with no live catalog or server. Never touch inventory.
+            var order = com.google.gson.JsonParser.parseString("""
+                {"settleId":"retired-order","items":[{"gameId":"Alice","kind":"crate","crateId":"retired","delta":-1}]}
+                """).getAsJsonObject();
+            var completed = SettlementLedger.start("crate.transfer", "retired-order", "crates|Alice:crate:retired:-1");
+            completed.commit("items=1");
+            NpcAiPaths.resetCaches();
+            var replay = CrateTradeService.transfer(null, order);
+            require(replay.get("duplicate").getAsBoolean() && !replay.get("applied").getAsBoolean(),
+                    "A committed order must be recognized without a live crate catalog");
+            order.getAsJsonArray("items").get(0).getAsJsonObject().addProperty("delta", -2);
+            try {
+                CrateTradeService.transfer(null, order);
+                throw new AssertionError("Different transfer accepted against a completed order");
+            } catch (WebException expected) {
+                require("E_VALIDATION".equals(expected.code), "Digest mismatch must precede catalog lookup");
+            }
 
             // Simulate clean abort after preflight error -> allows retry
             String retryId = "settle-retry";

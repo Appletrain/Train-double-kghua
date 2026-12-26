@@ -3,6 +3,7 @@ package com.cowboymod;
 import com.habitrain.core.api.role.v3.MechanicIds;
 import com.cowboymod.DuelRecoveryStore.RecoveryEntry;
 import com.cowboymod.entity.CowboyPuppetEntity;
+import com.cowboymod.network.CowboyDuelRulesS2C;
 import com.cowboymod.network.CowboyDuelSyncS2C;
 import com.cowboymod.warden.WardenDarknessService;
 import com.cowboymod.warden.WardenRuntime;
@@ -16,7 +17,9 @@ import io.wifi.starrailexpress.cca.ParticipationComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.content.entity.PlayerBodyEntity;
 import io.wifi.starrailexpress.network.ServerPacketPreconditions;
+import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
@@ -46,6 +49,7 @@ import org.agmas.harpymodloader.component.WorldModifierComponent;
 import org.agmas.harpymodloader.modifiers.SREModifier;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 public class WesternCowboyComponent {
     private static final Map<UUID, WesternCowboyComponent> STORE = new ConcurrentHashMap<>();
@@ -72,7 +76,6 @@ public class WesternCowboyComponent {
     private static int cooldownTicks() { return Math.max(1, CowboyConfig.duelCooldownSeconds) * 20; }
     private static int countdownTicksConfig() { return Math.max(1, CowboyConfig.countdownSeconds) * 20; }
     private static int duelDurationTicksConfig() { return Math.max(5, CowboyConfig.duelDurationSeconds) * 20; }
-    private static double maxTargetDistanceConfig() { return Math.max(1.0D, CowboyConfig.maxTargetDistance); }
 
     private static volatile net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> spellbreakStanceCache;
 
@@ -420,7 +423,14 @@ public class WesternCowboyComponent {
         private final ServerPlayer player;
         private List<ItemStack> decoded;
 
-        private PlayerRecoveryActions(ServerPlayer player) { this.player = player; }
+        private final EffectSnapshot rollbackEffects;
+
+        private PlayerRecoveryActions(ServerPlayer player) { this(player, null); }
+
+        private PlayerRecoveryActions(ServerPlayer player, EffectSnapshot rollbackEffects) {
+            this.player = player;
+            this.rollbackEffects = rollbackEffects;
+        }
 
         @Override
         public Object participantIdentity() { return player; }
@@ -527,8 +537,10 @@ public class WesternCowboyComponent {
             // Fully decode before the first mutation, including retries using a fresh adapter.
             if (decoded == null) decoded = DuelRecoveryStore.deserializeItems(e.itemSnbt,
                     player.getServer().registryAccess());
-            clearDuelEffects(player);
-            player.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
+            if (rollbackEffects == null) {
+                clearDuelEffects(player);
+                player.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
+            }
             player.getInventory().clearContent();
             for (int i = 0; i < decoded.size(); i++) player.getInventory().setItem(i, decoded.get(i).copy());
             player.getInventory().setChanged();
@@ -560,7 +572,10 @@ public class WesternCowboyComponent {
         }
 
         @Override
-        public void saveAndConfirmRestored(RecoveryEntry e) throws Exception { saveWithReceipt(e, "RESTORED"); }
+        public void saveAndConfirmRestored(RecoveryEntry e) throws Exception {
+            if (rollbackEffects != null) rollbackEffects.restore(player);
+            saveWithReceipt(e, "RESTORED");
+        }
 
         // Keep the verified receipt after journal deletion. It is inert and is retired only when
         // a subsequent fully snapshotted duel starts; removing it earlier adds a commit window.
@@ -635,6 +650,36 @@ public class WesternCowboyComponent {
         this.cowboyUuid = uuid;
     }
 
+    // Only retained during synchronous start. A successful duel still clears outside effects.
+    private Map<UUID, EffectSnapshot> preparingEffects = Map.of();
+
+    record EffectSnapshot(Map<Holder<MobEffect>, MobEffectInstance> original) {
+        static EffectSnapshot capture(Collection<MobEffectInstance> active) {
+            Map<Holder<MobEffect>, MobEffectInstance> saved = new HashMap<>();
+            for (MobEffectInstance instance : active) {
+                // The normal copy constructor drops hidden, longer-running weaker effects.
+                var copy = MobEffectInstance.load((CompoundTag) instance.save());
+                saved.put(instance.getEffect(), Objects.requireNonNull(copy, "Invalid duel effect snapshot"));
+            }
+            return new EffectSnapshot(Map.copyOf(saved));
+        }
+
+        void restore(ServerPlayer player) {
+            restore(player.getActiveEffectsMap(), player::removeEffect, effect -> player.forceAddEffect(effect, null));
+        }
+
+        void restore(Map<Holder<MobEffect>, MobEffectInstance> active, Consumer<Holder<MobEffect>> remove,
+                     Consumer<MobEffectInstance> add) {
+            for (var key : List.copyOf(active.keySet())) {
+                if (!original.containsKey(key)) remove.accept(key);
+            }
+            original.forEach((key, effect) -> {
+                var current = active.get(key);
+                if (current == null || !current.save().equals(effect.save())) add.accept(effect);
+            });
+        }
+    }
+
     private static void applyDuelEffects(ServerPlayer p) {
         if (p == null) return;
         var spellbreak = spellbreakStance();
@@ -678,14 +723,7 @@ public class WesternCowboyComponent {
             }
         }
 
-        if (duelState == DuelState.PREPARING) {
-            // 拉取瞬间即施加破法；准备阶段每 tick 续上，直到倒计时/决斗阶段接管。
-            ServerPlayer prepSp = server.getPlayerList().getPlayer(cowboyUuid);
-            if (prepSp != null) applyDuelEffects(prepSp);
-            ServerPlayer prepTsp = getTargetPlayer(server);
-            if (prepTsp != null) applyDuelEffects(prepTsp);
-            return;
-        }
+        if (duelState == DuelState.PREPARING) return;
 
         if (duelState != DuelState.COUNTDOWN && duelState != DuelState.FIGHTING) {
             return;
@@ -838,8 +876,7 @@ public class WesternCowboyComponent {
             return "error.target";
         }
         if (MechanicIds.isImmune(tsp, game.getRole(tsp).identifier(), MechanicIds.DUEL)) return "error.target";
-        double maxDist = maxTargetDistanceConfig();
-        if (sp.distanceToSqr(tsp) > maxDist * maxDist) return "error.too_far";
+        if (!CowboyDuelRulesS2C.configured().withinRange(sp.distanceToSqr(tsp))) return "error.too_far";
         if (!WardenRuntime.isWarden(tsp) && isPsychoActive(tsp)) {
             CowboyLog.LOGGER.info("Duel blocked by psycho: target={} psychoTicks={}",
                     tsp.getName().getString(), psychoTicks(tsp));
@@ -855,6 +892,15 @@ public class WesternCowboyComponent {
             return "error.target";
         }
 
+        try {
+            if (!canAffordDuel(SREPlayerShopComponent.KEY.get(sp).balance)) return "error.not_enough_gold";
+            preparingEffects = Map.of(cowboyUuid, EffectSnapshot.capture(sp.getActiveEffects()),
+                    targetUuid, EffectSnapshot.capture(tsp.getActiveEffects()));
+        } catch (Exception ex) {
+            CowboyLog.LOGGER.error("Duel start refused: cannot check balance or snapshot participant effects", ex);
+            return "error.target";
+        }
+
         duelState = DuelState.PREPARING; // Rollback must work before isInArena/COUNTDOWN.
         arenaLevel = w;
         arenaLevelKey = w.dimension();
@@ -867,9 +913,6 @@ public class WesternCowboyComponent {
         PLAYER_WORLDS.put(targetUuid, w.dimension());
         String matchId = MATCHES.computeIfAbsent(w.dimension(), ignored -> UUID.randomUUID().toString());
         try {
-            // 拉取瞬间（进入 PREPARING 的第一步）双方立即获得破法：禁开背包 + 禁技能。
-            applyDuelEffects(sp);
-            applyDuelEffects(tsp);
             cowDim = sp.serverLevel().dimension();
             cowPos = sp.position();
             cowYaw = sp.getYRot();
@@ -893,12 +936,6 @@ public class WesternCowboyComponent {
             }
             goldCharged = true;
             duelCooldownTicks = cooldownTicks();
-            WardenDarknessService.clearFor(sp);
-            WardenDarknessService.clearFor(tsp);
-            sp.removeEffect(MobEffects.DARKNESS);
-            sp.removeEffect(MobEffects.BLINDNESS);
-            tsp.removeEffect(MobEffects.DARKNESS);
-            tsp.removeEffect(MobEffects.BLINDNESS);
             DuelArenaBuilder.build(w);
             expandPlayArea(w);
             clearCapturedMods(sp, savedCowboyMods);
@@ -909,11 +946,16 @@ public class WesternCowboyComponent {
             clearAndGun(tsp);
             tp(sp, w, CowboyConfig.spawnAX, CowboyConfig.spawnAY, CowboyConfig.spawnAZ, CowboyConfig.spawnAYaw);
             tp(tsp, w, CowboyConfig.spawnBX, CowboyConfig.spawnBY, CowboyConfig.spawnBZ, CowboyConfig.spawnBYaw);
+            applyDuelEffects(sp);
+            applyDuelEffects(tsp);
             duelState = DuelState.COUNTDOWN;
             countdownTicks = countdownTicksConfig();
             duelTimerTicks = duelDurationTicksConfig();
             isInArena = true;
             syncBoth(w.getServer());
+            WardenDarknessService.clearFor(sp);
+            WardenDarknessService.clearFor(tsp);
+            preparingEffects = Map.of();
             return null;
         } catch (Throwable t) {
             CowboyLog.LOGGER.error("Failed starting duel cleanly, rolling back PREPARING session", t);
@@ -1141,6 +1183,7 @@ public class WesternCowboyComponent {
             }
         } finally {
             saved.clear();
+            preparingEffects = Map.of();
             savedCowboyMods = savedTargetMods = null;
             duelState = DuelState.IDLE;
             duelTargetUuid = null;
@@ -1154,12 +1197,12 @@ public class WesternCowboyComponent {
     private void restoreParticipant(MinecraftServer server, UUID uuid, boolean isCowboy,
                                     boolean matchEnded, ResourceLocation voodooReason, boolean notifyWinShield) {
         // Isolate each participant: one failure must not skip the other or erase its journal.
+        EffectSnapshot effects = preparingEffects.get(uuid);
+        ServerPlayer player = server.getPlayerList().getPlayer(uuid);
         try {
             RecoveryEntry entry = DuelRecoveryStore.get(uuid);
             if (entry == null) {
-                // Preparation may fail before snapshots were committed; still clear any 破法 applied at pull.
-                ServerPlayer player = server.getPlayerList().getPlayer(uuid);
-                if (player != null) clearDuelEffects(player);
+                if (player != null && effects == null) clearDuelEffects(player);
                 return;
             }
             if (matchEnded) {
@@ -1170,16 +1213,18 @@ public class WesternCowboyComponent {
                 DuelRecoveryStore.markPendingDeath(uuid,
                         DUEL_DESERT_REASON.equals(voodooReason) ? "desert" : "loss");
             }
-            ServerPlayer player = server.getPlayerList().getPlayer(uuid);
             if (player == null) return;
             DuelRecoveryStore.RecoveryResult result = DuelRecoveryStore.recover(uuid,
-                    new PlayerRecoveryActions(player), !matchEnded && sameActiveMatch(server, entry));
+                    new PlayerRecoveryActions(player, effects), !matchEnded && sameActiveMatch(server, entry));
             if (notifyWinShield && result != DuelRecoveryStore.RecoveryResult.NEEDS_RECONCILIATION
                     && !matchEnded && sameActiveMatch(server, entry)) {
                 player.sendSystemMessage(Component.literal("§a决斗胜利！获得一层护盾"), false);
             }
         } catch (Exception ex) {
             CowboyLog.LOGGER.error("Failed restoring duel participant {}; retained snapshot, duel={}", uuid, duelId, ex);
+        } finally {
+            // PREPARED and failed journal reads can bypass the inventory recovery callbacks.
+            if (player != null && effects != null) effects.restore(player);
         }
     }
 
@@ -1245,11 +1290,15 @@ public class WesternCowboyComponent {
         }
     }
 
+    static boolean canAffordDuel(int balance) {
+        return CowboyConfig.duelCostGold >= 0 && balance >= CowboyConfig.duelCostGold;
+    }
+
     private boolean deductGold(ServerPlayer sp) {
         try {
             var wallet = SREPlayerShopComponent.KEY.get(sp);
             int cost = CowboyConfig.duelCostGold;
-            if (cost < 0 || wallet.balance < cost) return false;
+            if (!canAffordDuel(wallet.balance)) return false;
             int expected = wallet.balance - cost;
             try {
                 wallet.mutateBalance(-cost, LedgerCategory.ROLE_SKILL_COST, DUEL_COST, null);

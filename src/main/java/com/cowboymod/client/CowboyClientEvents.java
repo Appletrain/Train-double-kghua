@@ -14,6 +14,7 @@ import com.cowboymod.kcard.client.KcardWearClientCache;
 import com.cowboymod.modifier.CowboyModifiers;
 import com.cowboymod.modifier.ModifierUtil;
 import com.cowboymod.network.CowboyDuelPacket;
+import com.cowboymod.network.CowboyDuelRulesS2C;
 import com.cowboymod.warden.client.WardenAnimClient;
 import com.cowboymod.warden.client.WardenAnimRenderer;
 import com.cowboymod.warden.client.WardenClient;
@@ -96,6 +97,7 @@ public final class CowboyClientEvents {
             YuebingBoomRenderer.clear();
             switch (context.trigger()) {
                 case CONNECTION_INIT, DISCONNECT -> {
+                    applyDuelRules(CowboyDuelRulesS2C.DEFAULTS);
                     YiyiBladeActionClient.clear();
                     KcardWearClientCache.clear();
                     KcardCabinetClientCache.clear();
@@ -112,14 +114,21 @@ public final class CowboyClientEvents {
         }
     }
 
+    static void applyDuelRules(CowboyDuelRulesS2C rules) {
+        CowboyDuelClientState.setRules(rules);
+        registerDuelPanel(); // Replace the same panel ID so the static header reflects this server.
+    }
+
     private static void registerDuelPanel() {
+        var rules = CowboyDuelClientState.rules();
         RoleInventoryPanelSpec.Registry.register(new RoleInventoryPanelSpec.PlayerAvatarGridSpec(
-                CowboyMod.COWBOY_ROLE_ID, 200, Component.translatable("cowboy.duel.select_target"),
+                CowboyMod.COWBOY_ROLE_ID, 200,
+                Component.translatable("cowboy.duel.select_with_rules", rules.costGold(), rules.distanceText()),
                 player -> SREGameWorldComponent.KEY.get(player.level()).isRole(player, CowboyMod.WESTERN_COWBOY),
                 (player, id, alive) -> {
                     var target = player.level().getPlayerByUUID(id);
                     return target != null && target != player && target.isAlive() && !target.isSpectator()
-                            && player.distanceToSqr(target) <= 18.0 * 18.0
+                            && rules.withinRange(player.distanceToSqr(target))
                             && player.connection.getListedOnlinePlayers().contains(player.connection.getPlayerInfo(id));
                 },
                 (graphics, id, x, y, size) -> {

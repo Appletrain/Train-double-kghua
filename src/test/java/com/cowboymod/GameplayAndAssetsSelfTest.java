@@ -3,6 +3,7 @@ package com.cowboymod;
 import com.cowboymod.client.CowboyDuelClientState;
 import com.cowboymod.modifier.FortuneWithdrawalTest;
 import com.cowboymod.modifier.ScapegoatHandler;
+import com.cowboymod.network.CowboyDuelRulesS2C;
 import com.cowboymod.network.CowboyDuelSyncS2C;
 import com.google.gson.JsonParser;
 import com.habitrain.lottery.api.skin.SkinRegistrar;
@@ -33,6 +34,26 @@ public final class GameplayAndAssetsSelfTest {
 
         // 1) P2-01 Cost & Client HUD isolated state
         require(CowboyConfig.duelCostGold == 200, "Duel cost must remain 200 gold");
+        var defaults = CowboyDuelClientState.rules();
+        require(defaults.costGold() == 200 && defaults.withinRange(18 * 18) && !defaults.withinRange(20 * 20),
+                "Legacy server defaults changed");
+        try {
+            CowboyConfig.duelCostGold = 250;
+            CowboyConfig.maxTargetDistance = 24;
+            var configured = CowboyDuelRulesS2C.configured();
+            CowboyDuelClientState.setRules(configured);
+            CowboyDuelClientState.clear();
+            require(CowboyDuelClientState.rules().costGold() == 250
+                    && CowboyDuelClientState.rules().withinRange(20 * 20)
+                    && configured.withinRange(24 * 24) && !configured.withinRange(24 * 24 + 1)
+                    && "24".equals(configured.distanceText()), "Panel must use the server's configured rules");
+            require(!WesternCowboyComponent.canAffordDuel(249) && WesternCowboyComponent.canAffordDuel(250),
+                    "Configured fee boundary mismatch");
+        } finally {
+            CowboyConfig.duelCostGold = defaults.costGold();
+            CowboyConfig.maxTargetDistance = defaults.maxDistance();
+            CowboyDuelClientState.setRules(CowboyDuelRulesS2C.DEFAULTS);
+        }
         CowboyDuelClientState.apply(new CowboyDuelSyncS2C(
             WesternCowboyComponent.DuelState.COUNTDOWN.ordinal(), 60, 700, 0, 2));
         require(CowboyDuelClientState.getDuelState() == WesternCowboyComponent.DuelState.COUNTDOWN, "HUD state mismatch");

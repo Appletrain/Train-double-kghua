@@ -77,11 +77,13 @@ public class CowboyConfig {
     ));
 
     // ===== Duel Timings =====
+    public static final int DEFAULT_DUEL_COST_GOLD = 200;
+    public static final double DEFAULT_MAX_TARGET_DISTANCE = 18.0;
     public static int duelCooldownSeconds = 240;    // 4 minutes
-    public static int duelCostGold = 200;
+    public static int duelCostGold = DEFAULT_DUEL_COST_GOLD;
     public static int countdownSeconds = 3;          // 3-2-1 countdown
     public static int duelDurationSeconds = 35;      // max duel time
-    public static double maxTargetDistance = 18.0;   // blocks
+    public static double maxTargetDistance = DEFAULT_MAX_TARGET_DISTANCE;   // blocks
 
     public static void load() {
         Path configPath = configPath();
@@ -333,9 +335,9 @@ public class CowboyConfig {
                 "48,0,96"
         ));
         int duelCooldownSeconds = 240;
-        int duelCostGold = 200;
+        int duelCostGold = DEFAULT_DUEL_COST_GOLD;
         int countdownSeconds = 3;
         int duelDurationSeconds = 35;
-        double maxTargetDistance = 18.0;
+        double maxTargetDistance = DEFAULT_MAX_TARGET_DISTANCE;
     }
 }

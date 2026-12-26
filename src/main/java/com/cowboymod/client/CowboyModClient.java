@@ -3,6 +3,7 @@ package com.cowboymod.client;
 import com.cowboymod.CowboyMod;
 import com.cowboymod.entity.CowboyPuppetEntity;
 import com.cowboymod.modifier.StorageGuard;
+import com.cowboymod.network.CowboyDuelRulesS2C;
 import com.cowboymod.network.CowboyDuelSyncS2C;
 import io.wifi.starrailexpress.api.CoinDisplayApi;
 import io.wifi.starrailexpress.index.TMMItems;
@@ -28,6 +29,8 @@ public class CowboyModClient implements ClientModInitializer {
         CoinDisplayApi.registerMask(StorageGuard::isStored);
         ClientPlayNetworking.registerGlobalReceiver(CowboyDuelSyncS2C.TYPE, (payload, context) ->
                 CowboyClientEvents.execute(context.client(), () -> CowboyDuelClientState.apply(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(CowboyDuelRulesS2C.TYPE, (payload, context) ->
+                CowboyClientEvents.execute(context.client(), () -> CowboyClientEvents.applyDuelRules(payload)));
         ClientTickEvents.END_CLIENT_TICK.register(mc -> CowboyDuelClientState.tickClient());
         CowboyDuelHud.register();
         SkinIconExporter.init();
