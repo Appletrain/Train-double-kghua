@@ -9,8 +9,8 @@ import java.util.UUID;
  *
  * <p>背景：Mike 的双服同步会把 Lottery {@code records/matches/<uuid>.json}（SRE {@code MatchRecord}）
  * 在两台服务器之间双向同步；记录本身没有来源字段，同步到另一台服后无法再分辨是在哪台服打的。
- * 这里在记录**创建时**（SRE 公开扩展点 {@code MatchRecordStorageSpi.BEFORE_STORE}）把来源写进 UUID
- * 的高 32 位（仍是合法 UUID，{@code UUID.fromString} / Lottery 同步扫描 / 文件名规则完全兼容）：
+ * 这里在 ID **分配时**（SRE 公开扩展点 {@code MatchRecordStorageSpi.ALLOCATE_ID}）把来源写进 UUID
+ * 的高 32 位（仍是合法 UUID，{@code UUID.fromString} / Lottery 同步扫描 / 3D 回放归档 / 文件名规则完全兼容）：
  * <ul>
  *   <li>{@code ac01c0de-...} = 一服 红苹果（server_id = habitatrain）</li>
  *   <li>{@code ac02c0de-...} = 二服 青苹果（其余 server_id）</li>

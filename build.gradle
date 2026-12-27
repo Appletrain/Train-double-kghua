@@ -131,6 +131,7 @@ tasks.withType(Test).configureEach {
     resourceGraphSelfTest: 'com.cowboymod.ResourceGraphSelfTest',
     skinProviderTransactionSelfTest: 'com.cowboymod.SkinProviderTransactionSelfTest',
     roundIdsSelfTest: 'com.kghua.npcai.match.RoundIdsSelfTest',
+    matchOriginSelfTest: 'com.kghua.npcai.match.MatchOriginSelfTest',
     duelRecoverySelfTest: 'com.cowboymod.DuelRecoverySelfTest',
     settlementLedgerFailureSelfTest: 'com.kghua.npcai.service.SettlementLedgerFailureSelfTest',
     skinTransferFailureSelfTest: 'com.kghua.npcai.service.SkinTransferFailureSelfTest',

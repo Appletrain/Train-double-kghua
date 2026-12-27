@@ -72,13 +72,14 @@ public final class MatchRecorder {
         ServerTickEvents.END_SERVER_TICK.register(MatchRecorder::onEndServerTick);
         // 上游 Mike 局内记录桥缓存刷新（12-17，只读 MatchRecordStore；与本站上报互不干扰）
         ServerTickEvents.END_SERVER_TICK.register(MatchRecordBridge::tick);
-        // 双服对局来源标记（3.5.4，12-24）：SRE 公开扩展点 BEFORE_STORE，把 ac01/ac02 写进 matchId
-        // 高 16 位（仍是合法 UUID）；两服同步后仍保留原服来源，网站据此展示红苹果/青苹果。
+        // 双服对局来源标记（3.5.4 / 3.5.6 修复）：挂到 SRE ALLOCATE_ID（开局/新建 ID 阶段），
+        // 让 3D 回放与文字战绩从一开始共用带 ac01c0de/ac02c0de 前缀的同一个 UUID，
+        // 不再在 BEFORE_STORE 阶段覆写 habitrain-core 已绑定好的回放 roundId。
         try {
-            io.wifi.starrailexpress.contract.record.MatchRecordStorageSpi.BEFORE_STORE.register(
+            io.wifi.starrailexpress.contract.record.MatchRecordStorageSpi.ALLOCATE_ID.register(
                 (world, fallback) -> MatchOrigin.tagMatchId(fallback));
         } catch (Throwable t) {
-            NpcAiLog.LOGGER.warn("[战绩] 无法注册对局来源标记（上游缺少 MatchRecordStorageSpi）：{}", t.toString());
+            NpcAiLog.LOGGER.warn("[战绩] 无法注册对局来源标记（上游缺少 MatchRecordStorageSpi.ALLOCATE_ID）：{}", t.toString());
         }
 
         // 游戏初始化（早于游戏状态 ACTIVE）：按世界清上一局泄漏草稿
