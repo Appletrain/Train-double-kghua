@@ -6,6 +6,9 @@ import com.cowboymod.DuelRecoveryStore.RecoveryResult;
 import com.cowboymod.DuelRecoveryStore.Receipt;
 import com.cowboymod.network.CowboyDuelRulesS2C;
 import com.kghua.npcai.data.NpcAiPaths;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -26,6 +29,7 @@ public final class DuelRecoverySelfTest {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         rulesRoundTrip();
+        receiptMustMatchSavedParticipant();
         isolated(DuelRecoverySelfTest::preparationFailure);
         isolated(DuelRecoverySelfTest::effectRollback);
         isolated(DuelRecoverySelfTest::pairMustCommitBeforeEffects);
@@ -34,6 +38,7 @@ public final class DuelRecoverySelfTest {
         isolated(DuelRecoverySelfTest::respawnMustNotReuseCompletedSteps);
         isolated(DuelRecoverySelfTest::ambiguousRestartDoesNotOverwrite);
         isolated(DuelRecoverySelfTest::confirmedPlayerReceiptSurvivesJournalFailure);
+        isolated(DuelRecoverySelfTest::joinWaitsForRegisteredParticipant);
         isolated(DuelRecoverySelfTest::unconfirmedPlayerSaveRetriesWithoutReplayingAssets);
         isolated(DuelRecoverySelfTest::pendingLossRemainsUntilOriginalRoundEnds);
         isolated(DuelRecoverySelfTest::partialInventoryFailureNeedsReconciliation);
@@ -46,6 +51,24 @@ public final class DuelRecoverySelfTest {
         isolated(DuelRecoverySelfTest::postReplaceFailureFreezesStaleMemory);
         isolated(DuelRecoverySelfTest::resolutionCleanupAndAwardFailuresStillRecoverBoth);
         isolated(DuelRecoverySelfTest::sameCoordinatesInOtherDimensionAreOutsideArena);
+    }
+
+    private static void receiptMustMatchSavedParticipant() throws Exception {
+        String nonce = "western_cowboy.duel:test:ACTIVE:" + UUID.randomUUID();
+        var live = new CompoundTag();
+        var tags = new ListTag();
+        tags.add(StringTag.valueOf(nonce));
+        live.put("Tags", tags);
+        live.put("Inventory", new ListTag());
+        live.putString("Dimension", "minecraft:overworld");
+        live.put("Pos", new ListTag());
+        WesternCowboyComponent.confirmDuelReceipt(nonce, live.copy(), live);
+        fails(() -> WesternCowboyComponent.confirmDuelReceipt(nonce + "-stale", live.copy(), live));
+        for (String field : List.of("Tags", "Inventory", "Dimension", "Pos")) {
+            CompoundTag incomplete = live.copy();
+            incomplete.remove(field);
+            fails(() -> WesternCowboyComponent.confirmDuelReceipt(nonce, incomplete, live));
+        }
     }
 
     private static void rulesRoundTrip() {
@@ -125,7 +148,8 @@ public final class DuelRecoverySelfTest {
         require(DuelRecoveryStore.get(first.uuid) == null && DuelRecoveryStore.get(second.uuid) == null,
                 "Reload must prove failed write left no snapshots before a new preparation");
         DuelRecoveryStore.preparePair(a, first, b, second);
-        require(DuelRecoveryStore.get(first.uuid).phase == Phase.ACTIVE
+        require(first.armCount == 1 && second.armCount == 1
+                && DuelRecoveryStore.get(first.uuid).phase == Phase.ACTIVE
                 && DuelRecoveryStore.get(second.uuid).phase == Phase.ACTIVE
                 && first.diskReceipt == Receipt.ACTIVE && second.diskReceipt == Receipt.ACTIVE,
                 "Preparation must commit both ACTIVE entries only after both durable player receipts");
@@ -210,6 +234,41 @@ public final class DuelRecoverySelfTest {
         DuelRecoveryStore.recover(first.uuid, first, false);
         require(first.itemWrites == 1 && first.inventory.contains("new-item") && DuelRecoveryStore.get(first.uuid) == null,
                 "Durable RESTORED player receipt must retire stale journal without replaying inventory");
+    }
+
+    private static void joinWaitsForRegisteredParticipant(Path root) throws Exception {
+        FakePlayer first = new FakePlayer(), second = new FakePlayer();
+        prepare(first, second);
+        first.enterArena();
+        second.enterArena();
+        Map<UUID, FakePlayer> pending = new java.util.LinkedHashMap<>();
+        pending.put(first.uuid, first);
+        pending.put(second.uuid, second);
+        Map<UUID, FakePlayer> registered = new java.util.HashMap<>();
+        registered.put(first.uuid, new FakePlayer()); // Another connection now owns this UUID.
+        WesternCowboyComponent.completeRegisteredJoins(pending, registered::get, player -> recover(player, false));
+        require(pending.isEmpty() && first.itemWrites == 0 && second.itemWrites == 0
+                        && DuelRecoveryStore.get(first.uuid).phase == Phase.ACTIVE
+                        && DuelRecoveryStore.get(second.uuid).phase == Phase.ACTIVE,
+                "Replaced and disconnected login attempts must leave both journals untouched");
+
+        pending.put(first.uuid, first);
+        registered.put(first.uuid, first);
+        WesternCowboyComponent.completeRegisteredJoins(pending, registered::get, player -> recover(player, false));
+        require(first.confirmedRestores == 1 && first.itemWrites == 1 && DuelRecoveryStore.get(first.uuid) == null,
+                "A registered reconnect must confirm restoration before retiring the journal");
+
+        pending.put(second.uuid, second);
+        registered.put(second.uuid, second);
+        second.failBeforePlayerSave = true;
+        fails(() -> WesternCowboyComponent.completeRegisteredJoins(pending, registered::get, p -> recover(p, false)));
+        require(pending.isEmpty() && DuelRecoveryStore.pendingPlayers().contains(second.uuid)
+                        && DuelRecoveryStore.get(second.uuid).phase == Phase.RESTORING,
+                "Failed reconnect save must remain eligible for the periodic retry");
+        second.failBeforePlayerSave = false;
+        recover(second, false);
+        require(second.confirmedRestores == 1 && second.itemWrites == 1 && DuelRecoveryStore.get(second.uuid) == null,
+                "A reconnect save retry must not overwrite inventory twice");
     }
 
     private static void unconfirmedPlayerSaveRetriesWithoutReplayingAssets(Path root) throws Exception {
@@ -403,6 +462,7 @@ public final class DuelRecoverySelfTest {
         require(calls.equals(List.of("cleanup", "award", "first", "second", "refund")),
                 "Normal resolution must isolate cleanup and shield failures from both recoveries");
         require(first.itemWrites == 1 && second.itemWrites == 1
+                && first.confirmedRestores == 1 && second.confirmedRestores == 1
                 && DuelRecoveryStore.get(first.uuid) == null && DuelRecoveryStore.get(second.uuid) == null
                 && session.getDuelState() == WesternCowboyComponent.DuelState.IDLE,
                 "Normal resolution must recover both actual test inventories and release session without tick fallback");
@@ -445,7 +505,7 @@ public final class DuelRecoverySelfTest {
         List<String> inventory = new ArrayList<>(List.of("original-item"));
         String position = "original-position";
         Receipt diskReceipt = Receipt.UNKNOWN;
-        int armCount, itemWrites, modifierWrites, gameplayCalls;
+        int armCount, itemWrites, modifierWrites, gameplayCalls, confirmedRestores;
         boolean failArm, failInventory, failPosition, failModifier, failAfterPlayerSave, failBeforePlayerSave;
         boolean dimensionAvailable = true;
 
@@ -460,6 +520,7 @@ public final class DuelRecoverySelfTest {
             }
         }
         public void armAndConfirm(RecoveryEntry entry) {
+            require(uuid.equals(entry.playerUuid), "Armed a different player's receipt");
             if (failArm) throw new IllegalStateException("player save failed");
             armCount++;
             diskReceipt = Receipt.ACTIVE;
@@ -478,8 +539,10 @@ public final class DuelRecoverySelfTest {
             modifierWrites++;
         }
         public void saveAndConfirmRestored(RecoveryEntry entry) {
+            require(uuid.equals(entry.playerUuid), "Restored a different player's receipt");
             if (failBeforePlayerSave) throw new IllegalStateException("player save not confirmed");
             diskReceipt = Receipt.RESTORED;
+            confirmedRestores++;
             if (failAfterPlayerSave) throw new IllegalStateException("crash before journal commit");
         }
         public void scheduleGameplay(RecoveryEntry entry) { gameplayCalls++; }
