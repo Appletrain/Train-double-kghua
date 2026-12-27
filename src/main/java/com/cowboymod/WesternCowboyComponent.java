@@ -11,6 +11,7 @@ import io.wifi.starrailexpress.api.role.RoleRuntime;
 import io.wifi.starrailexpress.cca.SREPlayerPsychoComponent;
 import io.wifi.starrailexpress.cca.SREPlayerShopComponent;
 import io.wifi.starrailexpress.contract.economy.EconomyEvents.LedgerCategory;
+import io.wifi.starrailexpress.contract.player.PlayerSaves;
 import io.wifi.starrailexpress.game.GameUtils;
 import org.agmas.noellesroles.init.ModEffects;
 import io.wifi.starrailexpress.cca.ParticipationComponent;
@@ -50,6 +51,7 @@ import org.agmas.harpymodloader.modifiers.SREModifier;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 public class WesternCowboyComponent {
     private static final Map<UUID, WesternCowboyComponent> STORE = new ConcurrentHashMap<>();
@@ -68,6 +70,8 @@ public class WesternCowboyComponent {
             ResourceLocation.fromNamespaceAndPath(CowboyMod.MOD_ID, "duel_desert");
     private static final Map<UUID, ResourceKey<Level>> PLAYER_WORLDS = new ConcurrentHashMap<>();
     private static final Map<ResourceKey<Level>, String> MATCHES = new HashMap<>();
+    // Fabric JOIN runs before vanilla publishes the player in PlayerList.playersByUUID.
+    private static final Map<UUID, ServerPlayer> PENDING_JOINS = new LinkedHashMap<>();
     private static final String RECEIPT_PREFIX = "western_cowboy.duel:";
 
     // Keep existing network ordinals stable.
@@ -114,6 +118,7 @@ public class WesternCowboyComponent {
         GAMBLER_DEATH_PENDING.clear();
         PLAYER_WORLDS.clear();
         MATCHES.clear();
+        PENDING_JOINS.clear();
     }
 
     public static boolean isDuelActive(UUID uuid) {
@@ -259,6 +264,9 @@ public class WesternCowboyComponent {
     public static void tickServer(MinecraftServer server) {
         if (server == null) return;
         EXTERNAL_DEATH_TICK.clear();
+        if (!PENDING_JOINS.isEmpty()) {
+            completeRegisteredJoins(PENDING_JOINS, server.getPlayerList()::getPlayer, WesternCowboyComponent::finishJoin);
+        }
 
         // Delayed gameplay is valid only for the original, still-active round.
         for (UUID victimId : new ArrayList<>(PENDING_VOODOO.keySet())) {
@@ -336,6 +344,21 @@ public class WesternCowboyComponent {
                 comp.forceEndDuel(player.getServer(), false, true);
             }
         }
+        // Let placeNewPlayer finish before touching inventory or requiring a synchronous save receipt.
+        // END_SERVER_TICK checks the exact registered entity. Failed restores keep the normal journal retry.
+        PENDING_JOINS.put(player.getUUID(), player);
+    }
+
+    static <T> void completeRegisteredJoins(Map<UUID, T> pending, Function<UUID, T> registered, Consumer<T> finish) {
+        var batch = new LinkedHashMap<>(pending);
+        pending.clear();
+        batch.forEach((id, player) -> {
+            if (registered.apply(id) == player) finish.accept(player);
+        });
+    }
+
+    private static void finishJoin(ServerPlayer player) {
+        if (player.connection == null || !player.connection.isAcceptingMessages()) return;
         recoverPlayer(player);
         try {
             RecoveryEntry entry = DuelRecoveryStore.get(player.getUUID());
@@ -345,7 +368,8 @@ public class WesternCowboyComponent {
                 player.sendSystemMessage(Component.literal("§c决斗恢复记录需要管理员核对，未覆盖当前背包。"), false);
             }
         } catch (Exception ex) { CowboyLog.LOGGER.error("Cannot inspect recovery on login", ex); }
-        syncPlayer(player.getServer(), player.getUUID());
+        try { syncPlayer(player.getServer(), player.getUUID()); }
+        catch (RuntimeException ex) { CowboyLog.LOGGER.error("Cannot sync duel HUD on login for {}", player.getUUID(), ex); }
     }
 
     private static boolean sameActiveMatch(MinecraftServer server, RecoveryEntry entry) {
@@ -419,6 +443,20 @@ public class WesternCowboyComponent {
         resetAll(); // Only memory; incomplete recovery journal is never cleared.
     }
 
+    private static boolean hasTag(CompoundTag data, String tag) {
+        var tags = data.getList("Tags", Tag.TAG_STRING);
+        for (int i = 0; i < tags.size(); i++) if (tag.equals(tags.getString(i))) return true;
+        return false;
+    }
+
+    static void confirmDuelReceipt(String tag, CompoundTag disk, CompoundTag live) {
+        if (!hasTag(disk, tag) || !Objects.equals(disk.get("Inventory"), live.get("Inventory"))
+                || !Objects.equals(disk.get("Dimension"), live.get("Dimension"))
+                || !Objects.equals(disk.get("Pos"), live.get("Pos"))) {
+            throw new IllegalStateException("Player save not confirmed; recovery journal retained");
+        }
+    }
+
     private static final class PlayerRecoveryActions implements DuelRecoveryStore.RecoveryActions {
         private final ServerPlayer player;
         private List<ItemStack> decoded;
@@ -445,26 +483,22 @@ public class WesternCowboyComponent {
             }
         }
 
-        private boolean hasTag(CompoundTag data, String tag) {
-            var tags = data.getList("Tags", Tag.TAG_STRING);
-            for (int i = 0; i < tags.size(); i++) if (tag.equals(tags.getString(i))) return true;
-            return false;
-        }
-
         private void saveWithReceipt(RecoveryEntry e, String state) throws Exception {
+            if (!player.getUUID().equals(e.playerUuid)) throw new IllegalStateException("Wrong duel participant");
             String tag = prefix(e) + state + ":" + UUID.randomUUID();
             player.getTags().removeIf(t -> t.startsWith(RECEIPT_PREFIX));
             if (!player.addTag(tag)) throw new IllegalStateException("Cannot add player recovery receipt");
-            // Vanilla may swallow player-save I/O errors. A fresh nonce and actual NBT verification,
-            // not the method returning, are the confirmation. This is not cross-file atomicity/fsync.
-            player.getServer().getPlayerList().saveAll();
-            CompoundTag disk = readPlayerFile();
-            CompoundTag live = player.saveWithoutId(new CompoundTag());
-            if (!hasTag(disk, tag) || !Objects.equals(disk.get("Inventory"), live.get("Inventory"))
-                    || !Objects.equals(disk.get("Dimension"), live.get("Dimension"))
-                    || !Objects.equals(disk.get("Pos"), live.get("Pos"))) {
-                throw new IllegalStateException("Player save not confirmed; recovery journal retained");
+            // Each journal step owns one participant. Keep the synchronous save/readback barrier.
+            try {
+                PlayerSaves.save(player);
+            } catch (NoClassDefFoundError missing) {
+                // Older SRE 5.1.0 builds lack the single-player API. Never retry an actual save failure.
+                if (!"io/wifi/starrailexpress/contract/player/PlayerSaves".equals(missing.getMessage())) throw missing;
+                player.getServer().getPlayerList().saveAll();
             }
+            // Vanilla may swallow I/O errors. Verify the fresh nonce and the actual NBT on disk.
+            CompoundTag disk = readPlayerFile();
+            confirmDuelReceipt(tag, disk, player.saveWithoutId(new CompoundTag()));
         }
 
         @Override
