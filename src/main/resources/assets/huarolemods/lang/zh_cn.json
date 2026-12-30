@@ -1,6 +1,6 @@
 {
   "role.huarolemods.vengeance_agent": "连环杀手",
-  "role.huarolemods.vengeance_agent.description": "杀手阵营\n连环杀手需要购买委托将两个随机好人玩家标记为委托目标，委托目标在常规视角中持续发出紫色高亮，击杀委托目标可以获得双倍报酬。\n连环杀手的技能为晶状体，可选择并透视一个委托目标的背包。晶状体需在商店购买后才可使用！\n连环之刃是连环杀手的专属刀，连环之刃的cd会随着玩家数量增多而减少（最低为10s）",
+  "role.huarolemods.vengeance_agent.description": "杀手阵营\n连环杀手需要购买委托将两个随机好人玩家标记为委托目标，委托目标在常规视角中持续发出蓝色高亮，击杀委托目标可以获得双倍报酬。\n连环杀手的技能为晶状体，可选择并透视一个委托目标的背包。晶状体需在商店购买后才可使用！\n连环之刃是连环杀手的专属刀，连环之刃的cd会随着玩家数量增多而减少（最低为10s）",
 
   "info.screen.roleid.vengeance_agent": "杀手阵营角色。购买委托标记目标，击杀获得双倍报酬，购买晶状体后可透视目标背包。",
 
@@ -17,7 +17,7 @@
   "role.huarolemods.vengeance_agent.ability.assassination": "暗杀委托系统",
   "role.huarolemods.vengeance_agent.ability.lens": "晶状体透视系统",
 
-  "role.huarolemods.vengeance_agent.assassination.desc": "连环杀手需要购买委托将两个随机好人玩家标记为委托目标，委托目标在常规视角中持续发出紫色高亮，击杀委托目标可以获得双倍报酬。",
+  "role.huarolemods.vengeance_agent.assassination.desc": "连环杀手需要购买委托将两个随机好人玩家标记为委托目标，委托目标在常规视角中持续发出蓝色高亮，击杀委托目标可以获得双倍报酬。",
 
   "role.huarolemods.vengeance_agent.reward.self_kill": "$200",
   "role.huarolemods.vengeance_agent.reward.other_kill": "$30",

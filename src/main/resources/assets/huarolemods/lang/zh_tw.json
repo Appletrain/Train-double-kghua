@@ -1,6 +1,6 @@
 {
   "role.huarolemods.vengeance_agent": "連環殺手",
-  "role.huarolemods.vengeance_agent.description": "殺手陣營\n連環殺手需要購買委託將兩個隨機好人玩家標記為委託目標，委託目標在常規視角中持續發出紫色高亮，擊殺委託目標可以獲得雙倍報酬。\n連環殺手的技能為晶狀體，可選擇並透視一個委託目標的背包。晶狀體需在商店購買後才可使用！\n連環之刃是連環殺手的專屬刀，連環之刃的cd會隨著玩家數量增多而減少（最低為10s）",
+  "role.huarolemods.vengeance_agent.description": "殺手陣營\n連環殺手需要購買委託將兩個隨機好人玩家標記為委託目標，委託目標在常規視角中持續發出藍色高亮，擊殺委託目標可以獲得雙倍報酬。\n連環殺手的技能為晶狀體，可選擇並透視一個委託目標的背包。晶狀體需在商店購買後才可使用！\n連環之刃是連環殺手的專屬刀，連環之刃的cd會隨著玩家數量增多而減少（最低為10s）",
 
   "info.screen.roleid.vengeance_agent": "殺手陣營角色。購買委託標記目標，擊殺獲得雙倍報酬，購買晶狀體後可透視目標背包。",
 
@@ -17,7 +17,7 @@
   "role.huarolemods.vengeance_agent.ability.assassination": "暗殺委託系統",
   "role.huarolemods.vengeance_agent.ability.lens": "晶狀體透視系統",
 
-  "role.huarolemods.vengeance_agent.assassination.desc": "連環殺手需要購買委託將兩個隨機好人玩家標記為委託目標，委託目標在常規視角中持續發出紫色高亮，擊殺委託目標可以獲得雙倍報酬。",
+  "role.huarolemods.vengeance_agent.assassination.desc": "連環殺手需要購買委託將兩個隨機好人玩家標記為委託目標，委託目標在常規視角中持續發出藍色高亮，擊殺委託目標可以獲得雙倍報酬。",
 
   "role.huarolemods.vengeance_agent.reward.self_kill": "$200",
   "role.huarolemods.vengeance_agent.reward.other_kill": "$30",

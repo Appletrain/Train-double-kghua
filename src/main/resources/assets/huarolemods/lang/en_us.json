@@ -1,6 +1,6 @@
 {
   "role.huarolemods.vengeance_agent": "Serial Killer",
-  "role.huarolemods.vengeance_agent.description": "Killer Team\nThe Serial Killer must purchase contracts to mark two random innocent players as targets. Targets glow purple in normal vision, and killing them grants double rewards.\nThe Serial Killer's ability is the Lens, which lets you select and inspect a target's inventory. The Lens must be purchased from the shop before use!\nThe Serial Knife is the Serial Killer's exclusive blade; its cooldown decreases as player count increases (minimum 10s).",
+  "role.huarolemods.vengeance_agent.description": "Killer Team\nThe Serial Killer must purchase contracts to mark two random innocent players as targets. Targets glow blue in normal vision, and killing them grants double rewards.\nThe Serial Killer's ability is the Lens, which lets you select and inspect a target's inventory. The Lens must be purchased from the shop before use!\nThe Serial Knife is the Serial Killer's exclusive blade; its cooldown decreases as player count increases (minimum 10s).",
 
   "info.screen.roleid.vengeance_agent": "Killer team role. Purchase contracts to mark targets, killing them grants double rewards. Buy the Lens to inspect target inventories.",
 
@@ -17,7 +17,7 @@
   "role.huarolemods.vengeance_agent.ability.assassination": "Assassination Contract System",
   "role.huarolemods.vengeance_agent.ability.lens": "Lens Vision System",
 
-  "role.huarolemods.vengeance_agent.assassination.desc": "The Serial Killer must purchase contracts to mark two random innocent players as targets. Targets glow purple in normal vision, and killing them grants double rewards.",
+  "role.huarolemods.vengeance_agent.assassination.desc": "The Serial Killer must purchase contracts to mark two random innocent players as targets. Targets glow blue in normal vision, and killing them grants double rewards.",
 
   "role.huarolemods.vengeance_agent.reward.self_kill": "$200",
   "role.huarolemods.vengeance_agent.reward.other_kill": "$30",

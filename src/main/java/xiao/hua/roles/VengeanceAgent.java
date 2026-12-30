@@ -75,7 +75,8 @@ public class VengeanceAgent extends NormalRole {
 
     private static final int OTHER_KILL_REWARD = 30;      // was 20
 
-    public static final int CONTRACT_TARGET_PURPLE_COLOR = -8388353;
+    /** 委托目标在直觉/透视中的高亮颜色：蓝色（0xFF0000FF，纯蓝）。 */
+    public static final int CONTRACT_TARGET_BLUE_COLOR = new Color(0, 0, 255).getRGB();
 
 
 
@@ -717,13 +718,15 @@ public class VengeanceAgent extends NormalRole {
 
                             SRERole role = gameWorld.getRole(onlinePlayer);
 
-                            // 目标只能是「除杀手阵营与杀手中立阵营以外」的玩家：
+                            // 目标只能是好人阵营玩家：杀手阵营、杀手中立与所有其他中立（独赢/中立）都排除。
+                            // role.isInnocent() 只对好人阵营成立；isNeutrals() 覆盖独赢中立与各类中立，
+                            // 另显式排除 neutralForKiller / neutralForInnocent 与 killerTeam，兼容旧角色实现。
 
-                            // gameWorld.isKillerTeamRole = canUseKiller() || isNeutralForKiller()，取反 = 选民 + 非杀手中立（含独赢中立）
+                            if (role != null && role.isInnocent() && !role.isNeutrals()
 
-                            // 旧写法 role.isInnocent() 会漏掉所有中立（SRE 4.3.0 起 isInnocent 只对平民成立）
+                                    && !role.isNeutralForKiller() && !role.isNeutralForInnocent()
 
-                            if (role != null && !gameWorld.isKillerTeamRole(role))
+                                    && !gameWorld.isKillerTeamRole(role))
 
                                 candidates.add(onlinePlayer);
 
@@ -737,7 +740,7 @@ public class VengeanceAgent extends NormalRole {
 
                     if (candidates.isEmpty()) {
 
-                        Huarolemods.LOGGER.warn("[连环杀手] {} 购买契约时无可选目标（在场 {} 人，其余均为杀手阵营/杀手中立/观众/已阵亡）",
+                        Huarolemods.LOGGER.warn("[连环杀手] {} 购买契约时无可选目标（在场 {} 人，其余均为杀手阵营/中立/观众/已阵亡）",
 
                                 serverPlayer.getName().getString(), serverPlayer.server.getPlayerList().getPlayers().size());
 
